@@ -1,0 +1,24 @@
+[package]
+name = "navegador"
+version = "0.1.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2.6.3", features = [] }
+
+[dependencies]
+# unstable = varias webviews na mesma janela (uma por aba)
+tauri = { version = "2.11.6", features = ["unstable"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time"] }
+# Mesmas versoes que o wry do tauri usa: acesso direto ao WebView2 de cada aba
+webview2-com = "0.38.2"
+windows = { version = "0.61.3", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_System_Com", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Security_Cryptography", "Win32_System_WinRT", "Win32_Security_Credentials", "Win32_Graphics_Gdi", "Security_Credentials_UI", "Foundation"] }
+windows-future = "0.2.1"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+opt-level = "s"

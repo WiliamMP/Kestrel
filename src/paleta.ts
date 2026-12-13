@@ -1,0 +1,67 @@
+// Paleta do Ctrl+K: um campo so para trocar de aba, rodar uma acao do navegador ou abrir
+// favorito/historico/endereco/busca (em aba nova, para nao perder a pagina atual).
+import { busca, pareceEndereco, resolverEndereco } from "./endereco.ts";
+import * as F from "./favoritos.ts";
+import * as H from "./historico.ts";
+
+export type TipoItem = "aba" | "acao" | "favorito" | "historico" | "ir" | "busca";
+/** alvo: id da aba (aba), nome da acao (acao) ou URL (o resto) */
+export type ItemPaleta = { tipo: TipoItem; titulo: string; detalhe: string; alvo: string };
+export type AbaPaleta = { id: string; titulo: string; url: string };
+
+export const ACOES = [
+  { alvo: "nova-aba", titulo: "Nova aba", detalhe: "Ctrl+T" },
+  { alvo: "fechar-aba", titulo: "Fechar aba", detalhe: "Ctrl+W" },
+  { alvo: "aba-anonima", titulo: "Nova aba anônima", detalhe: "Não guarda histórico, cookies nem senhas" },
+  { alvo: "janela-anonima", titulo: "Nova janela anônima", detalhe: "Ctrl+Shift+N" },
+  { alvo: "abas-laterais", titulo: "Abas na lateral", detalhe: "Coluna à esquerda (de novo: volta para cima)" },
+  { alvo: "dividir", titulo: "Dividir a tela", detalhe: "Duas abas lado a lado (de novo: volta para uma)" },
+  { alvo: "recarregar", titulo: "Recarregar a página", detalhe: "F5" },
+  { alvo: "buscar", titulo: "Buscar na página", detalhe: "Ctrl+F" },
+  { alvo: "historico", titulo: "Histórico", detalhe: "Ctrl+H" },
+  { alvo: "downloads", titulo: "Downloads", detalhe: "Ctrl+J" },
+  { alvo: "senhas", titulo: "Senhas", detalhe: "Gerenciar senhas salvas" },
+  { alvo: "zoom+", titulo: "Aumentar o zoom", detalhe: "Ctrl +" },
+  { alvo: "zoom-", titulo: "Diminuir o zoom", detalhe: "Ctrl -" },
+  { alvo: "zoom0", titulo: "Zoom em 100%", detalhe: "Ctrl+0" },
+  { alvo: "traduzir", titulo: "Traduzir a página", detalhe: "Para o idioma do sistema (de novo: mostra o original)" },
+  { alvo: "devtools", titulo: "Ferramentas do desenvolvedor", detalhe: "F12 ou Ctrl+Shift+I" },
+  { alvo: "configuracoes", titulo: "Configurações", detalhe: "Pesquisa, abas e bloqueio de anúncios" },
+];
+
+/** Minusculo e sem acento: "histo" acha "Histórico". */
+const normal = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const tem = (alvo: string, termos: string[]) => termos.every((t) => normal(alvo).includes(t));
+
+export function montarPaleta(
+  texto: string,
+  abas: AbaPaleta[],
+  favoritos: F.Favorito[],
+  historico: H.Entrada[],
+  agora: number,
+  limite = 9,
+): ItemPaleta[] {
+  const t = texto.trim();
+  const termos = normal(t).split(/\s+/).filter(Boolean);
+  const itens: ItemPaleta[] = [];
+  for (const a of abas)
+    if (tem(a.titulo + " " + a.url, termos))
+      itens.push({ tipo: "aba", titulo: a.titulo || H.urlCurta(a.url), detalhe: H.urlCurta(a.url), alvo: a.id });
+  for (const a of ACOES) if (tem(a.titulo, termos)) itens.push({ tipo: "acao", ...a });
+  if (!t) return itens.slice(0, limite);
+
+  for (const f of F.sugerir(t, favoritos, 4))
+    itens.push({ tipo: "favorito", titulo: f.titulo || H.urlCurta(f.url), detalhe: H.urlCurta(f.url), alvo: f.url });
+  for (const e of H.sugerir(t, historico, agora, 4))
+    itens.push({ tipo: "historico", titulo: e.titulo || H.urlCurta(e.url), detalhe: H.urlCurta(e.url), alvo: e.url });
+
+  // Mesma URL por dois caminhos (favorito e historico): fica a primeira
+  const vistas = new Set<string>();
+  const unicos = itens.filter((i) => i.tipo === "aba" || i.tipo === "acao" || (!vistas.has(i.alvo) && !!vistas.add(i.alvo)));
+  // A ultima linha sempre aparece: abrir o que foi digitado
+  const final: ItemPaleta =
+    pareceEndereco(t)
+      ? { tipo: "ir", titulo: t, detalhe: "Abrir em nova aba", alvo: resolverEndereco(t) }
+      : { tipo: "busca", titulo: t, detalhe: `Pesquisar no ${busca.nome}`, alvo: busca.url + encodeURIComponent(t) };
+  return [...unicos.slice(0, limite - 1), final];
+}

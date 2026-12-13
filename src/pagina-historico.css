@@ -1,0 +1,212 @@
+/* Paginas do navegador (Historico e, por cima com pagina-senhas.css, Senhas): o mesmo visual
+   da barra. Listas agrupadas em cartao, como os Ajustes da Apple; claro/escuro segue o Windows. */
+:root {
+  --fundo: #f5f5f7;
+  --superficie: #fff;
+  --borda: rgba(0, 0, 0, 0.09);
+  --hover: rgba(0, 0, 0, 0.04);
+  --campo: rgba(118, 118, 128, 0.12);
+  --texto: #1d1d1f;
+  --texto-fraco: rgba(60, 60, 67, 0.7);
+  --destaque: #007aff;
+  --destaque-fraco: rgba(0, 122, 255, 0.16);
+  --ok: #e8f7ed;
+  --ok-borda: #34c759;
+  --erro: #fdecec;
+  --erro-borda: #ff3b30;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fundo: #1c1c1e;
+    --superficie: #2c2c2e;
+    --borda: rgba(255, 255, 255, 0.08);
+    --hover: rgba(255, 255, 255, 0.05);
+    --campo: rgba(118, 118, 128, 0.24);
+    --texto: #f5f5f7;
+    --texto-fraco: rgba(235, 235, 245, 0.62);
+    --destaque: #0a84ff;
+    --destaque-fraco: rgba(10, 132, 255, 0.24);
+    --ok: #16301f;
+    --ok-borda: #30d158;
+    --erro: #3a1d1d;
+    --erro-borda: #ff453a;
+    color-scheme: dark;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--fundo);
+  color: var(--texto);
+  font: 14px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+.historico {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px 24px 64px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 14px 0;
+  background: var(--fundo);
+}
+
+h1 {
+  font: 600 26px "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  margin: 0 auto 0 0;
+}
+
+#filtro {
+  width: 320px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  outline: none;
+  transition: box-shadow 0.15s;
+}
+#filtro::placeholder {
+  color: var(--texto-fraco);
+}
+#filtro:focus {
+  box-shadow: 0 0 0 1px var(--destaque), 0 0 0 4px var(--destaque-fraco);
+}
+
+#limpar,
+.remover {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+#limpar {
+  padding: 7px 12px;
+  border-radius: 8px;
+  color: var(--destaque);
+}
+#limpar:hover {
+  background: var(--destaque-fraco);
+}
+
+button:focus-visible,
+a:focus-visible,
+label:focus-within {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+
+.dia {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--texto-fraco);
+  margin: 26px 0 8px 16px;
+}
+.dia::first-letter {
+  text-transform: uppercase;
+}
+
+.grupo {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--superficie);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 0 0 0.5px var(--borda);
+}
+
+.item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  padding: 4px 10px 4px 16px;
+}
+/* Linha fina entre itens, recuada como nas listas da Apple */
+.item + .item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 72px;
+  right: 0;
+  border-top: 1px solid var(--borda);
+}
+.item:hover {
+  background: var(--hover);
+}
+
+.hora {
+  width: 40px;
+  color: var(--texto-fraco);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--texto);
+  text-decoration: none;
+}
+.link:hover .titulo {
+  color: var(--destaque);
+}
+.titulo,
+.url {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.titulo {
+  flex: 0 1 auto;
+}
+.url {
+  flex: 1 1 0;
+  min-width: 80px;
+  color: var(--texto-fraco);
+  font-size: 12.5px;
+}
+
+.visitas {
+  color: var(--texto-fraco);
+  font-size: 12px;
+}
+
+.remover {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--texto-fraco);
+  font-size: 18px;
+  line-height: 1;
+  visibility: hidden;
+}
+.item:hover .remover,
+.remover:focus-visible {
+  visibility: visible;
+}
+.remover:hover {
+  background: var(--campo);
+  color: var(--texto);
+}
+
+.vazio {
+  color: var(--texto-fraco);
+  margin-top: 32px;
+  text-align: center;
+}

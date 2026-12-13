@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Configurações</title>
+  </head>
+  <body>
+    <main class="config">
+      <h1>Configurações</h1>
+
+      <h2>Pesquisa</h2>
+      <ul class="grupo">
+        <li class="item">
+          <label for="busca">Pesquisar com<small>O que você digita na barra de endereço e não é um site</small></label>
+          <select id="busca"></select>
+        </li>
+      </ul>
+
+      <h2>Ao abrir o navegador</h2>
+      <ul class="grupo" role="radiogroup">
+        <li class="item"><label><input type="radio" name="restaurar" value="1" /> Continuar de onde parei</label></li>
+        <li class="item"><label><input type="radio" name="restaurar" value="0" /> Abrir uma nova aba</label></li>
+      </ul>
+
+      <h2>Abas</h2>
+      <ul class="grupo">
+        <li class="item">
+          <label for="lateral">Abas na lateral<small>Coluna à esquerda em vez da faixa em cima</small></label>
+          <input type="checkbox" role="switch" id="lateral" />
+        </li>
+        <li class="item">
+          <label for="dormir">Abas fora de vista dormem depois de<small>Dormindo, a aba libera memória e volta ao ser clicada. Aba tocando som não dorme.</small></label>
+          <select id="dormir"></select>
+        </li>
+      </ul>
+
+      <h2>Privacidade</h2>
+      <ul class="grupo">
+        <li class="item">
+          <label for="bloquear">Bloquear anúncios e rastreadores<small>Vale para as páginas carregadas depois da mudança</small></label>
+          <input type="checkbox" role="switch" id="bloquear" />
+        </li>
+      </ul>
+    </main>
+    <script type="module" src="/src/pagina-configuracoes.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,34 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ACOES, montarPaleta } from "./paleta.ts";
+
+const abas = [
+  { id: "aba-1", titulo: "Wikipedia", url: "https://pt.wikipedia.org/" },
+  { id: "aba-2", titulo: "meu-app · Pull requests", url: "https://github.com/exemplo/meu-app/pulls" },
+];
+const favs = [{ url: "https://github.com/exemplo/meu-app", titulo: "meu-app", pasta: "" }];
+const hist = [{ url: "https://github.com/exemplo/meu-app", titulo: "meu-app", visitas: 3, ultima: 0 }];
+
+test("vazio: abas abertas e acoes, sem linha de busca", () => {
+  const r = montarPaleta("", abas, favs, hist, 0, 50);
+  assert.deepEqual(r.map((i) => i.tipo), ["aba", "aba", ...ACOES.map(() => "acao")]);
+});
+
+test("acha aba e acao sem acento; busca por ultimo", () => {
+  const r = montarPaleta("histo", abas, favs, hist, 0);
+  assert.deepEqual(r.map((i) => `${i.tipo}:${i.alvo}`), ["acao:historico", "busca:https://www.google.com/search?q=histo"]);
+});
+
+test("aba aberta antes; favorito e historico com a mesma URL aparecem uma vez", () => {
+  const r = montarPaleta("meu-app", abas, favs, hist, 0);
+  assert.deepEqual(
+    r.map((i) => `${i.tipo}:${i.alvo}`),
+    ["aba:aba-2", "favorito:https://github.com/exemplo/meu-app", "busca:https://www.google.com/search?q=meu-app"],
+  );
+});
+
+test("a linha final nunca some", () => {
+  const r = montarPaleta("meu-app", abas, favs, hist, 0, 2);
+  assert.equal(r.length, 2);
+  assert.equal(r[1].tipo, "busca");
+});

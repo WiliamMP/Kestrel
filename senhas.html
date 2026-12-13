@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Senhas</title>
+  </head>
+  <body>
+    <main class="senhas">
+      <header>
+        <h1>Senhas</h1>
+        <input id="filtro" type="search" placeholder="Pesquisar senhas" spellcheck="false" />
+        <button id="adicionar" type="button">Adicionar</button>
+        <label class="botao-arquivo">
+          Importar do Chrome
+          <input id="arquivo" type="file" accept=".csv,text/csv" hidden />
+        </label>
+      </header>
+      <p class="dica">
+        Para trazer do Chrome: abra <b>chrome://password-manager/settings</b>, clique em <b>Exportar senhas</b> e
+        escolha o arquivo aqui. Depois apague o arquivo exportado: ele guarda as senhas sem proteção.
+      </p>
+      <p id="aviso" class="aviso" hidden></p>
+      <div id="lista"></div>
+    </main>
+    <script type="module" src="/src/pagina-senhas.ts"></script>
+  </body>
+</html>

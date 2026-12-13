@@ -1,0 +1,103 @@
+/* Configuracoes: por cima de pagina-historico.css (cores e cartao). Uma coluna estreita,
+   como os Ajustes da Apple: rotulo a esquerda, controle a direita. */
+.config {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 38px 24px 64px;
+}
+.config h1 {
+  margin: 0 0 8px;
+}
+h2 {
+  margin: 28px 0 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--texto-fraco);
+}
+.config .item {
+  box-sizing: border-box;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 8px 14px 8px 16px;
+}
+.config .item:hover {
+  background: none;
+}
+.config .item + .item::before {
+  left: 16px;
+}
+.config label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.config label:has(input[type="radio"]) {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+small {
+  color: var(--texto-fraco);
+  font-size: 12px;
+}
+
+select {
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+}
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--destaque);
+}
+
+/* Chave liga/desliga (checkbox com role=switch) */
+input[role="switch"] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 42px;
+  height: 26px;
+  margin: 0;
+  border-radius: 13px;
+  background: var(--campo);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+input[role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s;
+}
+input[role="switch"]:checked {
+  background: var(--ok-borda);
+}
+input[role="switch"]:checked::after {
+  transform: translateX(16px);
+}
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  input[role="switch"],
+  input[role="switch"]::after {
+    transition: none;
+  }
+}

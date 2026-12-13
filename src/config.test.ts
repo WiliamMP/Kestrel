@@ -1,0 +1,25 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ler, PADRAO } from "./config.ts";
+import { busca, resolverEndereco, usarBusca } from "./endereco.ts";
+
+test("ler: vazio, quebrado ou estranho fica no padrao", () => {
+  assert.deepEqual(ler(null), PADRAO);
+  assert.deepEqual(ler("{x"), PADRAO);
+  assert.deepEqual(ler("[1]").busca, "google");
+  assert.deepEqual(ler('{"busca":"toString","bloquear":"sim","dormirMin":7,"restaurar":1}'), PADRAO);
+});
+
+test("ler: valores validos ficam", () => {
+  const c = { busca: "duckduckgo", bloquear: false, dormirMin: 0, restaurar: false };
+  assert.deepEqual(ler(JSON.stringify(c)), c);
+  assert.equal(ler('{"dormirMin":60}').dormirMin, 60);
+});
+
+test("usarBusca troca o mecanismo do texto que nao e endereco", () => {
+  usarBusca("bing");
+  assert.equal(resolverEndereco("nota fiscal"), "https://www.bing.com/search?q=nota%20fiscal");
+  assert.equal(busca.nome, "Bing");
+  usarBusca("google");
+  assert.equal(resolverEndereco("delphi"), "https://www.google.com/search?q=delphi");
+});

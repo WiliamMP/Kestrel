@@ -1,0 +1,1021 @@
+/* Visual inspirado na Apple: barra fosca (Mica do Windows 11 atras dela), abas em pilula,
+   endereco no centro. Claro ou escuro segue o tema do Windows (classe .escuro no html, posta
+   pelo App) ou, com a barra na cor da pagina, o lado que da contraste (.tom-claro/.tom-escuro). */
+:root {
+  /* Tem de bater com ALTURA_BARRA no main.rs: 38 + 44 */
+  --altura-abas: 38px;
+  --altura-ferramentas: 44px;
+  --altura-barra: calc(var(--altura-abas) + var(--altura-ferramentas));
+  --fechar-janela: #c42b1c;
+}
+
+:root,
+.barra.tom-claro {
+  --barra: rgba(255, 255, 255, 0.38);
+  --texto: #1d1d1f;
+  --texto-2: rgba(60, 60, 67, 0.7);
+  --texto-3: rgba(60, 60, 67, 0.36);
+  --linha: rgba(0, 0, 0, 0.09);
+  --hover: rgba(0, 0, 0, 0.055);
+  --aba-ativa: #fff;
+  --sombra-aba: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.07);
+  --campo: rgba(255, 255, 255, 0.78);
+  --lista: rgba(250, 250, 252, 0.94);
+  --pagina: #fff;
+  --acento: #007aff;
+  --acento-fraco: rgba(0, 122, 255, 0.16);
+  color-scheme: light;
+}
+
+:root.escuro,
+.barra.tom-escuro {
+  --barra: rgba(28, 28, 30, 0.42);
+  --texto: #f5f5f7;
+  --texto-2: rgba(235, 235, 245, 0.64);
+  --texto-3: rgba(235, 235, 245, 0.32);
+  --linha: rgba(255, 255, 255, 0.08);
+  --hover: rgba(255, 255, 255, 0.08);
+  --aba-ativa: rgba(255, 255, 255, 0.14);
+  --sombra-aba: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  --campo: rgba(255, 255, 255, 0.09);
+  --lista: rgba(40, 40, 44, 0.94);
+  --pagina: #1c1c1e;
+  --acento: #0a84ff;
+  --acento-fraco: rgba(10, 132, 255, 0.24);
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+
+/* Transparente: o que aparece atras da barra e o Mica da janela */
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: var(--texto);
+  font: 12.5px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+button:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 1px;
+}
+
+.barra {
+  position: relative;
+  height: var(--altura-barra);
+  background: var(--barra);
+  border-bottom: 1px solid var(--linha);
+  /* O texto segue o tom da barra (cor da pagina), nao o do Windows herdado do body */
+  color: var(--texto);
+  transition: background-color 0.4s ease; /* troca de aba: a cor da pagina entra devagar */
+}
+@media (prefers-reduced-motion: reduce) {
+  .barra,
+  .barra .lateral {
+    transition: none;
+  }
+}
+
+/* ---------- faixa das abas (tambem arrasta a janela) ---------- */
+
+.faixa-abas {
+  height: var(--altura-abas);
+  display: flex;
+  align-items: center;
+}
+
+.abas {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 8px;
+}
+
+.aba {
+  position: relative;
+  flex: 0 1 232px;
+  min-width: 44px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+  color: var(--texto-2);
+  transition: background 0.12s;
+}
+.aba:hover:not(.ativa) {
+  background: var(--hover);
+}
+.aba.ativa {
+  background: var(--aba-ativa);
+  box-shadow: var(--sombra-aba);
+  color: var(--texto);
+}
+/* A outra metade da tela dividida: tambem esta na tela, mas sem a barra */
+.aba.na-tela {
+  background: var(--hover);
+  color: var(--texto);
+}
+
+.icone-aba {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.icone-aba img {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+}
+
+.girando {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid var(--linha);
+  border-top-color: var(--acento);
+  animation: girar 0.8s linear infinite;
+}
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.titulo-aba {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(to right, #000 85%, transparent);
+}
+
+.fechar-aba {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 5px;
+  opacity: 0;
+}
+.aba:hover .fechar-aba,
+.aba.ativa .fechar-aba {
+  opacity: 1;
+}
+.fechar-aba:hover {
+  background: var(--hover);
+}
+
+.nova-aba {
+  width: 28px;
+  height: 28px;
+  margin-left: 2px;
+  border-radius: 7px;
+  flex: none;
+  color: var(--texto-2);
+}
+.nova-aba:hover {
+  background: var(--hover);
+  color: var(--texto);
+}
+
+/* Botoes da janela: os do Windows */
+.controles-janela {
+  display: flex;
+  align-self: stretch;
+}
+.controles-janela button {
+  width: 46px;
+  height: 100%;
+  color: var(--texto);
+}
+.controles-janela button:hover {
+  background: var(--hover);
+}
+.controles-janela .fechar:hover {
+  background: var(--fechar-janela);
+  color: #fff;
+}
+
+/* ---------- barra de ferramentas: endereco no centro ---------- */
+
+.ferramentas {
+  height: var(--altura-ferramentas);
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 680px) minmax(max-content, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 8px;
+}
+
+.grupo {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.grupo.direita {
+  justify-content: flex-end;
+}
+.centro {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.botao {
+  width: 32px;
+  height: 30px;
+  border-radius: 7px;
+  color: var(--texto);
+}
+.botao:hover:not(:disabled) {
+  background: var(--hover);
+}
+.botao:disabled {
+  color: var(--texto-3);
+}
+.botao.fraco {
+  color: var(--texto-2);
+}
+.botao.ligado {
+  color: var(--acento);
+  background: var(--acento-fraco);
+}
+
+.omnibox {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  background: var(--campo);
+  box-shadow: var(--sombra-aba);
+  padding: 0 6px 0 12px;
+  transition: box-shadow 0.15s;
+}
+.omnibox:focus-within {
+  box-shadow: 0 0 0 1px var(--acento), 0 0 0 4px var(--acento-fraco);
+}
+
+.cadeado {
+  color: var(--texto-2);
+  margin-right: 8px;
+  display: grid;
+}
+
+.omnibox input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--texto);
+  font: 13.5px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: text;
+}
+.omnibox input::placeholder {
+  color: var(--texto-3);
+}
+.omnibox input::selection {
+  background: var(--acento-fraco);
+}
+
+/* ---------- bordas de cima (redimensionar) ---------- */
+
+.borda {
+  position: absolute;
+  top: 0;
+  height: 4px;
+  z-index: 10;
+}
+.borda-n {
+  left: 8px;
+  right: 8px;
+  cursor: n-resize;
+}
+.borda-nw {
+  left: 0;
+  width: 8px;
+  height: 8px;
+  cursor: nw-resize;
+}
+.borda-ne {
+  right: 0;
+  width: 8px;
+  height: 8px;
+  cursor: ne-resize;
+}
+
+.borda-w {
+  left: 0;
+  top: 8px;
+  bottom: 0;
+  width: 4px;
+  height: auto;
+  cursor: w-resize;
+}
+
+/* ---------- abas na lateral: so a barra de ferramentas em cima, abas numa coluna ---------- */
+
+/* Tem de bater com ALTURA_BARRA_VERTICAL e LARGURA_LATERAL no App.tsx */
+.barra.vertical {
+  --altura-barra: var(--altura-ferramentas);
+}
+.vertical .ferramentas {
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 680px) minmax(max-content, 1fr) auto;
+  padding-right: 0;
+}
+.vertical .controles-janela {
+  margin-left: 4px;
+}
+
+.lateral {
+  position: fixed;
+  top: var(--altura-barra);
+  left: 0;
+  bottom: 0;
+  width: 240px;
+  box-sizing: border-box;
+  padding: 8px 6px;
+  overflow-y: auto;
+  background: var(--barra);
+  border-right: 1px solid var(--linha);
+  transition: background-color 0.4s ease;
+}
+.lateral .abas {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0;
+}
+.lateral .aba {
+  flex: none;
+  height: 34px;
+}
+.lateral .nova-aba {
+  width: 100%;
+  height: 32px;
+  margin: 2px 0 0;
+  padding-left: 10px;
+  place-items: center start;
+}
+
+/* Divisoria da tela dividida: 8 px sobre o vao de 2 px; a linha azul aparece ao passar o mouse */
+.divisoria {
+  position: fixed;
+  top: var(--altura-barra);
+  bottom: 0;
+  width: 8px;
+  z-index: 4;
+  cursor: col-resize;
+}
+.divisoria::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  border-radius: 1px;
+  transition: background 0.12s;
+}
+.divisoria:hover::after,
+.divisoria:active::after {
+  background: var(--acento);
+}
+
+/* ---------- estados da aba ---------- */
+
+.aba.dormindo:not(.ativa) .icone-aba,
+.aba.dormindo:not(.ativa) .titulo-aba {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+/* ---------- grupos de abas ---------- */
+
+/* Rotulo antes das abas do grupo; as abas ganham um traco na cor dele */
+.rotulo-grupo {
+  flex: none;
+  max-width: 140px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: var(--cor-grupo);
+  color: var(--texto-grupo);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+.rotulo-grupo.sem-nome:not(.recolhido) {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  margin: 0 3px;
+  border-radius: 50%;
+}
+.qtd-grupo {
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+.aba.no-grupo::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--cor-grupo);
+}
+.lateral .rotulo-grupo {
+  align-self: flex-start;
+  margin: 6px 0 2px 4px;
+}
+.lateral .aba.no-grupo::after {
+  left: -4px;
+  right: auto;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  height: auto;
+}
+
+/* Espaco atual (logins separados): bolinha na cor dele + nome, antes das abas */
+.botao-espaco {
+  flex: none;
+  max-width: 130px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: 2px;
+  padding: 0 9px 0 8px;
+  border-radius: 7px;
+  color: var(--texto-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.botao-espaco:hover {
+  background: var(--hover);
+  color: var(--texto);
+}
+.botao-espaco .bolinha-grupo {
+  flex: none;
+}
+.nome-espaco {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lateral .botao-espaco {
+  max-width: none;
+  height: 30px;
+  margin: 0 0 4px;
+  padding-left: 12px;
+}
+
+.menu-aba {
+  width: 240px;
+}
+.menu-aba .sugestao {
+  height: 32px;
+}
+.linha-menu {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--linha);
+}
+.nome-grupo {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  outline: 0;
+  background: var(--campo);
+  box-shadow: 0 0 0 1px var(--linha);
+  color: var(--texto);
+  font: 13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: text;
+}
+.nome-grupo:focus {
+  box-shadow: 0 0 0 1px var(--acento), 0 0 0 4px var(--acento-fraco);
+}
+.cores-grupo {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 4px 4px;
+}
+.cor-grupo {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.cor-grupo.escolhida {
+  box-shadow: 0 0 0 2px var(--lista), 0 0 0 4px var(--texto-2);
+}
+.bolinha-grupo {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--cor-grupo);
+}
+.em-volta.tudo {
+  inset: 0;
+  z-index: 4;
+}
+
+.aba.arrastando {
+  z-index: 1;
+  background: var(--aba-ativa);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  cursor: grabbing;
+}
+
+/* ---------- selos dentro da barra de endereco ---------- */
+
+.selo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin-left: 4px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: var(--hover);
+  color: var(--texto-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+button.selo:hover {
+  color: var(--texto);
+}
+.escudo,
+.selo.chave {
+  background: var(--acento-fraco);
+  color: var(--acento);
+}
+.selo.chave {
+  cursor: pointer;
+}
+
+/* ---------- busca na pagina ---------- */
+
+.busca {
+  flex: 0 1 300px;
+  min-width: 200px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 10px;
+  border-radius: 10px;
+  background: var(--campo);
+  box-shadow: 0 0 0 1px var(--acento), 0 0 0 4px var(--acento-fraco);
+  color: var(--texto-2);
+}
+.busca input {
+  flex: 1;
+  min-width: 0;
+  margin-left: 6px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--texto);
+  font: 13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: text;
+}
+.contagem {
+  font-size: 11.5px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.botao.pequeno {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+
+/* ---------- menu de tres pontos ---------- */
+
+/* Menu de tres pontos: atalho ou marca de ligado a direita, linha do zoom, memoria */
+.fim-menu {
+  margin-left: auto;
+  display: flex;
+  color: var(--texto-2);
+  font-size: 12px;
+}
+.linha-zoom,
+.linha-memoria {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 38px;
+  padding: 0 8px 0 40px;
+}
+.linha-zoom span {
+  margin-right: auto;
+  font-weight: 500;
+}
+.linha-zoom .botao {
+  font-size: 16px;
+}
+.valor-zoom {
+  min-width: 46px;
+  height: 26px;
+  border-radius: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.valor-zoom:hover {
+  background: var(--hover);
+}
+.linha-memoria {
+  padding-left: 12px;
+  color: var(--texto-2);
+  font-size: 12.5px;
+  cursor: default;
+}
+.linha-memoria b {
+  margin-left: auto;
+  padding-right: 4px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- anonima ---------- */
+/* Janela anonima: barra sempre escura, num cinza-violeta que nao se confunde com o tema escuro */
+.barra.anonima {
+  --barra: rgba(38, 33, 52, 0.94);
+}
+.selo-anonima {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin-right: 4px;
+  padding: 0 10px 0 8px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--texto);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: default;
+}
+/* Aba anonima na janela normal: mascara no lugar do icone e o fundo escurecido */
+.aba.anonima .icone-aba {
+  color: var(--texto);
+}
+.aba.anonima.ativa {
+  background: #3d3452;
+  color: #fff;
+}
+.aba.anonima.ativa .icone-aba,
+.aba.anonima.ativa .fechar-aba {
+  color: #fff;
+}
+
+/* ---------- downloads: botao com anel de progresso e a lista ---------- */
+.botao-download {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.seta-download {
+  display: grid;
+  animation: pular 0.6s ease 2;
+}
+@keyframes pular {
+  50% {
+    transform: translateY(3px);
+  }
+}
+.anel-download {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 28px;
+  height: 28px;
+  transform: rotate(-90deg);
+}
+.anel-download circle {
+  fill: none;
+  stroke: var(--acento);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.25s;
+}
+.anel-download.sem-tamanho {
+  animation: girar 1s linear infinite;
+}
+@keyframes girar {
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+.menu-downloads {
+  width: 340px;
+}
+.cabeca-downloads {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 4px 0 12px;
+}
+.link-menu {
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--acento);
+  font-size: 12.5px;
+}
+.link-menu:hover {
+  background: var(--acento-fraco);
+}
+.vazio-menu {
+  margin: 4px 12px 10px;
+  color: var(--texto-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: normal;
+}
+.lista-downloads {
+  max-height: 380px;
+  overflow-y: auto;
+}
+.download {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 6px 6px 6px 12px;
+  border-radius: 9px;
+}
+.download:hover {
+  background: var(--hover);
+}
+.nome-download {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-weight: 500;
+}
+.nome-download:not(:disabled):hover {
+  color: var(--acento);
+  text-decoration: underline;
+}
+.download.cancelado .nome-download,
+.download.falhou .nome-download {
+  color: var(--texto-2);
+  text-decoration: line-through;
+}
+.detalhe-download {
+  grid-column: 1;
+  color: var(--texto-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.acoes-download {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  display: flex;
+  gap: 2px;
+}
+.barra-download {
+  grid-column: 1;
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: var(--linha);
+  overflow: hidden;
+}
+.barra-download div {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--acento);
+  transition: width 0.25s;
+}
+.barra-download.sem-tamanho div {
+  width: 30%;
+  animation: vai-e-volta 1.2s ease-in-out infinite alternate;
+}
+@keyframes vai-e-volta {
+  to {
+    transform: translateX(233%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seta-download,
+  .anel-download.sem-tamanho,
+  .barra-download.sem-tamanho div {
+    animation: none;
+  }
+}
+
+/* ---------- listas que abrem por cima da pagina ---------- */
+
+/* Area transparente em volta da lista (a pagina aparece por baixo): o clique fecha a lista */
+.em-volta {
+  position: fixed;
+  inset: var(--altura-barra) 0 0 0;
+}
+
+.sugestoes {
+  position: absolute;
+  top: calc(var(--altura-barra) + 6px);
+  z-index: 5;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--lista);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.22), 0 0 0 0.5px var(--linha);
+  animation: abrir 0.14s ease-out;
+}
+@keyframes abrir {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sugestoes {
+    animation: none;
+  }
+}
+
+.sugestao {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: 13px;
+}
+.sugestao:hover:not(.selecionada) {
+  background: var(--hover);
+}
+.sugestao.selecionada {
+  background: var(--acento);
+  color: #fff;
+}
+
+.icone-sugestao {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  flex: none;
+  color: var(--texto-2);
+}
+.selecionada .icone-sugestao {
+  color: #fff;
+}
+
+.titulo-sugestao,
+.detalhe-sugestao {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.titulo-sugestao {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+.detalhe-sugestao {
+  flex: 1 1 0;
+  min-width: 60px;
+  color: var(--texto-2);
+  font-size: 12.5px;
+}
+.selecionada .detalhe-sugestao {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* ---------- "Salvar a senha?" ---------- */
+
+.pedido-senha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 4px 10px;
+  color: var(--acento);
+  font-size: 13px;
+}
+.texto-pedido {
+  flex: 1;
+  color: var(--texto);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pedido-botao {
+  display: inline-block;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--texto);
+}
+.pedido-botao:hover {
+  background: var(--linha);
+}
+.pedido-botao.principal {
+  background: var(--acento);
+  color: #fff;
+}
+.pedido-botao.principal:hover {
+  filter: brightness(1.08);
+}
+
+/* Estrela dos favoritos: discreta; marcada fica na cor de destaque */
+.selo.estrela {
+  background: none;
+  padding: 0 4px;
+}
+.selo.estrela.marcada {
+  color: var(--acento);
+}
+
+/* Traduzir: discreto; traduzida fica na cor de destaque */
+.selo.traduzir {
+  background: none;
+  padding: 0 4px;
+  cursor: pointer;
+}
+.selo.traduzir.marcada {
+  background: var(--acento-fraco);
+  color: var(--acento);
+}
+
+/* ---------- paleta do Ctrl+K ---------- */
+
+.paleta {
+  top: calc(var(--altura-barra) + 24px);
+  left: calc(50% - min(320px, 50vw - 16px));
+  width: min(640px, 100vw - 32px);
+  padding: 0;
+  overflow: hidden;
+}
+.campo-paleta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 18px;
+  color: var(--texto-2);
+}
+.campo-paleta input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--texto);
+  font: 17px "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  user-select: text;
+}
+.campo-paleta input::placeholder {
+  color: var(--texto-3);
+}
+.lista-paleta {
+  padding: 6px;
+  border-top: 1px solid var(--linha);
+}
+.tipo-item {
+  flex: none;
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--texto-2);
+}
+.selecionada .tipo-item {
+  color: rgba(255, 255, 255, 0.82);
+}

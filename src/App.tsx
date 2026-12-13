@@ -1,0 +1,1572 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { busca as motor, pareceEndereco, resolverEndereco, usarBusca } from "./endereco.ts";
+import * as C from "./config.ts";
+import * as B from "./downloads.ts";
+import * as F from "./favoritos.ts";
+import * as D from "./divisao";
+import * as E from "./espacos.ts";
+import * as G from "./grupos.ts";
+import { montarPaleta, type ItemPaleta, type TipoItem } from "./paleta.ts";
+import * as H from "./historico.ts";
+import * as I from "./icones.tsx";
+import { tomDaBarra } from "./tom.ts";
+import * as T from "./traducao.ts";
+
+type Aba = {
+  id: string;
+  titulo: string;
+  url: string;
+  favicon?: string;
+  carregando: boolean;
+  podeVoltar: boolean;
+  podeAvancar: boolean;
+  zoom: number;
+  bloqueados: number;
+  /** Suspensa pelo WebView2, ou restaurada e ainda nao aberta */
+  dormindo: boolean;
+  /** Cor da pagina (#rrggbb, do cor.js): a barra se adapta a ela */
+  cor?: string;
+  /** A webview existe? Abas restauradas so sao criadas quando ativadas */
+  criada: boolean;
+  /** Id do grupo (G.Grupo) */
+  grupo?: string;
+  /** InPrivate: cookies so na memoria; fica fora da sessao, do historico e das senhas */
+  anonima?: boolean;
+  /** Id do espaco (E.Espaco): a pasta do WebView2 onde a aba vive */
+  espaco: string;
+  /** Idioma que a pagina declara (lang do <html>; vazio = nao declara) */
+  idioma?: string;
+  /** Pagina traduzida para IDIOMA (a aba segue traduzindo as proximas ate "Mostrar original") */
+  traduzida?: boolean;
+  /** Idioma de onde o tradutor disse que traduziu */
+  idiomaOriginal?: string;
+};
+type MudancaAba = Partial<Aba> & { id: string };
+type Atalho = { acao: string; id: string };
+type Divisao = D.Divisao;
+type Memoria = { totalMb: number; navegadorMb: number; abas: Record<string, number> };
+type Sessao = {
+  abas: { url: string; titulo: string; favicon?: string; g?: number; e?: string }[];
+  ativa: number;
+  divisao?: D.DivisaoSalva;
+  grupos?: G.GrupoSalvo[];
+};
+/** Menu do botao direito: de uma aba ou de um grupo (rotulo); ou o de trocar de espaco */
+type Menu = { x: number; y: number; aba?: string; grupo?: string; espacos?: boolean; principal?: boolean; downloads?: boolean };
+type Sugestao = { tipo: "ir" | "busca" | "historico" | "favorito"; url: string; titulo: string; detalhe: string };
+/** O que o usuario digitou na barra (null = lista de sugestoes fechada) */
+type ContaSite = { id: string; origem: string; usuario: string };
+type PedidoSalvar = { id: string; origem: string; usuario: string; atualizar: boolean };
+type Omni = { digitado: string; hist: H.Entrada[]; fav: F.Favorito[]; completar: { exibir: string; url: string } | null };
+
+const janela = getCurrentWindow();
+const CHAVE_SESSAO = "sessao";
+const CHAVE_ESPACOS = "espacos";
+const URL_HISTORICO = new URL("historico.html", location.href).href;
+const URL_NOVA_ABA = new URL("novaaba.html", location.href).href;
+const URL_CONFIG = new URL("configuracoes.html", location.href).href;
+const LARGURA_DOWNLOADS = 340;
+/** Janela anonima (outro processo, aberto com --anonima): toda aba e anonima e nada fica guardado */
+const ANONIMA = !!(window as unknown as { navegadorAnonima?: boolean }).navegadorAnonima;
+/** Na nova aba a barra fica vazia (so o texto de ajuda) */
+const exibir = (url = "") => (url === URL_NOVA_ABA ? "" : url);
+/** Para onde as paginas sao traduzidas: o idioma do sistema */
+const IDIOMA = T.idiomaAlvo(navigator.language);
+/** Pedidos ao tradutor ao mesmo tempo */
+const vezDoTradutor = T.fila(3);
+let proximoId = 1;
+
+function novaAba(url: string, extra: Partial<Aba> = {}): Aba {
+  return {
+    id: `aba-${proximoId++}`,
+    titulo: "Nova aba",
+    url,
+    carregando: true,
+    podeVoltar: false,
+    podeAvancar: false,
+    zoom: 1,
+    bloqueados: 0,
+    dormindo: false,
+    criada: true,
+    espaco: E.PADRAO.id,
+    ...extra,
+  };
+}
+
+function lerSessao(): Sessao | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(CHAVE_SESSAO) ?? "null") as Sessao | null;
+    return s?.abas?.length ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+const mb = (n: number) => `${Math.round(n)} MB`;
+
+// Primeira linha = o que o Enter faz (completar do historico, endereco ou busca); depois o historico
+function montarSugestoes(o: Omni): Sugestao[] {
+  const t = o.digitado.trim();
+  const lista: Sugestao[] = [];
+  if (o.completar) lista.push({ tipo: "historico", url: o.completar.url, titulo: H.urlCurta(o.completar.url), detalhe: "" });
+  if (pareceEndereco(t)) lista.push({ tipo: "ir", url: resolverEndereco(t), titulo: t, detalhe: "Ir para o endereço" });
+  else lista.push({ tipo: "busca", url: resolverEndereco(t), titulo: t, detalhe: `Pesquisar no ${motor.nome}` });
+  for (const f of o.fav) lista.push({ tipo: "favorito", url: f.url, titulo: f.titulo || H.urlCurta(f.url), detalhe: H.urlCurta(f.url) });
+  for (const e of o.hist) lista.push({ tipo: "historico", url: e.url, titulo: e.titulo || H.urlCurta(e.url), detalhe: H.urlCurta(e.url) });
+  const vistas = new Set<string>();
+  return lista.filter((s) => !vistas.has(s.url) && !!vistas.add(s.url)).slice(0, 8);
+}
+
+/** Altura da barra e largura da coluna de abas: tem de bater com --altura-barra e .lateral no styles.css */
+const ALTURA_BARRA = 82;
+const ALTURA_BARRA_VERTICAL = 44;
+const LARGURA_LATERAL = 240;
+const CHAVE_VERTICAL = "abas-na-lateral";
+/** Espaco para a sombra abaixo da lista */
+const SOMBRA_PAINEL = 26;
+
+const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela /> };
+const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio /> };
+
+export default function App() {
+  const [abas, setAbas] = useState<Aba[]>([]);
+  const [ativa, setAtiva] = useState("");
+  const [texto, setTexto] = useState("");
+  const [editando, setEditando] = useState(false);
+  const [maximizada, setMaximizada] = useState(false);
+  const [busca, setBusca] = useState({ aberta: false, termo: "", atual: 0, total: 0 });
+  const [memoria, setMemoria] = useState<Memoria | null>(null);
+  const [arrastando, setArrastando] = useState("");
+  const [omni, setOmni] = useState<Omni | null>(null);
+  const [selecionada, setSelecionada] = useState(0);
+  /** Contas salvas para o site da aba ativa (sem senha: so id e usuario) */
+  const [contas, setContas] = useState<ContaSite[]>([]);
+  const [menuSenhas, setMenuSenhas] = useState(false);
+  const [pedido, setPedido] = useState<PedidoSalvar | null>(null);
+  const [favoritos, setFavoritos] = useState(F.ler);
+  /** Texto da paleta do Ctrl+K (null = fechada) */
+  const [paleta, setPaleta] = useState<string | null>(null);
+  const [selPaleta, setSelPaleta] = useState(0);
+  const campoPaleta = useRef<HTMLInputElement>(null);
+  const formulario = useRef<HTMLFormElement>(null);
+  const painel = useRef<HTMLDivElement>(null);
+  /** Aba -> ultima URL gravada no historico (sincrono: o titulo chega antes do estado do React) */
+  const visitada = useRef(new Map<string, string>());
+  const endereco = useRef<HTMLInputElement>(null);
+  const campoBusca = useRef<HTMLInputElement>(null);
+  const arrasto = useRef<{ id: string; x: number; ativo: boolean } | null>(null);
+  const criando = useRef(new Set<string>());
+  /** Tela dividida: duas abas lado a lado. Aparece sempre que uma das duas e a ativa. */
+  const [divisao, setDivisao] = useState<Divisao | null>(null);
+  /** Aba ativa antes da atual: a parceira natural ao dividir */
+  const anterior = useRef("");
+  /** Abas numa coluna a esquerda em vez da faixa de cima */
+  const [vertical, setVertical] = useState(() => localStorage.getItem(CHAVE_VERTICAL) === "1");
+  const layout = useRef("");
+  /** Largura da janela (a barra cobre a janela toda): posiciona a divisoria */
+  const [largura, setLargura] = useState(window.innerWidth);
+  /** Tema do Windows: o Mica por baixo da cor da pagina muda com ele */
+  const [sistemaEscuro, setSistemaEscuro] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  useLayoutEffect(() => void document.documentElement.classList.toggle("escuro", sistemaEscuro || ANONIMA), [sistemaEscuro]);
+  const divisoriaPendente = useRef<number | null>(null);
+  const [todosGrupos, setGrupos] = useState<G.Grupo[]>([]);
+  // Grupo sem aba (fechou ou tirou a ultima) some; nao apaga do estado para nao brigar com a restauracao
+  const grupos = G.semVazios(todosGrupos, abas);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [espacos, setEspacos] = useState(() => E.ler(localStorage.getItem(CHAVE_ESPACOS)));
+  useEffect(() => void (ANONIMA || localStorage.setItem(CHAVE_ESPACOS, JSON.stringify(espacos))), [espacos]);
+  // Gravadas pela pagina de Configuracoes; aqui so le e aplica
+  const [config, setConfig] = useState(() => C.ler(localStorage.getItem(C.CHAVE)));
+  // Janela anonima: comeca vazia e nao grava (a lista guardada e da janela normal)
+  const [downloads, setDownloads] = useState(() => (ANONIMA ? [] : B.ler(localStorage.getItem(B.CHAVE))));
+  useEffect(() => void (ANONIMA || localStorage.setItem(B.CHAVE, JSON.stringify(B.guardar(downloads)))), [downloads]);
+  /** Downloads cujo arquivo foi apagado ou movido (descoberto ao tentar abrir) */
+  const [sumidos, setSumidos] = useState<Set<string>>(new Set());
+  const botaoMenu = useRef<HTMLButtonElement>(null);
+  const botaoDownloads = useRef<HTMLButtonElement>(null);
+  usarBusca(config.busca);
+  useEffect(() => void invoke("configurar", { bloquear: config.bloquear, dormirMin: config.dormirMin }), [config.bloquear, config.dormirMin]);
+  /** Espaco -> ultima aba ativa nele */
+  const ultimaDoEspaco = useRef(new Map<string, string>());
+  /** Excluir espaco: o primeiro clique so pede confirmacao */
+  const [confirmarExclusao, setConfirmarExclusao] = useState(false);
+
+  // Os listeners sao registrados uma vez; leem o estado atual por aqui
+  const estado = useRef({ abas, ativa, busca, divisao });
+  estado.current = { abas, ativa, busca, divisao };
+
+  const abaAtiva = abas.find((a) => a.id === ativa);
+  /** A barra mostra so as abas do espaco da aba ativa */
+  const espacoAtual = abaAtiva?.espaco ?? E.PADRAO.id;
+
+  function mudar(id: string, mudanca: Partial<Aba>) {
+    setAbas((lista) => lista.map((a) => (a.id === id ? { ...a, ...mudanca } : a)));
+  }
+
+  /** Mostra a aba (e a parceira, na tela dividida); o Rust esconde as outras */
+  function mostrar(id: string, focar: boolean) {
+    return invoke("ativar_aba", { id, focar, divisao: estado.current.divisao });
+  }
+
+  async function criar(id: string) {
+    const aba = estado.current.abas.find((a) => a.id === id);
+    if (aba && !aba.criada && !criando.current.has(id)) {
+      criando.current.add(id);
+      mudar(id, { criada: true, dormindo: false, carregando: true });
+      await invoke("nova_aba", { id, url: aba.url, espaco: aba.espaco, anonima: aba.anonima });
+    }
+  }
+
+  async function ativar(id: string, focarPagina = true) {
+    if (estado.current.busca.aberta) fecharBusca(false);
+    if (id !== estado.current.ativa) anterior.current = estado.current.ativa;
+    estado.current.ativa = id;
+    setAtiva(id);
+    setEditando(false);
+    const alvo = estado.current.abas.find((a) => a.id === id);
+    if (alvo) ultimaDoEspaco.current.set(alvo.espaco, id); // voltar ao espaco reabre nela
+    // Aba de grupo recolhido (Ctrl+Tab, Ctrl+K): o grupo abre
+    const g = alvo?.grupo;
+    if (g) setGrupos((gs) => (gs.some((x) => x.id === g && x.recolhido) ? gs.map((x) => (x.id === g ? { ...x, recolhido: false } : x)) : gs));
+    await criar(id);
+    const d = estado.current.divisao;
+    if (d && (d.esquerda === id || d.direita === id)) await criar(d.esquerda === id ? d.direita : d.esquerda);
+    await mostrar(id, focarPagina);
+  }
+
+  /** Arrastando a divisoria: a proporcao vai para o Rust no maximo uma vez por quadro */
+  function moverDivisoria(proporcao: number) {
+    const d = estado.current.divisao;
+    if (!d) return;
+    estado.current.divisao = { ...d, proporcao };
+    setDivisao(estado.current.divisao);
+    if (divisoriaPendente.current === null)
+      requestAnimationFrame(() => {
+        invoke("ajustar_divisao", { proporcao: divisoriaPendente.current });
+        divisoriaPendente.current = null;
+      });
+    divisoriaPendente.current = proporcao;
+  }
+
+  /** Divide a tela entre a aba ativa e `outra` (sem `outra`: a aba de antes, a vizinha ou
+   *  uma nova). Com a ativa ja dividida, desfaz. */
+  async function dividir(outra?: string) {
+    const { abas, ativa, divisao } = estado.current;
+    if (divisao && (divisao.esquerda === ativa || divisao.direita === ativa) && !outra) {
+      estado.current.divisao = null;
+      setDivisao(null);
+      return mostrar(ativa, true);
+    }
+    // A parceira vem do mesmo espaco (a barra so mostra as abas dele)
+    const espaco = espacoDaAtiva();
+    const doEspaco = abas.filter((a) => a.espaco === espaco);
+    const existe = (id: string) => id !== ativa && doEspaco.some((a) => a.id === id);
+    const i = doEspaco.findIndex((a) => a.id === ativa);
+    let parceira =
+      outra && existe(outra) ? outra : existe(anterior.current) ? anterior.current : doEspaco[i + 1]?.id ?? doEspaco[i - 1]?.id;
+    let nova = false;
+    if (!parceira) {
+      const aba = novaAba(URL_NOVA_ABA, { espaco, anonima: ANONIMA });
+      estado.current.abas = [...abas, aba];
+      setAbas(estado.current.abas);
+      await invoke("nova_aba", { id: aba.id, url: aba.url, espaco, anonima: ANONIMA });
+      parceira = aba.id;
+      nova = true;
+    }
+    const d = { esquerda: ativa, direita: parceira, proporcao: 0.5 };
+    estado.current.divisao = d;
+    setDivisao(d);
+    // A aba nova ja vem com o cursor no endereco; senao o foco fica na da esquerda
+    await ativar(nova ? parceira : ativa, !nova);
+    if (nova) focarBarra();
+  }
+
+  /** O Rust avisa: aba fora da tela ha muito tempo. A pagina fecha (devolve a memoria) e a aba
+   *  fica na barra como as restauradas da sessao: recarrega quando for ativada. */
+  async function descartar(id: string) {
+    const { abas, ativa, divisao } = estado.current;
+    if (!abas.find((a) => a.id === id)?.criada || D.visiveis(divisao, ativa).includes(id)) return;
+    const mudanca = { criada: false, dormindo: true, carregando: false, podeVoltar: false, podeAvancar: false, zoom: 1, traduzida: false };
+    estado.current.abas = abas.map((a) => (a.id === id ? { ...a, ...mudanca } : a)); // criar() le daqui
+    criando.current.delete(id); // senao criar() acha que ela ja foi criada uma vez e nao recria
+    mudar(id, mudanca);
+    await invoke("fechar_aba", { id });
+  }
+
+  /** Espaco da aba ativa: o que a barra esta mostrando (le o estado atual, serve nos listeners) */
+  function espacoDaAtiva() {
+    return estado.current.abas.find((a) => a.id === estado.current.ativa)?.espaco ?? E.PADRAO.id;
+  }
+
+  async function abrirAba(url: string, focarEndereco = false, grupo?: string, espaco = espacoDaAtiva(), anonima = ANONIMA) {
+    const aba = novaAba(url, { grupo, espaco, anonima });
+    estado.current.abas = G.juntar([...estado.current.abas, aba]); // fechar() logo depois le daqui
+    setAbas((lista) => G.juntar([...lista, aba]));
+    await invoke("nova_aba", { id: aba.id, url, espaco, anonima });
+    await ativar(aba.id, !focarEndereco);
+    if (focarEndereco) focarBarra();
+  }
+
+  async function fechar(id: string) {
+    const { abas, ativa } = estado.current;
+    const i = abas.findIndex((a) => a.id === id);
+    if (i < 0) return;
+    const aba = abas[i];
+    const resto = abas.filter((a) => a.id !== id);
+    estado.current.abas = resto; // fechar varias seguidas (grupo) le daqui
+    setAbas(resto);
+    const d = estado.current.divisao;
+    if (d && (d.esquerda === id || d.direita === id)) {
+      estado.current.divisao = null; // fechou uma metade: a outra volta a ocupar tudo
+      setDivisao(null);
+      if (id === ativa) {
+        await ativar(d.esquerda === id ? d.direita : d.esquerda);
+        if (aba.criada) await invoke("fechar_aba", { id });
+        return;
+      }
+      mostrar(ativa, false);
+    }
+    const proxima = E.vizinha(abas, id); // do mesmo espaco; sem ela, de outro
+    if (id === ativa && proxima) await ativar(proxima);
+    if (aba.criada) await invoke("fechar_aba", { id }); // a ultima aba fecha o navegador
+    else if (!resto.length) await janela.close();
+  }
+
+  function trocar(passo: number) {
+    const proxima = E.andar(estado.current.abas, estado.current.ativa, passo);
+    if (proxima) ativar(proxima);
+  }
+
+  /** Volta para a ultima aba vista no espaco; espaco sem aba ganha uma nova */
+  function irParaEspaco(espaco: string) {
+    const { abas } = estado.current;
+    const ultima = ultimaDoEspaco.current.get(espaco);
+    const alvo = abas.find((a) => a.id === ultima && a.espaco === espaco) ?? abas.find((a) => a.espaco === espaco);
+    return alvo ? ativar(alvo.id) : abrirAba(URL_NOVA_ABA, true, undefined, espaco);
+  }
+
+  function novoEspaco() {
+    const e: E.Espaco = { id: E.novoId(), nome: `Espaço ${espacos.length + 1}`, cor: G.proximaCor(espacos) };
+    setEspacos([...espacos, e]);
+    setMenu(null);
+    abrirAba(URL_NOVA_ABA, true, undefined, e.id);
+  }
+
+  function mudarEspaco(id: string, mudanca: Partial<E.Espaco>) {
+    setEspacos((es) => es.map((e) => (e.id === id ? { ...e, ...mudanca } : e)));
+  }
+
+  /** Fecha as abas do espaco e apaga a pasta dele (logins juntos). Pede o clique duas vezes. */
+  async function excluirEspaco(id: string) {
+    setMenu(null);
+    setEspacos((es) => es.filter((e) => e.id !== id));
+    // Sai do espaco antes de fechar as abas dele; sem aba fora, abre uma no padrao (fechar a
+    // ultima aba fecharia o navegador)
+    const fora = estado.current.abas.find((a) => a.espaco !== id);
+    if (!fora) await abrirAba(URL_NOVA_ABA, false, undefined, E.PADRAO.id);
+    else if (espacoDaAtiva() === id) await irParaEspaco(fora.espaco);
+    for (const a of estado.current.abas.filter((x) => x.espaco === id)) await fechar(a.id);
+    await invoke("excluir_espaco", { id });
+  }
+
+  /** A webview nao muda de pasta: abre a mesma pagina no outro espaco e fecha esta */
+  async function moverParaEspaco(id: string, espaco: string) {
+    const aba = estado.current.abas.find((a) => a.id === id);
+    if (!aba) return;
+    await abrirAba(aba.url, false, undefined, espaco, aba.anonima);
+    await fechar(id);
+  }
+
+  function gravarHistorico(p: MudancaAba) {
+    if (ANONIMA || estado.current.abas.find((a) => a.id === p.id)?.anonima) return; // anonima nao deixa rastro
+    if (p.url && visitada.current.get(p.id) !== p.url) {
+      visitada.current.set(p.id, p.url);
+      H.registrarVisita(p.url, p.titulo ?? "");
+    } else if (p.titulo) {
+      const url = visitada.current.get(p.id);
+      if (url) H.atualizarTitulo(url, p.titulo);
+    }
+  }
+
+  function focarBarra() {
+    setOmni(null);
+    setEditando(true);
+    setTexto(exibir(estado.current.abas.find((a) => a.id === estado.current.ativa)?.url));
+    requestAnimationFrame(() => {
+      endereco.current?.focus();
+      endereco.current?.select();
+    });
+  }
+
+  function abrirBusca() {
+    setBusca((b) => ({ ...b, aberta: true }));
+    requestAnimationFrame(() => {
+      campoBusca.current?.focus();
+      campoBusca.current?.select();
+    });
+  }
+
+  function fecharBusca(focarPagina = true) {
+    const id = estado.current.ativa;
+    setBusca({ aberta: false, termo: "", atual: 0, total: 0 });
+    invoke("buscar", { id, termo: "" });
+    if (focarPagina) mostrar(id, true);
+  }
+
+  function executar(acao: string, id = estado.current.ativa) {
+    switch (acao) {
+      case "nova-aba": return abrirAba(URL_NOVA_ABA, true);
+      case "dividir": return dividir();
+      case "abas-laterais": return setVertical((v) => (localStorage.setItem(CHAVE_VERTICAL, v ? "0" : "1"), !v));
+      case "fechar-aba": return fechar(id);
+      case "descartar": return descartar(id);
+      case "endereco": return focarBarra();
+      case "buscar": return abrirBusca();
+      case "historico": return abrirAba(URL_HISTORICO);
+      case "downloads": return abrirDownloads();
+      case "aba-anonima": return abrirAba(URL_NOVA_ABA, true, undefined, undefined, true);
+      case "janela-anonima": return invoke("janela_anonima");
+      case "configuracoes": {
+        // Como no Chrome: ja aberta, so troca para ela
+        const ja = estado.current.abas.find((a) => a.url === URL_CONFIG);
+        return ja ? ativar(ja.id) : abrirAba(URL_CONFIG);
+      }
+      case "paleta": return abrirPaleta();
+      case "senhas": return invoke("abrir_senhas");
+      case "proxima-aba": return trocar(1);
+      case "aba-anterior": return trocar(-1);
+      case "voltar": return invoke("voltar", { id });
+      case "avancar": return invoke("avancar", { id });
+      case "recarregar": return invoke("recarregar", { id });
+      case "parar": return invoke("parar", { id });
+      case "zoom+": return invoke("zoom", { id, passo: 1 });
+      case "zoom-": return invoke("zoom", { id, passo: -1 });
+      case "zoom0": return invoke("zoom", { id, passo: 0 });
+      case "devtools": return invoke("devtools", { id });
+      case "traduzir": {
+        // De novo numa aba traduzida: volta ao original
+        const traduzida = estado.current.abas.find((a) => a.id === id)?.traduzida;
+        return invoke("traduzir", { id, alvo: traduzida ? "" : IDIOMA });
+      }
+    }
+  }
+
+  // Arrastar aba para reordenar: a aba pula para a posicao sob o ponteiro
+  // (abas de grupo recolhido nao estao na tela: o lugar sai do id da aba, nao da posicao)
+  function reordenar(id: string, pos: number) {
+    const { abas } = estado.current;
+    const alvo = [...document.querySelectorAll<HTMLElement>(".aba")].find((el) => {
+      const r = el.getBoundingClientRect();
+      return el.dataset.id !== id && (vertical ? r.top + r.height / 2 : r.left + r.width / 2) > pos;
+    });
+    const nova = G.mover(abas, id, alvo?.dataset.id ?? null);
+    if (nova.every((a, i) => a === abas[i])) return;
+    estado.current.abas = nova;
+    setAbas(nova);
+  }
+
+  /** Poe as abas no grupo (undefined = tira do grupo); o grupo fica junto na barra */
+  function agrupar(ids: string[], grupo: string | undefined) {
+    const lista = G.juntar(estado.current.abas.map((a) => (ids.includes(a.id) ? { ...a, grupo } : a)));
+    estado.current.abas = lista;
+    setAbas(lista);
+  }
+
+  function novoGrupo(aba: string) {
+    const g: G.Grupo = { id: `grupo-${proximoId++}`, nome: "", cor: G.proximaCor(grupos), recolhido: false };
+    setGrupos([...grupos, g]);
+    agrupar([aba], g.id);
+    setMenu((m) => m && { ...m, aba: undefined, grupo: g.id }); // ja abre para dar nome e cor
+  }
+
+  function mudarGrupo(id: string, mudanca: Partial<G.Grupo>) {
+    setGrupos((gs) => gs.map((g) => (g.id === id ? { ...g, ...mudanca } : g)));
+  }
+
+  async function fecharGrupo(id: string) {
+    setMenu(null);
+    for (const a of estado.current.abas.filter((x) => x.grupo === id)) await fechar(a.id);
+  }
+
+  useEffect(() => {
+    const desligar = [
+      listen<MudancaAba>("aba", ({ payload }) => {
+        gravarHistorico(payload);
+        mudar(payload.id, payload);
+      }),
+      // Link para nova aba (target=_blank): de aba anonima, abre anonima
+      listen<{ url: string; anonima: boolean }>("abrir-aba", ({ payload }) =>
+        abrirAba(payload.url, false, undefined, undefined, payload.anonima || ANONIMA),
+      ),
+      listen<B.Download>("download", ({ payload }) => setDownloads((l) => B.atualizar(l, payload))),
+      listen<Atalho>("atalho", ({ payload }) => executar(payload.acao, payload.id)),
+      // Lote de textos da pagina (traduzir.js): a barra pede ao tradutor e devolve para a aba
+      listen<{ id: string; lote: number; textos: string[] }>("traduzir", async ({ payload: { id, lote, textos } }) => {
+        const r = await vezDoTradutor(() => T.traduzirTextos(textos, IDIOMA));
+        if (!r) return; // tradutor fora do ar: esse trecho fica no original
+        const aba = estado.current.abas.find((a) => a.id === id);
+        if (r.idioma && aba && aba.idiomaOriginal !== r.idioma) mudar(id, { idiomaOriginal: r.idioma });
+        invoke("traducao", { id, lote, textos: r.textos }).catch(() => {});
+      }),
+      // Clique na outra metade da tela dividida: a barra passa a ser dela (as duas ja estao na tela)
+      listen<string>("aba-focada", ({ payload: id }) => {
+        const { ativa, divisao } = estado.current;
+        if (id === ativa || !divisao || ![divisao.esquerda, divisao.direita].includes(id)) return;
+        if (estado.current.busca.aberta) fecharBusca(false);
+        anterior.current = ativa;
+        estado.current.ativa = id;
+        setAtiva(id);
+        setEditando(false);
+        setOmni(null);
+      }),
+      listen<{ id: string; atual: number; total: number }>("busca", ({ payload }) => {
+        if (payload.id === estado.current.ativa)
+          setBusca((b) => ({ ...b, atual: payload.atual, total: payload.total }));
+      }),
+      listen<PedidoSalvar>("senha-capturada", ({ payload }) => setPedido(payload)),
+      janela.onResized(async () => setMaximizada(await janela.isMaximized())),
+    ];
+    janela.isMaximized().then(setMaximizada);
+
+    // Mesmos atalhos com o foco na propria barra
+    function teclado(e: KeyboardEvent) {
+      const k = e.key.toLowerCase();
+      let acao = "";
+      if (e.ctrlKey && k === "t") acao = "nova-aba";
+      else if (e.ctrlKey && k === "w") acao = "fechar-aba";
+      else if (e.ctrlKey && k === "l") acao = "endereco";
+      else if (e.ctrlKey && k === "f") acao = "buscar";
+      else if (e.ctrlKey && k === "h") acao = "historico";
+      else if (e.ctrlKey && k === "j") acao = "downloads";
+      else if (e.ctrlKey && e.shiftKey && k === "n") acao = "janela-anonima";
+      else if (e.ctrlKey && k === "k") acao = "paleta";
+      else if (e.ctrlKey && k === "tab") acao = e.shiftKey ? "aba-anterior" : "proxima-aba";
+      else if (e.ctrlKey && (k === "=" || k === "+")) acao = "zoom+";
+      else if (e.ctrlKey && k === "-") acao = "zoom-";
+      else if (e.ctrlKey && k === "0") acao = "zoom0";
+      else if (e.key === "F5" || (e.ctrlKey && k === "r")) acao = "recarregar";
+      else if (e.altKey && e.key === "ArrowLeft") acao = "voltar";
+      else if (e.altKey && e.key === "ArrowRight") acao = "avancar";
+      else if (e.key === "F12" || (e.ctrlKey && e.shiftKey && k === "i")) acao = "devtools";
+      if (!acao) return;
+      e.preventDefault();
+      executar(acao);
+    }
+    window.addEventListener("keydown", teclado);
+    const redimensionou = () => setLargura(window.innerWidth);
+    window.addEventListener("resize", redimensionou);
+    const temaWindows = matchMedia("(prefers-color-scheme: dark)");
+    const mudouTema = () => setSistemaEscuro(temaWindows.matches);
+    temaWindows.addEventListener("change", mudouTema);
+    // Clicou fora da barra (na pagina): fecha o menu de senhas e o do botao direito
+    const fecharMenu = () => {
+      setMenuSenhas(false);
+      setMenu(null);
+    };
+    window.addEventListener("blur", fecharMenu);
+    // Paginas do app (mesma origem) gravam: nova aba (favoritos) e Configuracoes
+    const mudouGravado = (e: StorageEvent) => {
+      if (e.key === "favoritos") setFavoritos(F.ler());
+      else if (e.key === C.CHAVE) setConfig(C.ler(e.newValue));
+      else if (e.key === CHAVE_VERTICAL) setVertical(e.newValue === "1");
+    };
+    window.addEventListener("storage", mudouGravado);
+
+    // Restaura a sessao: so a aba ativa carrega; as outras esperam ser clicadas
+    const sessao = config.restaurar && !ANONIMA ? lerSessao() : null;
+    if (sessao) {
+      const grupos = G.restaurar(sessao.grupos, () => `grupo-${proximoId++}`);
+      const lista = G.juntar(
+        sessao.abas.map((s) =>
+          novaAba(s.url, {
+            titulo: s.titulo,
+            favicon: s.favicon,
+            carregando: false,
+            dormindo: true,
+            criada: false,
+            grupo: typeof s.g === "number" ? grupos[s.g]?.id : undefined,
+            espaco: E.doEspaco(espacos, s.e),
+          }),
+        ),
+      );
+      setGrupos(grupos);
+      setAbas(lista);
+      estado.current.abas = lista;
+      const d = D.restaurar(sessao.divisao, lista.map((a) => a.id));
+      if (d) {
+        estado.current.divisao = d;
+        setDivisao(d);
+      }
+      ativar(lista[Math.min(Math.max(sessao.ativa, 0), lista.length - 1)].id);
+    } else {
+      abrirAba(URL_NOVA_ABA);
+    }
+
+    async function lerMemoria() {
+      if (document.hidden) return;
+      try {
+        setMemoria(await invoke<Memoria>("memoria"));
+      } catch {
+        /* runtime antigo sem a API de processos: o painel some */
+      }
+    }
+    const relogio = setInterval(lerMemoria, 5000);
+    setTimeout(lerMemoria, 1500);
+
+    return () => {
+      clearInterval(relogio);
+      window.removeEventListener("keydown", teclado);
+      window.removeEventListener("resize", redimensionou);
+      temaWindows.removeEventListener("change", mudouTema);
+      window.removeEventListener("blur", fecharMenu);
+      window.removeEventListener("storage", mudouGravado);
+      desligar.forEach((p) => p.then((f) => f()));
+    };
+  }, []);
+
+  useEffect(() => {
+    const nome = ANONIMA ? "Navegador (anônima)" : "Navegador";
+    janela.setTitle(abaAtiva?.titulo ? `${abaAtiva.titulo} - ${nome}` : nome);
+  }, [abaAtiva?.titulo]);
+
+  // Grava a sessao so quando muda o que importa (nao a cada evento de carregamento)
+  // Aba anonima nao entra na sessao (fechou, sumiu)
+  const guardadas = abas.filter((a) => !a.anonima);
+  const salvos = G.salvar(grupos, guardadas);
+  const sessaoJson = JSON.stringify({
+    abas: guardadas.map((a, i) => ({
+      url: a.url,
+      titulo: a.titulo,
+      favicon: a.favicon,
+      g: salvos.indices[i],
+      e: a.espaco === E.PADRAO.id ? undefined : a.espaco,
+    })),
+    ativa: guardadas.findIndex((a) => a.id === ativa),
+    divisao: D.salvar(divisao, guardadas.map((a) => a.id)),
+    grupos: salvos.grupos,
+  });
+  useEffect(() => {
+    // Sem abas = fechou a ultima: fica gravada a sessao de antes, com ela (volta ao reabrir, como no Chrome)
+    if (guardadas.length && !ANONIMA) localStorage.setItem(CHAVE_SESSAO, sessaoJson);
+  }, [sessaoJson]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(null);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [!!menu]);
+
+  const sugestoes = useMemo(() => (editando && omni ? montarSugestoes(omni) : []), [editando, omni]);
+  const urlDaAba = abaAtiva?.url ?? "";
+  const carregandoAba = !!abaAtiva?.carregando;
+
+  // Contas do site da aba: o Rust descobre o site pela propria aba (a barra nao escolhe a origem)
+  function lerContas() {
+    if (!ativa || !abaAtiva?.criada) return setContas([]);
+    invoke<ContaSite[]>("contas_do_site", { id: ativa }).then(setContas, () => setContas([]));
+  }
+  useEffect(lerContas, [ativa, urlDaAba, carregandoAba]);
+
+  // So um painel por vez abaixo da barra: paleta > sugestoes > menu de senhas > "Salvar senha?"
+  const mostrarPedido = !!pedido && pedido.id === ativa && !sugestoes.length && !menuSenhas && paleta === null;
+
+  const itensPaleta = useMemo(
+    () =>
+      paleta === null
+        ? []
+        : montarPaleta(
+            paleta,
+            abas.filter((a) => a.id !== ativa).map((a) => ({ id: a.id, titulo: a.titulo, url: exibir(a.url) })),
+            favoritos,
+            H.ler(),
+            Date.now(),
+          ),
+    [paleta, abas, ativa, favoritos],
+  );
+
+  function abrirPaleta() {
+    if (estado.current.busca.aberta) fecharBusca(false);
+    setMenuSenhas(false);
+    setPaleta("");
+    setSelPaleta(0);
+    requestAnimationFrame(() => campoPaleta.current?.focus());
+  }
+
+  /** Esc devolve o foco para a pagina; clique fora so fecha */
+  function fecharPaleta(focarPagina: boolean) {
+    setPaleta(null);
+    if (focarPagina) mostrar(estado.current.ativa, true);
+  }
+
+  function rodarItem(item: ItemPaleta | undefined) {
+    if (!item) return;
+    setPaleta(null);
+    if (item.tipo === "aba") ativar(item.alvo);
+    else if (item.tipo === "acao") {
+      // Essas acoes ja levam o foco para onde precisa (campo de busca, barra, outra aba)
+      if (!["buscar", "nova-aba", "fechar-aba", "historico", "dividir"].includes(item.alvo))
+        mostrar(estado.current.ativa, true);
+      executar(item.alvo);
+    } else abrirAba(item.alvo);
+  }
+
+  async function responderPedido(salvar: boolean) {
+    if (!pedido) return;
+    setPedido(null);
+    await invoke(salvar ? "salvar_pendente" : "descartar_pendente", { id: pedido.id });
+    lerContas();
+  }
+
+  // Lista aberta: a webview da barra cresce por cima da aba. Ela e transparente,
+  // entao a pagina continua aparecendo em volta da lista.
+  // A barra cobre a janela toda, recortada no formato dela (faixa de cima, coluna de abas e a
+  // lista aberta); o resto da janela e da aba.
+  useLayoutEffect(() => {
+    const p = painel.current;
+    const topo = vertical ? ALTURA_BARRA_VERTICAL : ALTURA_BARRA;
+    const extra = p ? Math.ceil(p.offsetTop + p.offsetHeight - topo) + SOMBRA_PAINEL : 0;
+    const chave = `${topo}/${lateral}/${extra}`;
+    if (chave !== layout.current) {
+      layout.current = chave;
+      invoke("layout_barra", { topo, lateral, extra });
+    }
+  });
+
+  // Clique em volta da lista cai na barra, nao na pagina: fecha o que estiver aberto
+  function fecharPaineis() {
+    setMenuSenhas(false);
+    if (mostrarPedido) responderPedido(false);
+  }
+
+  // A lista flutua alinhada ao campo de endereco
+  const posicaoPainel = formulario.current
+    ? { left: formulario.current.offsetLeft - 6, width: formulario.current.offsetWidth + 12 }
+    : undefined;
+
+  function irPara(url: string) {
+    if (!url || !ativa) return;
+    setEditando(false);
+    setOmni(null);
+    endereco.current?.blur();
+    invoke("navegar", { id: ativa, url });
+  }
+
+  function enviarEndereco(e: React.FormEvent) {
+    e.preventDefault();
+    irPara(sugestoes[selecionada]?.url ?? resolverEndereco(texto));
+  }
+
+  function digitar(e: React.ChangeEvent<HTMLInputElement>) {
+    const v = e.target.value;
+    const apagando = (e.nativeEvent as InputEvent).inputType?.startsWith("delete");
+    const hist = v.trim() ? H.sugerir(v, H.ler(), Date.now()) : [];
+    // Completa no proprio campo como o Chrome; a parte completada fica selecionada
+    const completar = apagando ? null : H.autocompletar(v, hist);
+    setOmni(v.trim() ? { digitado: v, hist, fav: F.sugerir(v, favoritos), completar } : null);
+    setSelecionada(0);
+    setTexto(completar ? completar.exibir : v);
+    if (completar) requestAnimationFrame(() => endereco.current?.setSelectionRange(v.length, completar.exibir.length));
+  }
+
+  const urlAtual = exibir(abaAtiva?.url);
+  const seguro = urlAtual.startsWith("https://");
+  const ehFavorito = favoritos.some((f) => f.url === urlAtual);
+  const zoom = abaAtiva?.zoom ?? 1;
+  const paginaDaWeb = H.guardavel(urlAtual);
+  const ofereceTraduzir = paginaDaWeb && (!!abaAtiva?.traduzida || T.ofereceTraduzir(abaAtiva?.idioma, IDIOMA));
+  const dormindo = abas.filter((a) => a.dormindo).length;
+  const lateral = vertical ? LARGURA_LATERAL : 0;
+  // As duas abas da tela dividida, quando ela esta aparecendo
+  const naTela = divisao && [divisao.esquerda, divisao.direita].includes(ativa) ? [divisao.esquerda, divisao.direita] : [];
+
+  function dicaAba(a: Aba) {
+    const linhas = [a.titulo || a.url];
+    if (!a.criada) linhas.push("Pagina fechada para liberar memoria: recarrega quando voce voltar nela");
+    else if (a.dormindo) linhas.push("Dormindo: libera memoria ate voce voltar nela");
+    else if (memoria?.abas[a.id]) linhas.push(`Memoria: ${mb(memoria.abas[a.id])}`);
+    return linhas.join("\n");
+  }
+
+  const item = (rotulo: React.ReactNode, acao: () => void, icone?: React.ReactNode, fim?: React.ReactNode) => (
+    <div className="sugestao" onMouseDown={(e) => e.preventDefault()} onClick={acao}>
+      <span className="icone-sugestao">{icone}</span>
+      <span className="titulo-sugestao">{rotulo}</span>
+      {fim && <span className="fim-menu">{fim}</span>}
+    </div>
+  );
+  const bolinha = (g: { cor: G.Cor }) => <span className="bolinha-grupo" style={corDoGrupo(g)} />;
+  const seletorCores = (atual: G.Cor, escolher: (c: G.Cor) => void, rotulo: string) => (
+    <div className="cores-grupo" role="radiogroup" aria-label={rotulo}>
+      {(Object.keys(G.CORES) as G.Cor[]).map((c) => (
+        <button
+          key={c}
+          role="radio"
+          aria-checked={atual === c}
+          aria-label={c}
+          title={c}
+          className={"cor-grupo" + (atual === c ? " escolhida" : "")}
+          style={{ background: G.CORES[c] }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => escolher(c)}
+        />
+      ))}
+    </div>
+  );
+  const fecharMenuE = (f: () => unknown) => () => {
+    setMenu(null);
+    f();
+  };
+
+  function menuDaAba(id: string) {
+    const aba = abas.find((a) => a.id === id);
+    if (!aba) return null;
+    return (
+      <>
+        {item("Adicionar a um novo grupo", () => novoGrupo(id), <I.Mais />)}
+        {grupos
+          .filter((g) => g.id !== aba.grupo && abas.some((x) => x.grupo === g.id && x.espaco === aba.espaco))
+          .map((g) => (
+            <div key={g.id}>{item(<>Mover para {g.nome ? <b>{g.nome}</b> : "o grupo"}</>, fecharMenuE(() => agrupar([id], g.id)), bolinha(g))}</div>
+          ))}
+        {aba.grupo && item("Remover do grupo", fecharMenuE(() => agrupar([id], undefined)))}
+        {espacos.length > 1 && <div className="linha-menu" />}
+        {espacos
+          .filter((e) => e.id !== aba.espaco)
+          .map((e) => (
+            <div key={e.id}>
+              {item(<>Mover para o espaço <b>{e.nome}</b></>, fecharMenuE(() => moverParaEspaco(id, e.id)), bolinha(e))}
+            </div>
+          ))}
+        <div className="linha-menu" />
+        {item("Fechar aba", fecharMenuE(() => fechar(id)), <I.Fechar />)}
+      </>
+    );
+  }
+
+  function menuDoGrupo(id: string) {
+    const g = grupoDe(id);
+    if (!g) return null;
+    const ids = abas.filter((a) => a.grupo === id).map((a) => a.id);
+    return (
+      <>
+        <input
+          className="nome-grupo"
+          autoFocus
+          value={g.nome}
+          placeholder="Nome do grupo"
+          aria-label="Nome do grupo"
+          spellCheck={false}
+          maxLength={40}
+          onChange={(e) => mudarGrupo(id, { nome: e.target.value })}
+          onKeyDown={(e) => e.key === "Enter" && setMenu(null)}
+        />
+        {seletorCores(g.cor, (cor) => mudarGrupo(id, { cor }), "Cor do grupo")}
+        <div className="linha-menu" />
+        {item("Nova aba no grupo", fecharMenuE(() => abrirAba(URL_NOVA_ABA, true, id)), <I.Mais />)}
+        {item("Desagrupar", fecharMenuE(() => agrupar(ids, undefined)))}
+        {item("Fechar grupo", () => fecharGrupo(id), <I.Fechar />)}
+      </>
+    );
+  }
+
+  /** Menu do botao de espaco: nome e cor do atual, trocar, criar, excluir */
+  function menuDosEspacos() {
+    const atual = espacos.find((e) => e.id === espacoAtual) ?? E.PADRAO;
+    const abasDele = abas.filter((a) => a.espaco === atual.id).length;
+    return (
+      <>
+        <input
+          className="nome-grupo"
+          value={atual.nome}
+          placeholder="Nome do espaço"
+          aria-label="Nome do espaço"
+          spellCheck={false}
+          maxLength={30}
+          onChange={(e) => mudarEspaco(atual.id, { nome: e.target.value })}
+          onBlur={(e) => !e.target.value.trim() && mudarEspaco(atual.id, { nome: "Espaço" })}
+          onKeyDown={(e) => e.key === "Enter" && setMenu(null)}
+        />
+        {seletorCores(atual.cor, (cor) => mudarEspaco(atual.id, { cor }), "Cor do espaço")}
+        <div className="linha-menu" />
+        {espacos
+          .filter((e) => e.id !== atual.id)
+          .map((e) => (
+            <div key={e.id}>{item(<>Ir para <b>{e.nome}</b></>, fecharMenuE(() => irParaEspaco(e.id)), bolinha(e))}</div>
+          ))}
+        {item("Novo espaço", novoEspaco, <I.Mais />)}
+        {atual.id !== E.PADRAO.id &&
+          item(
+            confirmarExclusao
+              ? `Clique de novo: fecha ${abasDele} aba(s) e apaga os logins deste espaço`
+              : "Excluir este espaço",
+            () => (confirmarExclusao ? excluirEspaco(atual.id) : setConfirmarExclusao(true)),
+            <I.Fechar />,
+          )}
+      </>
+    );
+  }
+
+  /** Menu do botao de tres pontos (como no Chrome): o que nao precisa ficar na barra */
+  function menuPrincipal() {
+    const ligado = (sim: boolean) => (sim ? <I.Marca /> : null);
+    return (
+      <>
+        {item(ANONIMA ? "Nova aba anônima" : "Nova aba", fecharMenuE(() => executar("nova-aba")), <I.Mais />, "Ctrl+T")}
+        {!ANONIMA && item("Nova aba anônima", fecharMenuE(() => executar("aba-anonima")), <I.Mascara />)}
+        {item("Nova janela anônima", fecharMenuE(() => executar("janela-anonima")), <I.Mascara />, "Ctrl+Shift+N")}
+        <div className="linha-menu" />
+        {item("Histórico", fecharMenuE(() => executar("historico")), <I.Relogio />, "Ctrl+H")}
+        {item("Downloads", () => abrirDownloads(), <I.Baixar />, "Ctrl+J")}
+        {item("Senhas", fecharMenuE(() => executar("senhas")), <I.Chave />)}
+        <div className="linha-menu" />
+        {item("Abas na lateral", fecharMenuE(() => executar("abas-laterais")), <I.Lateral />, ligado(vertical))}
+        {item("Dividir a tela", fecharMenuE(() => executar("dividir")), <I.Dividir />, ligado(naTela.length > 0))}
+        {item("Buscar na página", fecharMenuE(() => executar("buscar")), <I.Lupa />, "Ctrl+F")}
+        {paginaDaWeb &&
+          item(abaAtiva?.traduzida ? "Mostrar original" : "Traduzir para o " + T.nomeDoIdioma(IDIOMA, IDIOMA), fecharMenuE(() => executar("traduzir")), <I.Traduzir />)}
+        <div className="linha-zoom">
+          <span>Zoom</span>
+          <button className="botao pequeno" title="Diminuir (Ctrl -)" aria-label="Diminuir o zoom" onClick={() => executar("zoom-")}>
+            −
+          </button>
+          <button className="valor-zoom" title="Voltar para 100% (Ctrl+0)" onClick={() => executar("zoom0")}>
+            {Math.round(zoom * 100)}%
+          </button>
+          <button className="botao pequeno" title="Aumentar (Ctrl +)" aria-label="Aumentar o zoom" onClick={() => executar("zoom+")}>
+            +
+          </button>
+        </div>
+        <div className="linha-menu" />
+        {memoria && (
+          <div className="linha-memoria" title={dicaMemoria}>
+            <span className="icone-sugestao">
+              <I.Chip />
+            </span>
+            <span>Memória em uso</span>
+            <b>{mb(memoria.totalMb)}</b>
+          </div>
+        )}
+        {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, "F12")}
+        {item("Configurações", fecharMenuE(() => executar("configuracoes")), <I.Engrenagem />)}
+      </>
+    );
+  }
+
+  /** Lista de downloads abaixo do botao de download (ou do de tres pontos, sem downloads) */
+  function abrirDownloads() {
+    const botao = botaoDownloads.current ?? botaoMenu.current;
+    if (!botao) return;
+    const r = botao.getBoundingClientRect();
+    setMenu({ x: r.right - LARGURA_DOWNLOADS, y: r.bottom, downloads: true });
+  }
+
+  function abrirArquivo(d: B.Download, pasta = false) {
+    invoke(pasta ? "mostrar_download" : "abrir_download", { caminho: d.arquivo }).then(
+      () => !pasta && setMenu(null),
+      () => setSumidos((s) => new Set(s).add(d.id)),
+    );
+  }
+
+  function textoDownload(d: B.Download) {
+    if (sumidos.has(d.id)) return "Arquivo apagado ou movido";
+    if (d.estado === "cancelado") return "Cancelado";
+    if (d.estado === "falhou") return "Falhou";
+    if (d.estado === "concluido") return B.tamanho(d.total > 0 ? d.total : d.recebidos);
+    return d.total > 0 ? `${B.tamanho(d.recebidos)} de ${B.tamanho(d.total)}` : B.tamanho(d.recebidos);
+  }
+
+  function menuDownloads() {
+    return (
+      <>
+        <div className="cabeca-downloads">
+          <b>Downloads</b>
+          {downloads.some((d) => d.estado !== "baixando") && (
+            <button className="link-menu" onClick={() => setDownloads(B.limpar)}>
+              Limpar lista
+            </button>
+          )}
+        </div>
+        {downloads.length === 0 && <p className="vazio-menu">Nenhum download por aqui. Os arquivos baixados vão para a pasta Downloads.</p>}
+        <div className="lista-downloads">
+          {downloads.map((d) => {
+            const p = B.progresso(d);
+            const pronto = d.estado === "concluido" && !sumidos.has(d.id);
+            return (
+              <div key={d.id} className={"download " + d.estado}>
+                <button className="nome-download" disabled={!pronto} title={pronto ? "Abrir" : d.url} onClick={() => abrirArquivo(d)}>
+                  {B.nome(d.arquivo)}
+                </button>
+                <span className="detalhe-download">{textoDownload(d)}</span>
+                {d.estado === "baixando" && (
+                  <div className={"barra-download" + (p === null ? " sem-tamanho" : "")}>
+                    <div style={p === null ? undefined : { width: `${p * 100}%` }} />
+                  </div>
+                )}
+                <div className="acoes-download">
+                  {pronto && (
+                    <button className="botao pequeno" title="Mostrar na pasta" aria-label="Mostrar na pasta" onClick={() => abrirArquivo(d, true)}>
+                      <I.Pasta />
+                    </button>
+                  )}
+                  {d.estado === "baixando" ? (
+                    <button className="botao pequeno" title="Cancelar" aria-label="Cancelar download" onClick={() => invoke("cancelar_download", { id: d.id })}>
+                      <I.Fechar />
+                    </button>
+                  ) : (
+                    <button
+                      className="botao pequeno"
+                      title="Tirar da lista (o arquivo fica)"
+                      aria-label="Tirar da lista"
+                      onClick={() => setDownloads((l) => l.filter((x) => x.id !== d.id))}
+                    >
+                      <I.Fechar />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </>
+    );
+  }
+
+  const baixando = downloads.filter((d) => d.estado === "baixando");
+  const progressoTotal = baixando.every((d) => d.total > 0)
+    ? baixando.reduce((s, d) => s + d.recebidos, 0) / Math.max(1, baixando.reduce((s, d) => s + d.total, 0))
+    : null;
+
+  const dicaMemoria = memoria
+    ? [
+        `Total: ${mb(memoria.totalMb)}`,
+        `Navegador e barra: ${mb(memoria.navegadorMb)}`,
+        ...abas.filter((a) => memoria.abas[a.id]).map((a) => `${a.titulo.slice(0, 40)}: ${mb(memoria.abas[a.id])}`),
+        dormindo ? `${dormindo} aba(s) dormindo` : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "";
+
+  // A mesma lista serve em cima (faixa) e na lateral (coluna)
+  const grupoDe = (id?: string) => grupos.find((g) => g.id === id);
+  const corDoGrupo = (g: { cor: G.Cor }) =>
+    ({ "--cor-grupo": G.CORES[g.cor], "--texto-grupo": G.COR_CLARA.includes(g.cor) ? "#1d1d1f" : "#fff" }) as React.CSSProperties;
+  const daVez = abas.filter((a) => a.espaco === espacoAtual);
+  const espaco = espacos.find((e) => e.id === espacoAtual) ?? E.PADRAO;
+  const listaAbas = (
+    <div className="abas">
+      {!ANONIMA && (
+        <button
+          className="botao-espaco"
+          style={corDoGrupo(espaco)}
+          data-tauri-drag-region="false"
+          title={`Espaço: ${espaco.nome}. Cada espaço tem logins separados.`}
+          aria-label={`Espaço ${espaco.nome}: trocar ou criar espaço`}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setConfirmarExclusao(false);
+            setMenu({ x: r.left, y: r.bottom, espacos: true });
+          }}
+        >
+          <span className="bolinha-grupo" />
+          <span className="nome-espaco">{espaco.nome}</span>
+        </button>
+      )}
+      {daVez.flatMap((a, i) => {
+        const g = grupoDe(a.grupo);
+        // O rotulo vem antes da primeira aba do grupo; recolhido, so a aba ativa continua na barra
+        const rotulo = g && daVez[i - 1]?.grupo !== g.id && (
+          <div
+            key={g.id}
+            className={"rotulo-grupo" + (g.recolhido ? " recolhido" : "") + (g.nome ? "" : " sem-nome")}
+            style={corDoGrupo(g)}
+            data-tauri-drag-region="false"
+            title={(g.nome || "Grupo sem nome") + (g.recolhido ? ": clique para mostrar as abas" : ": clique para recolher")}
+            onClick={() => mudarGrupo(g.id, { recolhido: !g.recolhido })}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ x: e.clientX, y: e.clientY, grupo: g.id });
+            }}
+          >
+            {g.nome}
+            {g.recolhido && <span className="qtd-grupo">{abas.filter((x) => x.grupo === g.id).length}</span>}
+          </div>
+        );
+        // flatMap: rotulo e aba no mesmo nivel, com chave propria (arrastar nao remonta a aba)
+        if (g?.recolhido && a.id !== ativa) return [rotulo];
+        return [rotulo, (
+        <div
+          key={a.id}
+          data-id={a.id}
+          style={g && corDoGrupo(g)}
+          className={
+            "aba" +
+            (a.id === ativa ? " ativa" : "") +
+            (naTela.includes(a.id) && a.id !== ativa ? " na-tela" : "") +
+            (a.dormindo ? " dormindo" : "") +
+            (a.id === arrastando ? " arrastando" : "") +
+            (g ? " no-grupo" : "") +
+            (a.anonima && !ANONIMA ? " anonima" : "")
+          }
+          data-tauri-drag-region="false"
+          title={dicaAba(a)}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            if (e.shiftKey && a.id !== ativa) return void dividir(a.id); // Shift+clique: lado a lado
+            if (a.id !== ativa) ativar(a.id);
+            arrasto.current = { id: a.id, x: vertical ? e.clientY : e.clientX, ativo: false };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const d = arrasto.current;
+            const pos = vertical ? e.clientY : e.clientX;
+            if (!d || (!d.ativo && Math.abs(pos - d.x) < 6)) return;
+            d.ativo = true;
+            setArrastando(d.id);
+            reordenar(d.id, pos);
+          }}
+          onPointerUp={() => {
+            arrasto.current = null;
+            setArrastando("");
+          }}
+          onAuxClick={(e) => e.button === 1 && fechar(a.id)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu({ x: e.clientX, y: e.clientY, aba: a.id });
+          }}
+        >
+          <span className="icone-aba">
+            {a.carregando ? (
+              <span className="girando" />
+            ) : a.anonima && !ANONIMA ? (
+              <I.Mascara />
+            ) : a.favicon ? (
+              <img src={a.favicon} alt="" onError={(e) => (e.currentTarget.style.display = "none")} />
+            ) : (
+              <I.Globo />
+            )}
+          </span>
+          <span className="titulo-aba">{a.titulo || a.url}</span>
+          <button
+            className="fechar-aba"
+            title="Fechar aba (Ctrl+W)"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => fechar(a.id)}
+          >
+            <I.Fechar />
+          </button>
+        </div>
+        )];
+      })}
+      <button className="nova-aba" title="Nova aba (Ctrl+T)" onClick={() => executar("nova-aba")}>
+        <I.Mais />
+      </button>
+    </div>
+  );
+  const controles = (
+    <div className="controles-janela">
+      <button title="Minimizar" onClick={() => janela.minimize()}>
+        <I.Minimizar />
+      </button>
+      <button title={maximizada ? "Restaurar" : "Maximizar"} onClick={() => janela.toggleMaximize()}>
+        {maximizada ? <I.Restaurar /> : <I.Maximizar />}
+      </button>
+      <button className="fechar" title="Fechar" onClick={() => janela.close()}>
+        <I.FecharJanela />
+      </button>
+    </div>
+  );
+
+  // A barra (e a coluna de abas, que herda) pega a cor da pagina; o texto vira claro ou escuro com ela
+  const tom = ANONIMA ? null : tomDaBarra(abaAtiva?.cor, sistemaEscuro); // anonima: sempre o tom proprio
+  const classeTom = tom ? (tom.escuro ? " tom-escuro" : " tom-claro") : "";
+
+  return (
+    <div
+      className={"barra" + (vertical ? " vertical" : "") + classeTom + (ANONIMA ? " anonima" : "")}
+      style={tom ? ({ "--barra": tom.fundo } as React.CSSProperties) : undefined}
+    >
+      {/* Bordas de cima para redimensionar: a barra cobre a moldura da janela */}
+      {!maximizada && (
+        <>
+          <div className="borda borda-n" onMouseDown={() => janela.startResizeDragging("North")} />
+          <div className="borda borda-nw" onMouseDown={() => janela.startResizeDragging("NorthWest")} />
+          <div className="borda borda-ne" onMouseDown={() => janela.startResizeDragging("NorthEast")} />
+          {vertical && <div className="borda borda-w" onMouseDown={() => janela.startResizeDragging("West")} />}
+        </>
+      )}
+
+      {/* "deep": o espaco vazio em qualquer nivel arrasta a janela; aba e botao nao */}
+      {!vertical && (
+        <div className="faixa-abas" data-tauri-drag-region="deep">
+          {listaAbas}
+          {controles}
+        </div>
+      )}
+
+      <div className="ferramentas" data-tauri-drag-region={vertical ? "deep" : undefined}>
+        <div className="grupo">
+          <button
+            className="botao"
+            title="Voltar (Alt+Esquerda)"
+            disabled={!abaAtiva?.podeVoltar}
+            onClick={() => executar("voltar")}
+          >
+            <I.Voltar />
+          </button>
+          <button
+            className="botao"
+            title="Avancar (Alt+Direita)"
+            disabled={!abaAtiva?.podeAvancar}
+            onClick={() => executar("avancar")}
+          >
+            <I.Avancar />
+          </button>
+          {abaAtiva?.carregando ? (
+            <button className="botao fraco" title="Parar" onClick={() => executar("parar")}>
+              <I.Parar />
+            </button>
+          ) : (
+            <button className="botao fraco" title="Recarregar (F5)" onClick={() => executar("recarregar")}>
+              <I.Recarregar />
+            </button>
+          )}
+        </div>
+
+        <div className="centro">
+          <form className="omnibox" ref={formulario} onSubmit={enviarEndereco}>
+            {!editando && seguro && (
+              <span className="cadeado" title="Conexao segura">
+                <I.Cadeado />
+              </span>
+            )}
+            <input
+              ref={endereco}
+              value={editando ? texto : urlAtual}
+              placeholder={`Pesquise no ${motor.nome} ou digite um endereço`}
+              spellCheck={false}
+              onFocus={(e) => {
+                if (!editando) {
+                  setEditando(true);
+                  setTexto(urlAtual);
+                }
+                e.currentTarget.select();
+              }}
+              onBlur={() => {
+                setEditando(false);
+                setOmni(null);
+              }}
+              onChange={digitar}
+              onKeyDown={(e) => {
+                const n = sugestoes.length;
+                if (n && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                  e.preventDefault();
+                  setSelecionada((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                } else if (e.key === "Escape") {
+                  // Primeiro Esc desfaz a digitacao; o segundo sai da barra
+                  if (omni) {
+                    setOmni(null);
+                    setTexto(urlAtual);
+                    requestAnimationFrame(() => endereco.current?.select());
+                  } else {
+                    setEditando(false);
+                    e.currentTarget.blur();
+                  }
+                }
+              }}
+            />
+            {Math.abs(zoom - 1) > 0.001 && (
+              <button type="button" className="selo" title="Voltar para 100% (Ctrl+0)" onClick={() => executar("zoom0")}>
+                {Math.round(zoom * 100)}%
+              </button>
+            )}
+            {!editando && contas.length > 0 && (
+              <button
+                type="button"
+                className="selo chave"
+                title="Preencher senha salva"
+                onClick={() => setMenuSenhas((m) => !m)}
+              >
+                <I.Chave />
+              </button>
+            )}
+            {!editando && H.guardavel(urlAtual) && (
+            <button
+              type="button"
+              className={"selo estrela" + (ehFavorito ? " marcada" : "")}
+              title={ehFavorito ? "Tirar dos favoritos" : "Adicionar aos favoritos"}
+              aria-pressed={ehFavorito}
+              onClick={() => setFavoritos(F.alternar(urlAtual, abaAtiva?.titulo ?? ""))}
+            >
+              {ehFavorito ? <I.EstrelaCheia /> : <I.Estrela />}
+            </button>
+          )}
+          {!editando && ofereceTraduzir && (
+            <button
+              type="button"
+              className={"selo traduzir" + (abaAtiva?.traduzida ? " marcada" : "")}
+              title={
+                abaAtiva?.traduzida
+                  ? `Traduzida${abaAtiva.idiomaOriginal ? " do " + T.nomeDoIdioma(abaAtiva.idiomaOriginal, IDIOMA) : ""}. Clique para mostrar o original`
+                  : `Traduzir do ${T.nomeDoIdioma(abaAtiva?.idioma ?? "", IDIOMA)} para o ${T.nomeDoIdioma(IDIOMA, IDIOMA)}`
+              }
+              aria-pressed={!!abaAtiva?.traduzida}
+              onClick={() => executar("traduzir")}
+            >
+              <I.Traduzir />
+            </button>
+          )}
+          {!!abaAtiva?.bloqueados && (
+              <span className="selo escudo" title={`${abaAtiva.bloqueados} anuncio(s)/rastreador(es) bloqueado(s) nesta pagina`}>
+                <I.Escudo />
+                {abaAtiva.bloqueados}
+              </span>
+            )}
+          </form>
+
+          {busca.aberta && (
+            <div className="busca">
+              <I.Lupa />
+              <input
+                ref={campoBusca}
+                value={busca.termo}
+                placeholder="Buscar na pagina"
+                spellCheck={false}
+                onChange={(e) => {
+                  const termo = e.target.value;
+                  setBusca((b) => ({ ...b, termo, atual: 0, total: 0 }));
+                  invoke("buscar", { id: ativa, termo });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") invoke("buscar_proximo", { id: ativa, anterior: e.shiftKey });
+                  else if (e.key === "Escape") fecharBusca();
+                }}
+              />
+              <span className="contagem">{busca.termo ? `${busca.atual}/${busca.total}` : ""}</span>
+              <button className="botao pequeno" title="Anterior (Shift+Enter)" onClick={() => invoke("buscar_proximo", { id: ativa, anterior: true })}>
+                <I.Cima />
+              </button>
+              <button className="botao pequeno" title="Proximo (Enter)" onClick={() => invoke("buscar_proximo", { id: ativa, anterior: false })}>
+                <I.Baixo />
+              </button>
+              <button className="botao pequeno" title="Fechar (Esc)" onClick={() => fecharBusca()}>
+                <I.Fechar />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="grupo direita">
+          {ANONIMA && (
+            <span className="selo-anonima" title="Nada desta janela fica guardado: histórico, cookies, senhas e downloads somem ao fechar (os arquivos baixados ficam na pasta)">
+              <I.Mascara />
+              Anônima
+            </span>
+          )}
+          {downloads.length > 0 && (
+            <button
+              ref={botaoDownloads}
+              className={"botao fraco botao-download" + (menu?.downloads ? " ligado" : "")}
+              title={baixando.length ? `Baixando ${baixando.length} arquivo(s) (Ctrl+J)` : "Downloads (Ctrl+J)"}
+              aria-label="Downloads"
+              onClick={() => (menu?.downloads ? setMenu(null) : abrirDownloads())}
+            >
+              {/* key: o icone pula de novo a cada download novo */}
+              <span key={downloads[0]?.id} className="seta-download">
+                <I.Baixar />
+              </span>
+              {baixando.length > 0 && (
+                <svg className={"anel-download" + (progressoTotal === null ? " sem-tamanho" : "")} viewBox="0 0 32 32" aria-hidden="true">
+                  <circle cx="16" cy="16" r="13" pathLength={100} strokeDasharray={`${Math.round((progressoTotal ?? 0.25) * 100)} 100`} />
+                </svg>
+              )}
+            </button>
+          )}
+          <button
+            ref={botaoMenu}
+            className={"botao fraco" + (menu?.principal ? " ligado" : "")}
+            title="Personalizar e controlar o navegador"
+            aria-label="Menu do navegador"
+            aria-expanded={!!menu?.principal}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setMenu(menu?.principal ? null : { x: r.right - 240, y: r.bottom, principal: true });
+            }}
+          >
+            <I.Pontos />
+          </button>
+        </div>
+        {vertical && controles}
+      </div>
+
+      {vertical && (
+        <nav className="lateral" data-tauri-drag-region="deep">
+          {listaAbas}
+        </nav>
+      )}
+
+      {/* Alca no vao da tela dividida (o recorte da barra inclui ela) */}
+      {divisao && naTela.length > 0 && (
+        <div
+          className="divisoria"
+          style={{ left: D.posicaoDivisoria(largura, lateral, divisao.proporcao) - 3 }}
+          title="Arraste para mudar o tamanho (duplo clique: meio a meio)"
+          onPointerDown={(e) => e.button === 0 && e.currentTarget.setPointerCapture(e.pointerId)}
+          onPointerMove={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId))
+              moverDivisoria(D.proporcaoDoPonteiro(e.clientX, window.innerWidth, lateral));
+          }}
+          onDoubleClick={() => moverDivisoria(0.5)}
+        />
+      )}
+
+      {(menuSenhas || mostrarPedido) && <div className="em-volta" onMouseDown={fecharPaineis} />}
+
+      {menu && (
+        <>
+          <div
+            className="em-volta tudo"
+            onPointerDown={() => setMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu(null);
+            }}
+          />
+          <div
+            className={"sugestoes menu-aba" + (menu.downloads ? " menu-downloads" : "")}
+            ref={painel}
+            style={{ left: Math.max(4, Math.min(menu.x, largura - (menu.downloads ? LARGURA_DOWNLOADS : 240) - 4)), top: menu.y + 2 }}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            {menu.aba ? menuDaAba(menu.aba) : menu.grupo ? menuDoGrupo(menu.grupo) : menu.espacos ? menuDosEspacos() : menu.principal ? menuPrincipal() : menu.downloads ? menuDownloads() : null}
+          </div>
+        </>
+      )}
+
+      {paleta !== null && (
+        <div className="sugestoes paleta" ref={painel}>
+          <label className="campo-paleta">
+            <I.Lupa />
+            <input
+              ref={campoPaleta}
+              value={paleta}
+              aria-label="Ir para uma aba, abrir um site ou fazer uma ação"
+              placeholder="Ir para uma aba, abrir um site ou fazer uma ação"
+              spellCheck={false}
+              onChange={(e) => {
+                setPaleta(e.target.value);
+                setSelPaleta(0);
+              }}
+              onBlur={() => fecharPaleta(false)}
+              onKeyDown={(e) => {
+                const n = itensPaleta.length;
+                if (n && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                  e.preventDefault();
+                  setSelPaleta((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                } else if (e.key === "Enter") rodarItem(itensPaleta[selPaleta]);
+                else if (e.key === "Escape") fecharPaleta(true);
+              }}
+            />
+          </label>
+          {itensPaleta.length > 0 && (
+            <div className="lista-paleta">
+              {itensPaleta.map((item, i) => {
+                const favicon = item.tipo === "aba" ? abas.find((a) => a.id === item.alvo)?.favicon : undefined;
+                return (
+                  <div
+                    key={item.tipo + item.alvo}
+                    className={"sugestao" + (i === selPaleta ? " selecionada" : "")}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={() => setSelPaleta(i)}
+                    onClick={() => rodarItem(item)}
+                  >
+                    <span className="icone-sugestao">{favicon ? <img src={favicon} alt="" width={16} height={16} /> : ICONE_PALETA[item.tipo]}</span>
+                    <span className="titulo-sugestao">{item.titulo}</span>
+                    <span className="detalhe-sugestao">{item.detalhe}</span>
+                    {item.tipo === "aba" && <span className="tipo-item">Aba aberta</span>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!sugestoes.length && menuSenhas && (
+        <div className="sugestoes" ref={painel} style={posicaoPainel}>
+          <div>
+            {contas.map((c) => (
+              <div
+                key={c.id}
+                className="sugestao"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setMenuSenhas(false);
+                  invoke("preencher", { id: ativa, conta: c.id });
+                }}
+              >
+                <span className="icone-sugestao">
+                  <I.Chave />
+                </span>
+                <span className="titulo-sugestao">{c.usuario || "(sem usuário)"}</span>
+                <span className="detalhe-sugestao">preencher</span>
+              </div>
+            ))}
+            <div
+              className="sugestao"
+              onClick={() => {
+                setMenuSenhas(false);
+                executar("senhas");
+              }}
+            >
+              <span className="icone-sugestao" />
+              <span className="titulo-sugestao">Gerenciar senhas…</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mostrarPedido && (
+        <div className="sugestoes" ref={painel} style={posicaoPainel}>
+          <div className="pedido-senha">
+            <I.Chave />
+            <span className="texto-pedido">
+              {pedido.atualizar ? "Atualizar a senha" : "Salvar a senha"}
+              {pedido.usuario ? ` de ${pedido.usuario}` : ""} em <b>{H.urlCurta(pedido.origem)}</b>?
+            </span>
+            <button className="pedido-botao principal" onClick={() => responderPedido(true)}>
+              {pedido.atualizar ? "Atualizar" : "Salvar"}
+            </button>
+            <button className="pedido-botao" onClick={() => responderPedido(false)}>
+              Agora não
+            </button>
+          </div>
+        </div>
+      )}
+
+      {sugestoes.length > 0 && (
+        <div className="sugestoes" ref={painel} style={posicaoPainel}>
+          <div>
+            {sugestoes.map((s, i) => (
+              <div
+                key={s.url}
+                className={"sugestao" + (i === selecionada ? " selecionada" : "")}
+                onMouseDown={(e) => e.preventDefault()} // nao tira o foco da barra
+                onMouseEnter={() => setSelecionada(i)}
+                onClick={() => irPara(s.url)}
+              >
+                <span className="icone-sugestao">{ICONE_SUGESTAO[s.tipo]}</span>
+                <span className="titulo-sugestao">{s.titulo}</span>
+                {s.detalhe && <span className="detalhe-sugestao">{s.detalhe}</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

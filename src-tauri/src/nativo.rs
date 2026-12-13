@@ -1,0 +1,611 @@
+// Tudo que fala direto com o WebView2 de uma aba: eventos que o Tauri nao expoe,
+// bloqueio de anuncios, tela cheia, busca na pagina, zoom e aba dormindo.
+use std::{
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
+
+use tauri::{AppHandle, Emitter, Manager, Webview};
+use webview2_com::{
+    take_pwstr, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FocusChangedEventHandler,
+    FaviconChangedEventHandler, FindActiveMatchIndexChangedEventHandler, FindMatchCountChangedEventHandler,
+    FindStartCompletedHandler, HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
+    NavigationStartingEventHandler, SourceChangedEventHandler, WebMessageReceivedEventHandler, TrySuspendCompletedHandler,
+    WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler,
+};
+use windows::{
+    core::{w, Interface, BOOL, HSTRING, PWSTR},
+    Win32::{
+        Foundation::HWND,
+        Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR},
+        System::Com::IStream,
+        UI::{
+            Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_SHIFT, VK_TAB},
+            WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE},
+        },
+    },
+};
+
+use crate::{ajustar_layout, bloqueio, senhas, emitir, emitir_atalho, EstadoAba, Estado, JANELA, TELA_CHEIA, UI};
+
+/// Aba escondida ha DORMIR_MIN minutos (Configuracoes) e suspensa: libera memoria e volta
+/// sozinha ao ser mostrada.
+/// Dormindo ha esse tempo, a pagina e fechada de verdade: dormir nao devolve a memoria de
+/// GPU e de imagens; so fechar devolve. A aba fica na barra e recarrega quando clicada.
+const DESCARTAR_APOS: Duration = Duration::from_secs(30 * 60);
+
+const NIVEIS_ZOOM: [f64; 15] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+
+/// Atalhos que a pagina nao recebe: viram acao na barra.
+pub fn acao_do_atalho(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> {
+    if vk == 0x7B && !ctrl && !shift {
+        return Some("devtools"); // F12
+    }
+    if !ctrl {
+        return None;
+    }
+    match vk {
+        0x54 => Some("nova-aba"),   // T
+        0x57 => Some("fechar-aba"), // W
+        0x4C => Some("endereco"),   // L
+        0x46 => Some("buscar"),     // F
+        0x48 => Some("historico"),  // H
+        0x4B => Some("paleta"),     // K
+        0x4A => Some("downloads"),  // J
+        0x4E if shift => Some("janela-anonima"), // Shift+N
+        0x49 if shift => Some("devtools"),       // Shift+I
+        v if v == VK_TAB.0 as u32 => Some(if shift { "aba-anterior" } else { "proxima-aba" }),
+        _ => None,
+    }
+}
+
+/// Proximo nivel de zoom como no Chrome; passo 0 volta a 100%.
+pub fn proximo_zoom(atual: f64, passo: i32) -> f64 {
+    match passo {
+        0 => 1.0,
+        p if p > 0 => NIVEIS_ZOOM.iter().copied().find(|&n| n > atual + 0.001).unwrap_or(NIVEIS_ZOOM[14]),
+        _ => NIVEIS_ZOOM.iter().rev().copied().find(|&n| n < atual - 0.001).unwrap_or(NIVEIS_ZOOM[0]),
+    }
+}
+
+/// Poe a webview por cima das irmas (a barra cobre a aba enquanto mostra as sugestoes).
+/// O pai do controller e a janela-container que o wry cria para cada webview filha.
+pub fn trazer_para_frente(webview: &Webview) {
+    let _ = webview.with_webview(|pw| unsafe {
+        let mut pai = HWND::default();
+        if pw.controller().ParentWindow(&mut pai).is_ok() {
+            let _ = SetWindowPos(pai, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    });
+}
+
+/// Recorta a webview no formato dado (retangulos em px logicos: x, y, largura, altura). Fora
+/// do recorte ela nao aparece nem recebe clique: vale para a janela-container do wry e tudo
+/// dentro dela.
+pub fn recortar(webview: &Webview, formato: Vec<(f64, f64, f64, f64)>) {
+    let escala = webview.window().scale_factor().unwrap_or(1.0);
+    let _ = webview.with_webview(move |pw| unsafe {
+        let mut pai = HWND::default();
+        if pw.controller().ParentWindow(&mut pai).is_err() {
+            return;
+        }
+        let px = |v: f64| (v * escala).round() as i32;
+        let regiao = CreateRectRgn(0, 0, 0, 0);
+        for (x, y, l, a) in formato {
+            let r = CreateRectRgn(px(x), px(y), px(x + l), px(y + a));
+            CombineRgn(Some(regiao), Some(regiao), Some(r), RGN_OR);
+            let _ = DeleteObject(r.into());
+        }
+        // O Windows fica dono da regiao: nao apagar
+        SetWindowRgn(pai, Some(regiao), true);
+    });
+}
+
+pub fn com_core(webview: &Webview, f: impl FnOnce(ICoreWebView2) + Send + 'static) {
+    let _ = webview.with_webview(move |pw| {
+        if let Ok(core) = unsafe { pw.controller().CoreWebView2() } {
+            f(core);
+        }
+    });
+}
+
+fn emitir_parcial(app: &AppHandle, id: &str, f: impl FnOnce(&mut EstadoAba)) {
+    let mut e = EstadoAba { id: id.into(), ..Default::default() };
+    f(&mut e);
+    emitir(app, e);
+}
+
+/// Liga os eventos nativos de uma aba recem-criada.
+/// `hospede`: aba de espaco/anonima mostrando pagina do app no ambiente padrao (criar_aba).
+/// `privada`: InPrivate de fato; `anonima`: a aba e anonima (hospede anonima nao e privada).
+pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: bool) {
+    let app = webview.app_handle().clone();
+    let id = webview.label().to_string();
+    let _ = webview.with_webview(move |pw| unsafe {
+        let controller = pw.controller();
+        let ambiente = pw.environment();
+        let Ok(core) = controller.CoreWebView2() else { return };
+        let mut token = 0i64;
+
+        // Frame principal da aba: liga os processos do WebView2 a aba (painel de memoria)
+        if let Ok(core20) = core.cast::<ICoreWebView2_20>() {
+            let mut frame = 0u32;
+            if core20.FrameId(&mut frame).is_ok() {
+                app.state::<Estado>().frames.lock().unwrap().insert(frame, id.clone());
+            }
+        }
+
+        crate::downloads::ligar(&app, &core, privada);
+
+        // F12 e "Inspecionar" no botao direito (o Tauri desliga fora do build de teste)
+        if let Ok(ajustes) = core.Settings() {
+            let _ = ajustes.SetAreDevToolsEnabled(true);
+        }
+
+        let (a, i) = (app.clone(), id.clone());
+        let _ = core.add_HistoryChanged(
+            &HistoryChangedEventHandler::create(Box::new(move |wv, _| {
+                if let Some(wv) = wv {
+                    let (mut voltar, mut avancar) = (BOOL::default(), BOOL::default());
+                    wv.CanGoBack(&mut voltar)?;
+                    wv.CanGoForward(&mut avancar)?;
+                    emitir_parcial(&a, &i, |e| {
+                        e.pode_voltar = Some(voltar.as_bool());
+                        e.pode_avancar = Some(avancar.as_bool());
+                    });
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+
+        let (a, i) = (app.clone(), id.clone());
+        let _ = core.add_SourceChanged(
+            &SourceChangedEventHandler::create(Box::new(move |wv, _| {
+                if let Some(wv) = wv {
+                    let mut url = PWSTR::null();
+                    wv.Source(&mut url)?;
+                    let url = take_pwstr(url);
+                    emitir_parcial(&a, &i, |e| e.url = Some(url));
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+
+        if let Ok(core15) = core.cast::<ICoreWebView2_15>() {
+            let (a, i) = (app.clone(), id.clone());
+            let _ = core15.add_FaviconChanged(
+                &FaviconChangedEventHandler::create(Box::new(move |wv, _| {
+                    if let Some(wv15) = wv.and_then(|w| w.cast::<ICoreWebView2_15>().ok()) {
+                        let mut uri = PWSTR::null();
+                        wv15.FaviconUri(&mut uri)?;
+                        let uri = take_pwstr(uri);
+                        emitir_parcial(&a, &i, |e| e.favicon = Some(uri));
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
+        }
+
+        // Login enviado na pagina (script de captura): a origem vem do WebView2, nao da mensagem
+        let (a, i) = (app.clone(), id.clone());
+        let _ = core.add_WebMessageReceived(
+            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let (mut fonte, mut texto) = (PWSTR::null(), PWSTR::null());
+                    args.Source(&mut fonte)?;
+                    let fonte = take_pwstr(fonte);
+                    if args.TryGetWebMessageAsString(&mut texto).is_ok() {
+                        let texto = take_pwstr(texto);
+                        // Link das paginas do app (links.js): a barra abre, a pagina nao navega
+                        if let (true, Some((url, nova))) = (crate::pagina_do_app(&fonte), pedido_de_abrir(&texto)) {
+                            if nova {
+                                let _ = a.emit_to(UI, "abrir-aba", crate::AbrirAba { url, anonima });
+                            } else {
+                                let _ = crate::navegar_aba(&a, &i, &url);
+                            }
+                            return Ok(());
+                        }
+                        match cor_da_pagina(&texto) {
+                            Some(cor) => emitir_parcial(&a, &i, |e| e.cor = Some(cor)),
+                            None if crate::traducao::mensagem(&a, &i, &texto) => {}
+                            None => senhas::mensagem(&a, &i, &fonte, &texto),
+                        }
+                    }
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+
+        let (a, i) = (app.clone(), id.clone());
+        let _ = core.add_WindowCloseRequested(
+            &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                emitir_atalho(&a, "fechar-aba", &i);
+                Ok(())
+            })),
+            &mut token,
+        );
+
+        // Tela cheia de video: a aba ocupa a janela inteira e a janela vai para tela cheia
+        let (a, i) = (app.clone(), id.clone());
+        let _ = core.add_ContainsFullScreenElementChanged(
+            &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |wv, _| {
+                if let Some(wv) = wv {
+                    let mut cheia = BOOL::default();
+                    wv.ContainsFullScreenElement(&mut cheia)?;
+                    TELA_CHEIA.store(cheia.as_bool(), Ordering::Relaxed);
+                    if let Some(janela) = a.get_window(JANELA) {
+                        let _ = janela.set_fullscreen(cheia.as_bool());
+                        if let Some(ui) = a.get_webview(UI) {
+                            let _ = if cheia.as_bool() { ui.hide() } else { ui.show() };
+                        }
+                        ajustar_layout(&janela);
+                        // Na tela dividida a parceira tambem fica do tamanho da janela: esta vai por cima
+                        if let (true, Some(w)) = (cheia.as_bool(), a.get_webview(&i)) {
+                            trazer_para_frente(&w);
+                        }
+                    }
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+
+        // Clique numa metade da tela dividida: a barra passa a mostrar essa aba
+        let (a, i) = (app.clone(), id.clone());
+        let _ = controller.add_GotFocus(
+            &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                let _ = a.emit_to(UI, "aba-focada", i.clone());
+                Ok(())
+            })),
+            &mut token,
+        );
+
+        let (a, i) = (app.clone(), id.clone());
+        let _ = controller.add_ZoomFactorChanged(
+            &ZoomFactorChangedEventHandler::create(Box::new(move |c, _| {
+                if let Some(c) = c {
+                    let mut zoom = 1.0;
+                    c.ZoomFactor(&mut zoom)?;
+                    emitir_parcial(&a, &i, |e| e.zoom = Some(zoom));
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+
+        // Bloqueio: toda requisicao passa por aqui; dominio da lista recebe 403 sem sair da maquina.
+        // ponytail: o filtro "*" faz cada requisicao passar pelo processo do app; se pesar, trocar por
+        // filtros so de terceiros.
+        match core.cast::<ICoreWebView2_22>() {
+            Ok(core22) => {
+                let _ = core22.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                    w!("*"),
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                );
+            }
+            Err(_) => {
+                let _ = core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+            }
+        }
+        let (a, i) = (app.clone(), id.clone());
+        let _ = core.add_WebResourceRequested(
+            &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let (requisicao, mut uri) = (args.Request()?, PWSTR::null());
+                requisicao.Uri(&mut uri)?;
+                let uri = take_pwstr(uri);
+                // Hospede so fala com o app: o pedido do site sai antes do cancelamento da
+                // navegacao (on_navigation) e levaria os cookies do ambiente padrao
+                if hospede && !crate::pagina_do_app(&uri) {
+                    let resposta = ambiente.CreateWebResourceResponse(None::<&IStream>, 403, w!("Fora do espaco"), w!(""))?;
+                    return args.SetResponse(&resposta);
+                }
+                if crate::BLOQUEAR.load(Ordering::Relaxed) && bloqueio::url_bloqueada(&uri) {
+                    let resposta =
+                        ambiente.CreateWebResourceResponse(None::<&IStream>, 403, w!("Bloqueado"), w!(""))?;
+                    args.SetResponse(&resposta)?;
+                    let total = {
+                        let estado = a.state::<Estado>();
+                        let mut mapa = estado.bloqueados.lock().unwrap();
+                        let n = mapa.entry(i.clone()).or_default();
+                        *n += 1;
+                        *n
+                    };
+                    emitir_parcial(&a, &i, |e| e.bloqueados = Some(total));
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+
+        // Pagina nova zera o contador de bloqueados
+        let (a, i) = (app.clone(), id.clone());
+        let _ = core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, _| {
+                a.state::<Estado>().bloqueados.lock().unwrap().insert(i.clone(), 0);
+                senhas::esconder_popup(&a);
+                crate::traducao::pagina_nova(&a, &i);
+                emitir_parcial(&a, &i, |e| e.bloqueados = Some(0));
+                Ok(())
+            })),
+            &mut token,
+        );
+
+        // Contagem da busca na pagina (Ctrl+F)
+        if let Ok(busca) = core.cast::<ICoreWebView2_28>().and_then(|c| c.Find()) {
+            for evento in 0..2 {
+                let (a, i) = (app.clone(), id.clone());
+                let avisar = move |b: Option<ICoreWebView2Find>| -> windows::core::Result<()> {
+                    if let Some(b) = b {
+                        let (mut atual, mut total) = (0i32, 0i32);
+                        b.ActiveMatchIndex(&mut atual)?;
+                        b.MatchCount(&mut total)?;
+                        let _ = tauri::Emitter::emit_to(
+                            &a,
+                            UI,
+                            "busca",
+                            serde_json::json!({ "id": i, "atual": atual, "total": total }),
+                        );
+                    }
+                    Ok(())
+                };
+                let _ = if evento == 0 {
+                    busca.add_MatchCountChanged(
+                        &FindMatchCountChangedEventHandler::create(Box::new(move |b, _| avisar(b))),
+                        &mut token,
+                    )
+                } else {
+                    busca.add_ActiveMatchIndexChanged(
+                        &FindActiveMatchIndexChangedEventHandler::create(Box::new(move |b, _| avisar(b))),
+                        &mut token,
+                    )
+                };
+            }
+        }
+
+        let (a, i) = (app.clone(), id.clone());
+        let _ = controller.add_AcceleratorKeyPressed(
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut tipo = COREWEBVIEW2_KEY_EVENT_KIND::default();
+                args.KeyEventKind(&mut tipo)?;
+                if tipo != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN {
+                    return Ok(());
+                }
+                let mut vk = 0u32;
+                args.VirtualKey(&mut vk)?;
+                let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
+                let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
+                if let Some(acao) = acao_do_atalho(vk, ctrl, shift) {
+                    args.SetHandled(true)?;
+                    if matches!(acao, "endereco" | "buscar" | "paleta" | "nova-aba") {
+                        if let Some(ui) = a.get_webview(UI) {
+                            let _ = ui.set_focus();
+                        }
+                    }
+                    emitir_atalho(&a, acao, &i);
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+    });
+}
+
+/// Aba saiu de vista: pede pouca memoria e agenda a suspensao.
+pub fn esconder(app: &AppHandle, webview: &Webview) {
+    let _ = webview.hide();
+    nivel_memoria(webview, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+    let id = webview.label().to_string();
+    let desde = Instant::now();
+    {
+        let estado = app.state::<Estado>();
+        let mut escondidas = estado.escondidas.lock().unwrap();
+        if escondidas.contains_key(&id) {
+            return; // ja estava escondida e com suspensao agendada
+        }
+        escondidas.insert(id.clone(), desde);
+    }
+    let minutos = crate::DORMIR_MIN.load(Ordering::Relaxed);
+    if minutos == 0 {
+        return; // "Nunca": fica so escondida, com pouca memoria
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // So age se continua escondida desde aquele momento
+        let escondida = || app.state::<Estado>().escondidas.lock().unwrap().get(&id) == Some(&desde);
+        tokio::time::sleep(Duration::from_secs(u64::from(minutos) * 60)).await;
+        if !escondida() {
+            return;
+        }
+        if let Some(w) = app.get_webview(&id) {
+            dormir(&app, &w);
+        }
+        tokio::time::sleep(DESCARTAR_APOS).await;
+        if !escondida() {
+            return;
+        }
+        if let Some(w) = app.get_webview(&id) {
+            descartar(&app, &w);
+        }
+    });
+}
+
+/// Pede a barra para fechar a pagina da aba (a barra confere se ela segue fora da tela).
+fn descartar(app: &AppHandle, webview: &Webview) {
+    let (a, id) = (app.clone(), webview.label().to_string());
+    com_core(webview, move |c| {
+        if !tocando_audio(&c) {
+            emitir_atalho(&a, "descartar", &id);
+        }
+    });
+}
+
+/// Musica/video tocando em segundo plano: a aba nao dorme nem e descartada.
+fn tocando_audio(c: &ICoreWebView2) -> bool {
+    let mut tocando = BOOL::default();
+    unsafe { c.cast::<ICoreWebView2_8>().is_ok_and(|c8| c8.IsDocumentPlayingAudio(&mut tocando).is_ok()) && tocando.as_bool() }
+}
+
+/// Aba voltou a vista: memoria normal e acorda se estava suspensa.
+pub fn mostrar(app: &AppHandle, webview: &Webview) {
+    app.state::<Estado>().escondidas.lock().unwrap().remove(webview.label());
+    let _ = webview.show();
+    nivel_memoria(webview, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+    com_core(webview, |c| unsafe {
+        if let Ok(c3) = c.cast::<ICoreWebView2_3>() {
+            let _ = c3.Resume();
+        }
+    });
+    emitir_parcial(app, webview.label(), |e| e.dormindo = Some(false));
+}
+
+fn nivel_memoria(webview: &Webview, nivel: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL) {
+    com_core(webview, move |c| unsafe {
+        if let Ok(c19) = c.cast::<ICoreWebView2_19>() {
+            let _ = c19.SetMemoryUsageTargetLevel(nivel);
+        }
+    });
+}
+
+fn dormir(app: &AppHandle, webview: &Webview) {
+    let (a, id) = (app.clone(), webview.label().to_string());
+    com_core(webview, move |c| unsafe {
+        if tocando_audio(&c) {
+            return;
+        }
+        if let Ok(c3) = c.cast::<ICoreWebView2_3>() {
+            let _ = c3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(move |_, ok| {
+                if ok {
+                    emitir_parcial(&a, &id, |e| e.dormindo = Some(true));
+                }
+                Ok(())
+            })));
+        }
+    });
+}
+
+pub fn abrir_devtools(webview: &Webview) {
+    com_core(webview, |c| unsafe {
+        if let Ok(ajustes) = c.Settings() {
+            let _ = ajustes.SetAreDevToolsEnabled(true);
+        }
+        let _ = c.OpenDevToolsWindow();
+    });
+}
+
+pub fn buscar(webview: &Webview, termo: String) {
+    let _ = webview.with_webview(move |pw| unsafe {
+        let Ok(core) = pw.controller().CoreWebView2() else { return };
+        let Ok(busca) = core.cast::<ICoreWebView2_28>().and_then(|c| c.Find()) else { return };
+        if termo.is_empty() {
+            let _ = busca.Stop();
+            return;
+        }
+        let Ok(opcoes) = pw.environment().cast::<ICoreWebView2Environment15>().and_then(|e| e.CreateFindOptions())
+        else {
+            return;
+        };
+        let _ = opcoes.SetFindTerm(&HSTRING::from(termo));
+        let _ = opcoes.SetShouldHighlightAllMatches(true);
+        let _ = opcoes.SetSuppressDefaultFindDialog(true);
+        let _ = busca.Start(&opcoes, &FindStartCompletedHandler::create(Box::new(|_| Ok(()))));
+    });
+}
+
+pub fn buscar_proximo(webview: &Webview, anterior: bool) {
+    com_core(webview, move |c| unsafe {
+        if let Ok(busca) = c.cast::<ICoreWebView2_28>().and_then(|c| c.Find()) {
+            let _ = if anterior { busca.FindPrevious() } else { busca.FindNext() };
+        }
+    });
+}
+
+pub fn zoom(app: &AppHandle, webview: &Webview, passo: i32) {
+    let (a, id) = (app.clone(), webview.label().to_string());
+    let _ = webview.with_webview(move |pw| unsafe {
+        let c = pw.controller();
+        let mut atual = 1.0;
+        if c.ZoomFactor(&mut atual).is_ok() {
+            let novo = proximo_zoom(atual, passo);
+            // SetZoomFactor nao dispara ZoomFactorChanged (so o zoom do usuario dispara): avisa a barra aqui
+            if c.SetZoomFactor(novo).is_ok() {
+                emitir_parcial(&a, &id, |e| e.zoom = Some(novo));
+            }
+        }
+    });
+}
+
+/// Link clicado numa pagina do app: (url http/https, abrir em aba nova?)
+fn pedido_de_abrir(texto: &str) -> Option<(String, bool)> {
+    let v: serde_json::Value = serde_json::from_str(texto).ok()?;
+    let url = tauri::Url::parse(v.get("navegadorAbrir")?.as_str()?).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| (url.to_string(), v.get("novaAba").and_then(|n| n.as_bool()) == Some(true)))
+}
+
+/// Cor mandada pelo cor.js. A pagina escreve o que quiser na mensagem e a cor vai parar no CSS
+/// da barra: so passa #rrggbb.
+fn cor_da_pagina(texto: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(texto).ok()?;
+    let cor = v.get("navegadorCor")?.as_str()?;
+    let valida = cor.len() == 7 && cor.starts_with('#') && cor[1..].bytes().all(|b| b.is_ascii_hexdigit());
+    valida.then(|| cor.to_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn cor_da_pagina_so_aceita_rrggbb() {
+        assert_eq!(cor_da_pagina(r##"{"navegadorCor":"#0B1D3A"}"##).as_deref(), Some("#0b1d3a"));
+        assert_eq!(cor_da_pagina(r##"{"navegadorCor":"red;background:url(x)"}"##), None);
+        assert_eq!(cor_da_pagina(r##"{"navegadorCor":"#12345g"}"##), None);
+        assert_eq!(cor_da_pagina(r##"{"navegadorCor":"#1234567"}"##), None);
+        assert_eq!(cor_da_pagina(r##"{"navegadorCor":"#é1234"}"##), None);
+        assert_eq!(cor_da_pagina(r##"{"navegadorCor":5}"##), None);
+        assert_eq!(cor_da_pagina(r##"{"navegadorSenha":{}}"##), None); // segue para as senhas
+    }
+
+    #[test]
+    fn pedido_de_abrir_so_http() {
+        assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"https://github.com/x","novaAba":true}"#), Some(("https://github.com/x".into(), true)));
+        assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"http://10.0.0.1:8080/"}"#), Some(("http://10.0.0.1:8080/".into(), false)));
+        assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"javascript:alert(1)"}"#), None);
+        assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"file:///C:/Windows/win.ini"}"#), None);
+        assert_eq!(pedido_de_abrir(r##"{"navegadorCor":"#000000"}"##), None);
+    }
+
+    #[test]
+    fn atalhos() {
+        assert_eq!(acao_do_atalho(0x54, true, false), Some("nova-aba"));
+        assert_eq!(acao_do_atalho(0x54, false, false), None);
+        assert_eq!(acao_do_atalho(0x46, true, false), Some("buscar"));
+        assert_eq!(acao_do_atalho(0x09, true, false), Some("proxima-aba"));
+        assert_eq!(acao_do_atalho(0x09, true, true), Some("aba-anterior"));
+        assert_eq!(acao_do_atalho(0x48, true, false), Some("historico"));
+        assert_eq!(acao_do_atalho(0x4B, true, false), Some("paleta"));
+        assert_eq!(acao_do_atalho(0x41, true, false), None);
+        assert_eq!(acao_do_atalho(0x4E, true, true), Some("janela-anonima"));
+        assert_eq!(acao_do_atalho(0x4E, true, false), None);
+        assert_eq!(acao_do_atalho(0x7B, false, false), Some("devtools"));
+        assert_eq!(acao_do_atalho(0x49, true, true), Some("devtools"));
+        assert_eq!(acao_do_atalho(0x49, true, false), None);
+    }
+
+    #[test]
+    fn zoom() {
+        assert_eq!(proximo_zoom(1.0, 1), 1.1);
+        assert_eq!(proximo_zoom(1.0, -1), 0.9);
+        assert_eq!(proximo_zoom(1.05, 1), 1.1); // fora da escala (Ctrl+roda) vai pro proximo nivel
+        assert_eq!(proximo_zoom(1.05, -1), 1.0);
+        assert_eq!(proximo_zoom(3.0, 1), 3.0);
+        assert_eq!(proximo_zoom(0.25, -1), 0.25);
+        assert_eq!(proximo_zoom(2.0, 0), 1.0);
+    }
+}

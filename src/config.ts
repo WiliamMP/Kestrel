@@ -1,0 +1,36 @@
+// Configuracoes do navegador: gravadas no localStorage da barra ("config"). A pagina de
+// Configuracoes (aba, mesma origem) grava; a barra ouve o evento storage e aplica.
+import { BUSCAS, type Busca } from "./endereco.ts";
+
+export const CHAVE = "config";
+/** Minutos ate a aba fora de vista dormir; 0 = nunca */
+export const DORMIR = [5, 15, 30, 60, 0] as const;
+
+export type Config = {
+  busca: Busca;
+  /** Bloquear anuncios e rastreadores */
+  bloquear: boolean;
+  dormirMin: (typeof DORMIR)[number];
+  /** Ao abrir: volta as abas da ultima vez (ou abre so uma aba nova) */
+  restaurar: boolean;
+};
+
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true };
+
+/** Le o JSON gravado; campo ausente ou estranho fica no padrao */
+export function ler(json: string | null): Config {
+  let o: Record<string, unknown> = {};
+  try {
+    const v = JSON.parse(json ?? "{}");
+    if (v && typeof v === "object") o = v;
+  } catch {
+    /* gravado quebrado: tudo no padrao */
+  }
+  const de = <K extends keyof Config>(k: K, ok: (v: unknown) => boolean) => (ok(o[k]) ? o[k] : PADRAO[k]) as Config[K];
+  return {
+    busca: de("busca", (v) => typeof v === "string" && Object.hasOwn(BUSCAS, v)),
+    bloquear: de("bloquear", (v) => typeof v === "boolean"),
+    dormirMin: de("dormirMin", (v) => (DORMIR as readonly unknown[]).includes(v)),
+    restaurar: de("restaurar", (v) => typeof v === "boolean"),
+  };
+}

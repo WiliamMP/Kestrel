@@ -1,0 +1,111 @@
+/* Por cima do pagina-historico.css (mesmas cores e lista) */
+
+.senhas {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 16px 24px 48px;
+}
+
+#adicionar,
+.botao-arquivo,
+.acao {
+  border: 0;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#adicionar:hover,
+.botao-arquivo:hover,
+.acao:hover {
+  filter: brightness(0.95);
+}
+#adicionar,
+.acao.principal {
+  background: var(--destaque);
+  color: #fff;
+}
+#adicionar:hover,
+.acao.principal:hover {
+  filter: brightness(1.08);
+}
+
+.dica,
+.contagem {
+  color: var(--texto-fraco);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dica {
+  margin: 0 0 20px;
+}
+
+.aviso {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--ok);
+  border-left: 0;
+  box-shadow: inset 0 0 0 1px var(--ok-borda);
+}
+.aviso.erro {
+  background: var(--erro);
+  box-shadow: inset 0 0 0 1px var(--erro-borda);
+}
+
+.item .site,
+.item .usuario,
+.item .senha {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item .site {
+  flex: 1 1 0;
+  min-width: 0;
+  font-weight: 500;
+}
+.item .usuario {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--texto-fraco);
+}
+.item .senha {
+  width: 150px;
+  font-family: Consolas, monospace;
+  user-select: text;
+}
+.item .acao {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+/* Nas Senhas a lista nao tem a coluna da hora: a linha fina comeca no texto */
+.senhas .item + .item::before {
+  left: 16px;
+}
+
+.edicao {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+  padding: 6px 0;
+}
+.edicao input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  outline: none;
+}
+.edicao input:focus {
+  box-shadow: 0 0 0 1px var(--destaque), 0 0 0 4px var(--destaque-fraco);
+}

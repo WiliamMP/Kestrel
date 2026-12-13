@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Nova aba</title>
+  </head>
+  <body>
+    <main class="inicio">
+      <section>
+        <h2>Favoritos</h2>
+        <div class="grade" id="favoritos"></div>
+        <div id="pastas"></div>
+      </section>
+      <section id="secao-visitados">
+        <h2>Mais visitados</h2>
+        <div class="grade" id="visitados"></div>
+      </section>
+      <footer>
+        <label class="importar">
+          Importar favoritos do Chrome
+          <input id="arquivo" type="file" accept=".html,.htm" />
+        </label>
+        <span id="aviso" role="status"></span>
+        <p class="dica">No Chrome: abra chrome://bookmarks, clique em ⋮ e em Exportar favoritos.</p>
+      </footer>
+    </main>
+    <script type="module" src="/src/pagina-nova-aba.ts"></script>
+  </body>
+</html>
