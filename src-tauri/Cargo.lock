@@ -1836,7 +1836,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "navegador"
+name = "kestrel"
 version = "0.1.0"
 dependencies = [
  "serde",

@@ -459,7 +459,7 @@ async fn verificar(app: &AppHandle, janela: &tauri::Window) -> Result<(), String
 /// Senha errada pede de novo mostrando o erro. true = conferiu, false = cancelou.
 fn pedir_senha_windows(hwnd: isize) -> Result<bool, String> {
     let mensagem = HSTRING::from("Digite a senha do Windows para ver a senha salva.");
-    let titulo = HSTRING::from("Navegador");
+    let titulo = HSTRING::from("Kestrel");
     let info = CREDUI_INFOW {
         cbSize: size_of::<CREDUI_INFOW>() as u32,
         hwndParent: HWND(hwnd as _),

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Navegador",
+  "productName": "Kestrel",
   "version": "../package.json",
-  "identifier": "local.navegador",
+  "identifier": "io.github.wiliammp.kestrel",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1430",

@@ -632,7 +632,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const nome = ANONIMA ? "Navegador (anônima)" : "Navegador";
+    const nome = ANONIMA ? "Kestrel (anônima)" : "Kestrel";
     janela.setTitle(abaAtiva?.titulo ? `${abaAtiva.titulo} - ${nome}` : nome);
   }, [abaAtiva?.titulo]);
 

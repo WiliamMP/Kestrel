@@ -682,7 +682,7 @@ fn main() {
         ])
         .setup(|app| {
             let janela = WindowBuilder::new(app, JANELA)
-                .title("Navegador")
+                .title("Kestrel")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(480.0, 320.0)
                 .decorations(false)
