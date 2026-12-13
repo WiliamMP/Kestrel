@@ -1,10 +1,11 @@
 :root {
-  --pagina: #fff;
+  --pagina: #f2f3f5;
   --texto: #1d1d1f;
   --texto-2: rgba(60, 60, 67, 0.7);
   --linha: rgba(0, 0, 0, 0.09);
   --hover: rgba(0, 0, 0, 0.05);
   --acento: #007aff;
+  --campo: #fff;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -15,6 +16,7 @@
     --linha: rgba(255, 255, 255, 0.08);
     --hover: rgba(255, 255, 255, 0.07);
     --acento: #0a84ff;
+    --campo: #2c2c2e;
     color-scheme: dark;
   }
 }
@@ -30,6 +32,50 @@ body {
   max-width: 860px;
   margin: 0 auto;
   padding: 56px 24px 48px;
+}
+
+/* Topo: a logo com o nome e o campo "Para onde vamos?" no centro */
+.marca {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  margin: 9vh 0 56px;
+}
+.marca h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font: 600 38px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -0.5px;
+}
+#busca {
+  width: min(560px, 100%);
+}
+#destino {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--linha);
+  border-radius: 22px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  font-size: 15px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  outline: none;
+}
+#destino::placeholder {
+  color: var(--texto-2);
+}
+#destino:focus {
+  border-color: var(--acento);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acento) 22%, transparent);
+}
+#destino::-webkit-search-cancel-button {
+  cursor: pointer;
 }
 
 h2 {

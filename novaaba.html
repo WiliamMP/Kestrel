@@ -3,9 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <title>Nova aba</title>
+    <link rel="icon" href="/kestrel.svg" type="image/svg+xml" />
   </head>
   <body>
     <main class="inicio">
+      <header class="marca">
+        <h1><img src="/kestrel.svg" alt="" width="40" height="40" /> kestrel</h1>
+        <form id="busca" role="search">
+          <input id="destino" type="search" placeholder="Para onde vamos?" aria-label="Pesquisar ou digitar um endereço" autocomplete="off" spellcheck="false" />
+        </form>
+      </header>
       <section>
         <h2>Favoritos</h2>
         <div class="grade" id="favoritos"></div>

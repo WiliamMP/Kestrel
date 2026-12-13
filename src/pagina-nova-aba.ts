@@ -2,6 +2,8 @@
 // Roda numa aba, na origem do app: le o mesmo localStorage da barra. Titulos vem de sites
 // quaisquer: so textContent, nunca innerHTML.
 import "./links-do-app.ts";
+import * as C from "./config.ts";
+import { resolverEndereco, usarBusca } from "./endereco.ts";
 import * as F from "./favoritos.ts";
 import * as H from "./historico.ts";
 import "./pagina-nova-aba.css";
@@ -106,6 +108,22 @@ arquivo.onchange = async () => {
     : "Esse arquivo não tem favoritos do Chrome.";
   arquivo.value = "";
   desenhar();
+};
+
+// Campo "Para onde vamos?": endereco ou pesquisa (no mecanismo das Configuracoes). Quem abre
+// e a barra, como nos links (links-do-app.ts); Ctrl+Enter abre numa aba nova.
+const busca = document.getElementById("busca") as HTMLFormElement;
+const destino = document.getElementById("destino") as HTMLInputElement;
+let novaAba = false;
+destino.addEventListener("keydown", (e) => (novaAba = e.key === "Enter" && (e.ctrlKey || e.shiftKey)));
+busca.onsubmit = (e) => {
+  e.preventDefault();
+  usarBusca(C.ler(localStorage.getItem(C.CHAVE)).busca);
+  const url = resolverEndereco(destino.value);
+  const webview = (window as unknown as { chrome?: { webview?: { postMessage(m: string): void } } }).chrome?.webview;
+  if (!url || !webview) return;
+  webview.postMessage(JSON.stringify({ navegadorAbrir: url, novaAba }));
+  if (novaAba) destino.value = "";
 };
 
 // A estrela da barra grava enquanto esta pagina esta aberta
