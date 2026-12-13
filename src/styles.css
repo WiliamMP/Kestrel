@@ -215,6 +215,42 @@ button:focus-visible {
   background: var(--fechar-janela);
   color: #fff;
 }
+/* Versao nova: na cor de destaque; pisca enquanto baixa; vermelho se falhou */
+.controles-janela .atualizacao {
+  position: relative;
+  color: var(--acento);
+}
+.controles-janela .atualizacao:disabled {
+  cursor: default;
+}
+.controles-janela .atualizacao:disabled:hover {
+  background: none;
+}
+.controles-janela .atualizacao.baixando,
+.controles-janela .atualizacao.instalando {
+  animation: piscar-atualizacao 1.2s ease-in-out infinite;
+}
+.controles-janela .atualizacao.pronta::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 9px);
+  right: 13px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34c759;
+}
+.controles-janela .atualizacao.erro {
+  color: #ff3b30;
+}
+.controles-janela .atualizacao.em-dia {
+  color: var(--texto);
+}
+@keyframes piscar-atualizacao {
+  50% {
+    opacity: 0.35;
+  }
+}
 
 /* ---------- barra de ferramentas: endereco no centro ---------- */
 

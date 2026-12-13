@@ -13,9 +13,11 @@ export type Config = {
   dormirMin: (typeof DORMIR)[number];
   /** Ao abrir: volta as abas da ultima vez (ou abre so uma aba nova) */
   restaurar: boolean;
+  /** Ao abrir o navegador, procura versao nova e ja baixa (instala no clique ou ao abrir de novo) */
+  atualizarSozinho: boolean;
 };
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -32,5 +34,6 @@ export function ler(json: string | null): Config {
     bloquear: de("bloquear", (v) => typeof v === "boolean"),
     dormirMin: de("dormirMin", (v) => (DORMIR as readonly unknown[]).includes(v)),
     restaurar: de("restaurar", (v) => typeof v === "boolean"),
+    atualizarSozinho: de("atualizarSozinho", (v) => typeof v === "boolean"),
   };
 }

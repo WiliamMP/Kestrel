@@ -1,0 +1,36 @@
+# Testes a cada push no main e em todo pull request: frontend (node --test + tsc + vite) e Rust.
+# Roda no Windows porque o navegador e so para Windows (WebView2, crate windows).
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      # tsc + vite; o Rust tambem precisa do dist (frontendDist) para compilar
+      - run: npm run build
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: cargo test
+        working-directory: src-tauri

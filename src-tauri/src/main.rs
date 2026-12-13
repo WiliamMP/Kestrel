@@ -658,6 +658,8 @@ async fn memoria(app: AppHandle) -> Result<memoria::Memoria, String> {
 
 fn main() {
     tauri::Builder::default()
+        // A barra procura versao nova (src/atualizacao.ts); endereco e chave no tauri.conf.json
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Estado::default())
         .manage(senhas::Cofre::default())
         .manage(traducao::Traducoes::default())

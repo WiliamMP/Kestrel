@@ -1,0 +1,64 @@
+# Versao nova: roda os testes, gera o instalador (.exe, NSIS) assinado e publica a release no
+# GitHub com o latest.json. Quem tem o navegador instalado acha a versao nova por esse
+# latest.json (plugins.updater no tauri.conf.json) e atualiza pelo icone ao lado do minimizar.
+#
+# Para lancar:  npm version patch   (ou minor / major / 1.2.3: muda o package.json, faz o
+#               commit e a tag vX.Y.Z)
+#               git push --follow-tags
+#
+# Segredos do repositorio (Settings > Secrets and variables > Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           conteudo de ~/.tauri/kestrel.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  conteudo de ~/.tauri/kestrel.key.senha
+# Sem a chave certa o navegador instalado recusa a atualizacao (a publica esta no tauri.conf.json).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Tag igual a versao do package.json
+        shell: bash
+        run: |
+          versao=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$versao" ]; then
+            echo "::error::A tag $GITHUB_REF_NAME nao bate com a versao $versao do package.json (use npm version)"
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: cargo test
+        working-directory: src-tauri
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Kestrel ${{ github.ref_name }}
+          releaseBody: Baixe e rode o instalador (.exe) abaixo. Quem já tem o navegador instalado recebe esta versão pelo ícone de atualização, ao lado do minimizar.
+          releaseDraft: false
+          prerelease: false

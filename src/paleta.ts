@@ -26,6 +26,7 @@ export const ACOES = [
   { alvo: "zoom0", titulo: "Zoom em 100%", detalhe: "Ctrl+0" },
   { alvo: "traduzir", titulo: "Traduzir a página", detalhe: "Para o idioma do sistema (de novo: mostra o original)" },
   { alvo: "devtools", titulo: "Ferramentas do desenvolvedor", detalhe: "F12 ou Ctrl+Shift+I" },
+  { alvo: "atualizacao", titulo: "Procurar atualização", detalhe: "Baixa e instala a versão nova do navegador" },
   { alvo: "configuracoes", titulo: "Configurações", detalhe: "Pesquisa, abas e bloqueio de anúncios" },
 ];
 

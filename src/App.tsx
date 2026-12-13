@@ -14,6 +14,7 @@ import * as H from "./historico.ts";
 import * as I from "./icones.tsx";
 import { tomDaBarra } from "./tom.ts";
 import * as T from "./traducao.ts";
+import { descrever as descreverAtualizacao, useAtualizacao } from "./atualizacao.ts";
 
 type Aba = {
   id: string;
@@ -180,6 +181,8 @@ export default function App() {
   useEffect(() => void (ANONIMA || localStorage.setItem(CHAVE_ESPACOS, JSON.stringify(espacos))), [espacos]);
   // Gravadas pela pagina de Configuracoes; aqui so le e aplica
   const [config, setConfig] = useState(() => C.ler(localStorage.getItem(C.CHAVE)));
+  // Versao nova do navegador (a janela anonima deixa para a normal)
+  const atualizacao = useAtualizacao(!ANONIMA, config.atualizarSozinho);
   // Janela anonima: comeca vazia e nao grava (a lista guardada e da janela normal)
   const [downloads, setDownloads] = useState(() => (ANONIMA ? [] : B.ler(localStorage.getItem(B.CHAVE))));
   useEffect(() => void (ANONIMA || localStorage.setItem(B.CHAVE, JSON.stringify(B.guardar(downloads)))), [downloads]);
@@ -429,6 +432,7 @@ export default function App() {
       case "downloads": return abrirDownloads();
       case "aba-anonima": return abrirAba(URL_NOVA_ABA, true, undefined, undefined, true);
       case "janela-anonima": return invoke("janela_anonima");
+      case "atualizacao": return atualizacao.procurar(true);
       case "configuracoes": {
         // Como no Chrome: ja aberta, so troca para ela
         const ja = estado.current.abas.find((a) => a.url === URL_CONFIG);
@@ -1169,6 +1173,17 @@ export default function App() {
   );
   const controles = (
     <div className="controles-janela">
+      {atualizacao.estado && (
+        <button
+          className={"atualizacao " + atualizacao.estado.fase}
+          title={descreverAtualizacao(atualizacao.estado)}
+          aria-label={descreverAtualizacao(atualizacao.estado)}
+          disabled={atualizacao.estado.fase === "baixando" || atualizacao.estado.fase === "instalando" || atualizacao.estado.fase === "em-dia"}
+          onClick={() => atualizacao.clicar()}
+        >
+          {atualizacao.estado.fase === "em-dia" ? <I.Marca /> : <I.Atualizacao />}
+        </button>
+      )}
       <button title="Minimizar" onClick={() => janela.minimize()}>
         <I.Minimizar />
       </button>

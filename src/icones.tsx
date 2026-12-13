@@ -137,6 +137,13 @@ export const Baixar = () => (
     <path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 13h10" />
   </svg>
 );
+/** Versao nova do navegador: seta para baixo num circulo */
+export const Atualizacao = () => (
+  <svg {...svg} width={15} height={15} strokeWidth={1.5}>
+    <circle cx="8" cy="8" r="6" />
+    <path d="M8 4.8v5.4M5.6 8 8 10.4 10.4 8" />
+  </svg>
+);
 export const Pasta = () => (
   <svg {...svg} width={14} height={14} strokeWidth={1.4}>
     <path d="M2 4.5c0-.8.6-1.5 1.4-1.5h2.8l1.4 1.5h4.9c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5H3.4c-.8 0-1.4-.7-1.4-1.5z" />
