@@ -38,6 +38,13 @@ h2 {
   gap: 12px;
   cursor: pointer;
 }
+.config .texto {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 small {
   color: var(--texto-fraco);
   font-size: 12px;
@@ -100,4 +107,59 @@ input:focus-visible {
   input[role="switch"]::after {
     transition: none;
   }
+}
+
+/* Extensoes: icone, nome e id, botao de remover */
+.extensao img {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.sem-icone {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--campo);
+  color: var(--texto-fraco);
+  font-weight: 600;
+}
+.extensao small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+}
+.config button {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  cursor: pointer;
+}
+.config button:hover {
+  background: var(--destaque-fraco);
+}
+.config button.confirmar {
+  background: var(--erro-borda);
+  color: #fff;
+}
+.config button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.aviso {
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--erro-borda);
+  border-radius: 8px;
+  background: var(--erro);
+  font-size: 13px;
 }

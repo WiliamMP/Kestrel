@@ -86,14 +86,12 @@ fn perfil_de_teste() -> Option<PathBuf> {
     None
 }
 
-/// Extensoes do Chrome descompactadas, uma pasta cada, em <dados do app>/extensoes (None se
-/// nao houver nenhuma). Toda webview liga as extensoes (`browser_extensions_enabled`): as que
+/// Extensoes do Chrome descompactadas, uma pasta cada, em <dados do app>/extensoes (a pasta
+/// pode nao existir). Toda webview liga as extensoes (`browser_extensions_enabled`): as que
 /// dividem a pasta de dados precisam nascer com as mesmas opcoes do WebView2, senao a criacao
-/// falha. A pasta so vai para as abas normais (anonima nao carrega extensao).
-pub fn pasta_extensoes(app: &AppHandle) -> Option<PathBuf> {
-    let p = app.path().app_local_data_dir().ok()?.join("extensoes");
-    p.read_dir().ok()?.next()?.ok()?;
-    Some(p)
+/// falha. So as abas normais recebem extensao (anonima nao carrega).
+pub fn raiz_extensoes(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_local_data_dir().ok()?.join("extensoes"))
 }
 
 /// Pasta de dados do WebView2 do espaco (None = a padrao). Cada pasta e um ambiente com
@@ -367,7 +365,7 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
     if let Some(p) = pasta {
         builder = builder.data_directory(p);
     }
-    // Extensoes: instaladas depois de criar (extensoes::instalar), nao pelo extensions_path
+    // Extensoes: postas depois de criar (extensoes::sincronizar), nao pelo extensions_path
     let builder = builder
         .browser_extensions_enabled(true)
         .background_color(FUNDO_ABA)
@@ -419,8 +417,8 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
     };
     let (pos, tam) = area_abas(&janela);
     let webview = janela.add_child(builder, pos, tam).map_err(|e| e.to_string())?;
-    if let (false, Some(p)) = (privada, pasta_extensoes(app)) {
-        nativo::com_core(&webview, move |core| extensoes::instalar(&core, p));
+    if let (false, Some(p)) = (privada, raiz_extensoes(app)) {
+        nativo::com_core(&webview, move |core| extensoes::sincronizar(&core, p, true));
     }
     nativo::ligar_eventos(&webview, privada, anonima, hospede);
     // A barra cobre a janela inteira (recortada): fica sempre por cima das abas
@@ -692,6 +690,8 @@ fn main() {
             janela_anonima,
             devtools,
             extensoes::extensoes,
+            extensoes::remover_extensao,
+            extensoes::abrir_pasta_extensoes,
             traducao::traduzir,
             traducao::traducao,
             downloads::cancelar_download,

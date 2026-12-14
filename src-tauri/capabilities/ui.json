@@ -39,6 +39,8 @@
     "allow-mostrar-download",
     "allow-devtools",
     "allow-extensoes",
+    "allow-remover-extensao",
+    "allow-abrir-pasta-extensoes",
     "allow-traduzir",
     "allow-traducao",
     "core:window:allow-start-resize-dragging",

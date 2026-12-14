@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { busca as motor, pareceEndereco, resolverEndereco, usarBusca } from "./endereco.ts";
 import * as C from "./config.ts";
+import * as X from "./extensoes.ts";
 import * as B from "./downloads.ts";
 import * as F from "./favoritos.ts";
 import * as D from "./divisao";
@@ -46,8 +47,7 @@ type Aba = {
   idiomaOriginal?: string;
 };
 type MudancaAba = Partial<Aba> & { id: string };
-/** Extensao instalada (src-tauri/src/extensoes.rs); painel = chrome-extension://... */
-type Extensao = { nome: string; id: string; painel?: string | null; icone?: string | null };
+type Extensao = X.Extensao;
 type Atalho = { acao: string; id: string };
 type Divisao = D.Divisao;
 type Memoria = { totalMb: number; navegadorMb: number; abas: Record<string, number> };
@@ -134,6 +134,20 @@ const SOMBRA_PAINEL = 26;
 const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela /> };
 const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio /> };
 
+/** Pedido da pagina de Configuracoes (extensoes.ts): faz e grava a lista de volta */
+async function atenderExtensoes(p: X.Pedido | null): Promise<Extensao[]> {
+  let erro: string | undefined;
+  try {
+    if (p?.acao === "remover") await invoke("remover_extensao", { id: p.id });
+    else if (p?.acao === "pasta") await invoke("abrir_pasta_extensoes");
+  } catch (e) {
+    erro = String(e);
+  }
+  const lista = await invoke<Extensao[]>("extensoes").catch(() => []);
+  localStorage.setItem(X.LISTA, X.gravarResposta({ lista, erro }));
+  return lista;
+}
+
 export default function App() {
   const [abas, setAbas] = useState<Aba[]>([]);
   const [ativa, setAtiva] = useState("");
@@ -184,8 +198,9 @@ export default function App() {
   // Gravadas pela pagina de Configuracoes; aqui so le e aplica
   const [config, setConfig] = useState(() => C.ler(localStorage.getItem(C.CHAVE)));
   // Extensoes do Chrome instaladas (pasta extensoes): o painel de cada uma abre numa aba
+  // (relida ao abrir um menu: a pasta pode ter mudado)
   const [extensoes, setExtensoes] = useState<Extensao[]>([]);
-  useEffect(() => void invoke<Extensao[]>("extensoes").then(setExtensoes, () => {}), []);
+  useEffect(() => void (ANONIMA || invoke<Extensao[]>("extensoes").then(setExtensoes, () => {})), [menu === null]);
   // Versao nova do navegador (a janela anonima deixa para a normal)
   const atualizacao = useAtualizacao(!ANONIMA, config.atualizarSozinho);
   // Janela anonima: comeca vazia e nao grava (a lista guardada e da janela normal)
@@ -581,6 +596,7 @@ export default function App() {
       if (e.key === "favoritos") setFavoritos(F.ler());
       else if (e.key === C.CHAVE) setConfig(C.ler(e.newValue));
       else if (e.key === CHAVE_VERTICAL) setVertical(e.newValue === "1");
+      else if (e.key === X.PEDIDO && !ANONIMA) atenderExtensoes(X.lerPedido(e.newValue)).then(setExtensoes);
     };
     window.addEventListener("storage", mudouGravado);
 
