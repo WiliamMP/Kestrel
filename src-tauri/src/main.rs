@@ -93,7 +93,12 @@ fn perfil_de_teste() -> Option<PathBuf> {
 /// dividem a pasta de dados precisam nascer com as mesmas opcoes do WebView2, senao a criacao
 /// falha. So as abas normais recebem extensao (anonima nao carrega).
 pub fn raiz_extensoes(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().app_local_data_dir().ok()?.join("extensoes"))
+    // Perfil de teste: extensoes proprias, sem tocar nas do usuario
+    let base = match perfil_de_teste() {
+        Some(p) => p,
+        None => app.path().app_local_data_dir().ok()?,
+    };
+    Some(base.join("extensoes"))
 }
 
 /// Pasta de dados do WebView2 do espaco (None = a padrao). Cada pasta e um ambiente com
@@ -735,6 +740,10 @@ fn main() {
                 tamanho(&janela),
             )?;
             ajustar_layout(&janela); // recorta a barra antes da primeira aba aparecer
+            // Extensoes da Chrome Web Store: versao nova sozinha (a janela anonima deixa para a normal)
+            if !std::env::args().any(|a| a == ARG_ANONIMA) {
+                loja::agendar_atualizacoes(app.handle().clone());
+            }
             let (j, app_) = (janela.clone(), app.handle().clone());
             janela.on_window_event(move |e| match e {
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => ajustar_layout(&j),

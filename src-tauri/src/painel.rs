@@ -70,10 +70,25 @@ pub fn fechar(app: &AppHandle) {
     }
 }
 
+/// Script que faz o painel ver a aba `aba` como a aba atual (aba-ativa.js)
+fn script_aba_ativa(url: &str, titulo: &str) -> String {
+    let aba = serde_json::json!({ "url": url, "titulo": titulo });
+    include_str!("aba-ativa.js").replace("__ABA__", &aba.to_string())
+}
+
 /// Abre o painel `url` embaixo do botao (canto de baixo a direita do botao em `direita`, `topo`,
-/// em px da janela). Clicar de novo no botao do painel aberto fecha.
+/// em px da janela), olhando para a aba `aba` (titulo vem da barra; o endereco, da webview).
+/// Clicar de novo no botao do painel aberto fecha.
 #[tauri::command]
-pub async fn abrir_painel(app: AppHandle, url: String, espaco: String, direita: f64, topo: f64) -> Result<(), String> {
+pub async fn abrir_painel(
+    app: AppHandle,
+    url: String,
+    espaco: String,
+    direita: f64,
+    topo: f64,
+    aba: Option<String>,
+    titulo: Option<String>,
+) -> Result<(), String> {
     let endereco = Url::parse(&url).map_err(|e| e.to_string())?;
     if !endereco_valido(&endereco) {
         return Err("endereco de painel invalido".into());
@@ -91,9 +106,13 @@ pub async fn abrir_painel(app: AppHandle, url: String, espaco: String, direita: 
     fechar(&app);
     let janela = app.get_window(JANELA).ok_or("janela principal nao existe")?;
     let label = format!("{PREFIXO}{}", CONTADOR.fetch_add(1, Ordering::Relaxed));
+    let pagina = aba.and_then(|a| app.get_webview(&a)).and_then(|w| w.url().ok());
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(endereco))
         .browser_extensions_enabled(true) // igual as abas (mesma pasta do WebView2)
         .background_color(tauri::webview::Color(255, 255, 255, 255));
+    if let Some(p) = pagina {
+        builder = builder.initialization_script(script_aba_ativa(p.as_str(), titulo.as_deref().unwrap_or("")));
+    }
     if let Some(p) = crate::pasta_do_espaco(&app, &espaco)? {
         builder = builder.data_directory(p);
     }
@@ -186,6 +205,13 @@ mod testes {
         assert!(!ok("https://mimajllkabjcophlbbbmhjailbbaepgb/"));
         assert!(!ok("chrome-extension://xyz/popup.html"));
         assert!(!ok("file:///C:/Windows/win.ini"));
+    }
+
+    #[test]
+    fn script_da_aba_ativa_escapa_o_texto() {
+        let s = script_aba_ativa("https://exemplo.com/?a=\"b\"", "Titulo </script> \\ 'x'");
+        assert!(s.contains(r#"const aba = {"titulo":"Titulo </script> \\ 'x'","url":"https://exemplo.com/?a=\"b\""};"#));
+        assert!(!s.contains("__ABA__"));
     }
 
     #[test]

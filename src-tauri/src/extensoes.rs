@@ -207,6 +207,35 @@ pub fn sincronizar(core: &ICoreWebView2, raiz: PathBuf, adicionar: bool) {
     let _ = unsafe { perfil.GetBrowserExtensions(&terminou) };
 }
 
+/// Recarrega a extensao da `pasta` no perfil da webview (versao nova na mesma pasta: adicionar
+/// de novo recarrega). `feitos`: perfis ja recarregados nesta rodada (varias webviews dividem
+/// o perfil).
+pub fn recarregar(core: &ICoreWebView2, pasta: PathBuf, feitos: std::sync::Arc<Mutex<Vec<String>>>) {
+    let Ok(perfil) = (unsafe { core.cast::<ICoreWebView2_13>().and_then(|c| c.Profile()) })
+        .and_then(|p| p.cast::<ICoreWebView2Profile7>())
+    else {
+        return;
+    };
+    let mut privado = windows::core::BOOL::default();
+    if unsafe { perfil.IsInPrivateModeEnabled(&mut privado) }.is_err() || privado.as_bool() {
+        return;
+    }
+    let mut caminho = PWSTR::null();
+    if unsafe { perfil.ProfilePath(&mut caminho) }.is_err() {
+        return;
+    }
+    let caminho = take_pwstr(caminho);
+    {
+        let mut f = feitos.lock().unwrap_or_else(|e| e.into_inner());
+        if f.contains(&caminho) {
+            return;
+        }
+        f.push(caminho);
+    }
+    let feito = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(|_, _| Ok(())));
+    let _ = unsafe { perfil.AddBrowserExtension(&HSTRING::from(pasta.as_path()), &feito) };
+}
+
 /// O que ja foi pedido ao WebView2 para cada extensao em cada perfil (true = posta). Varias
 /// webviews dividem o perfil e sincronizam juntas, algumas com a lista de antes da mudanca: sem
 /// isto, o mesmo perfil recebe a extensao duas vezes (recarrega) ou a remocao duas vezes (o

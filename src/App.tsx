@@ -831,7 +831,8 @@ export default function App() {
   /** Painel da extensao embaixo do botao dela (painel.rs); clicar de novo fecha */
   function abrirPainel(e: Extensao, botao: HTMLElement) {
     const r = botao.getBoundingClientRect();
-    invoke("abrir_painel", { url: e.painel, espaco: espacoAtual, direita: r.right, topo: r.bottom + 4 }).catch(() => {});
+    const pagina = { aba: ativa, titulo: abaAtiva?.titulo ?? "" };
+    invoke("abrir_painel", { url: e.painel, espaco: espacoAtual, direita: r.right, topo: r.bottom + 4, ...pagina }).catch(() => {});
   }
   const dormindo = abas.filter((a) => a.dormindo).length;
   const lateral = vertical ? LARGURA_LATERAL : 0;
