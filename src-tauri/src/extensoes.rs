@@ -1,14 +1,22 @@
-// Extensoes do Chrome descompactadas em <dados do app>/extensoes (uma pasta cada). O WebView2
-// carrega elas nas abas (main.rs: pasta_extensoes); aqui a barra fica sabendo quais sao, para
-// abrir o painel de cada uma. O WebView2 nao tem barra de extensoes: o painel (action.default_popup)
+// Extensoes do Chrome descompactadas em <dados do app>/extensoes (uma pasta cada). instalar() poe
+// no perfil de cada aba normal as que faltam (main.rs: criar_aba); aqui a barra tambem fica
+// sabendo quais sao, para abrir o painel de cada uma. O WebView2 nao tem barra de extensoes: o painel (action.default_popup)
 // abre pelo endereco chrome-extension://<id>/<painel>.
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use base64::Engine;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tauri::AppHandle;
+use webview2_com::{
+    take_pwstr, Microsoft::Web::WebView2::Win32::*, ProfileAddBrowserExtensionCompletedHandler,
+    ProfileGetBrowserExtensionsCompletedHandler,
+};
+use windows::core::{Interface, HSTRING, PWSTR};
 
 #[derive(Serialize)]
 pub struct Extensao {
@@ -82,6 +90,40 @@ fn ler(pasta: &Path) -> Option<Extensao> {
         .filter(|p| dentro(pasta, p).is_some())
         .map(|p| format!("chrome-extension://{id}/{}", p.trim_start_matches('/')));
     Some(Extensao { nome, painel, icone: icone(pasta, &manifesto), id })
+}
+
+/// Instala no perfil da aba as extensoes da pasta que ainda nao estao nele. O perfil guarda as
+/// instaladas; adicionar de novo (o que o wry faz com extensions_path a cada webview) recarrega a
+/// extensao, e o recarregamento derruba as paginas dela que estao abertas (vao para a NTP),
+/// inclusive o painel que a aba nova esta abrindo.
+pub fn instalar(core: &ICoreWebView2, raiz: PathBuf) {
+    let Ok(perfil) = (unsafe { core.cast::<ICoreWebView2_13>().and_then(|c| c.Profile()) })
+        .and_then(|p| p.cast::<ICoreWebView2Profile7>())
+    else {
+        return;
+    };
+    let p = perfil.clone();
+    let terminou = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |_, lista| {
+        let mut instaladas = Vec::new();
+        if let Some(l) = lista {
+            let mut n = 0;
+            unsafe { l.Count(&mut n)? };
+            for i in 0..n {
+                let mut id = PWSTR::null();
+                unsafe { l.GetValueAtIndex(i)?.Id(&mut id)? };
+                instaladas.push(take_pwstr(id));
+            }
+        }
+        let pastas = fs::read_dir(&raiz).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir());
+        // ponytail: duas abas criadas antes da primeira instalacao terminar adicionam duas vezes
+        // (um recarregamento so na primeira vez); trava por perfil se incomodar
+        for pasta in pastas.filter(|p| !instaladas.contains(&id_da_pasta(p))) {
+            let feito = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(|_, _| Ok(())));
+            unsafe { p.AddBrowserExtension(&HSTRING::from(pasta.as_path()), &feito)? };
+        }
+        Ok(())
+    }));
+    let _ = unsafe { perfil.GetBrowserExtensions(&terminou) };
 }
 
 #[tauri::command]
