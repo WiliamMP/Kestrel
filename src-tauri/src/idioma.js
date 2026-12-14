@@ -1,7 +1,7 @@
 // Idioma da pagina (lang do <html>): a barra oferece a traducao e a aba que esta traduzindo
 // traduz a pagina nova sozinha (traducao.rs). Manda so quando muda.
 (function () {
-  if (window.top !== window || !window.chrome || !window.chrome.webview) return;
+  if (window.top !== window || !window.chrome || !window.chrome.webview || location.protocol === "file:") return;
   let ultimo = null;
   function enviar() {
     const lang = (document.documentElement.lang || "").trim();

@@ -1,7 +1,9 @@
 // Cor da pagina para a barra do navegador se adaptar a ela: a theme-color que o site declara
 // ou, sem ela, o fundo do que esta no topo da pagina. Manda so quando muda.
+// Pagina file: nao manda nada (nem os outros scripts do navegador): o wry converte o endereco
+// de quem mandou num URI http e derruba o navegador quando nao consegue.
 (function () {
-  if (window.top !== window || !window.chrome || !window.chrome.webview) return;
+  if (window.top !== window || !window.chrome || !window.chrome.webview || location.protocol === "file:") return;
   const ctx = document.createElement("canvas").getContext("2d");
 
   /** Qualquer cor CSS -> #rrggbb; transparente, com alfa ou invalida -> null */

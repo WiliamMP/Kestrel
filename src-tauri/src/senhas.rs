@@ -273,7 +273,7 @@ const PREENCHER: &str = r#"(origem, usuario, senha) => {
 /// Roda em toda pagina das abas (documento principal): ao enviar um login, manda usuario e senha
 /// para o navegador perguntar se salva. Login em duas etapas manda primeiro so o usuario.
 pub const SCRIPT_CAPTURA: &str = r#"(() => {
-  if (window.top !== window || !window.chrome || !window.chrome.webview) return;
+  if (window.top !== window || !window.chrome || !window.chrome.webview || location.protocol === "file:") return;
   const wv = window.chrome.webview;
   const enviar = (d) => wv.postMessage(JSON.stringify({ navegadorSenha: d }));
   let ultimo = "";

@@ -3,7 +3,7 @@
 // para "Mostrar original". Quem fala com o tradutor e a barra: a pagina so manda os textos
 // (postMessage) e recebe a traducao de volta (aplicar).
 (function () {
-  if (window.__navegadorTraducao || !window.chrome || !window.chrome.webview) return;
+  if (window.__navegadorTraducao || !window.chrome || !window.chrome.webview || location.protocol === "file:") return;
 
   // Codigo, campos e o que o site marca como "nao traduzir" ficam como estao
   const PULAR = new Set([

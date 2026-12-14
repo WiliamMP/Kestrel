@@ -4,6 +4,7 @@
 import { BUSCAS, type Busca } from "./endereco.ts";
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
+import * as P from "./padrao.ts";
 import "./pagina-historico.css";
 import "./pagina-configuracoes.css";
 import "./links-do-app.ts";
@@ -104,8 +105,40 @@ function mostrarExtensoes(texto: string | null) {
 
 $<HTMLButtonElement>("pasta").onclick = () => pedir({ acao: "pasta" });
 
+// Navegador padrao: a barra confere no Windows; ao voltar das Configuracoes do Windows confere de novo
+const textoPadrao = $<HTMLSpanElement>("padrao-texto");
+const botaoPadrao = $<HTMLButtonElement>("tornar-padrao");
+const erroPadrao = $<HTMLParagraphElement>("erro-padrao");
+const pedirPadrao = (p: P.PedidoPadrao) => localStorage.setItem(P.PEDIDO_PADRAO, P.gravarPedidoPadrao(p));
+
+function mostrarPadrao(texto: string | null) {
+  const e = P.lerEstadoPadrao(texto);
+  if (!e) return;
+  const detalhe = document.createElement("small");
+  detalhe.textContent = e.padrao
+    ? "Os links de outros programas abrem no Kestrel"
+    : "Os links de outros programas abrem em outro navegador. O Windows pede para você escolher o Kestrel nas Configurações dele.";
+  textoPadrao.replaceChildren(e.padrao ? "O Kestrel é o seu navegador padrão" : "O Kestrel não é o navegador padrão", detalhe);
+  botaoPadrao.hidden = e.padrao;
+  botaoPadrao.disabled = false;
+  erroPadrao.hidden = !e.erro;
+  erroPadrao.textContent = e.erro ? `Não deu certo: ${e.erro}` : "";
+}
+
+botaoPadrao.onclick = () => {
+  botaoPadrao.disabled = true;
+  pedirPadrao({ acao: "tornar" });
+};
+window.addEventListener("focus", () => pedirPadrao({ acao: "ver" }));
+
 // Mudou pela barra (menu de tres pontos) ou noutra aba de Configuracoes
-window.addEventListener("storage", (e) => (e.key === X.LISTA ? mostrarExtensoes(e.newValue) : mostrar()));
+window.addEventListener("storage", (e) => {
+  if (e.key === X.LISTA) mostrarExtensoes(e.newValue);
+  else if (e.key === P.ESTADO_PADRAO) mostrarPadrao(e.newValue);
+  else mostrar();
+});
 mostrar();
 mostrarExtensoes(localStorage.getItem(X.LISTA));
 pedir({ acao: "listar" });
+mostrarPadrao(localStorage.getItem(P.ESTADO_PADRAO));
+pedirPadrao({ acao: "ver" });

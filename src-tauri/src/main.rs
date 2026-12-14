@@ -8,6 +8,7 @@ mod bloqueio;
 mod downloads;
 mod extensoes;
 mod loja;
+mod padrao;
 mod painel;
 mod memoria;
 mod nativo;
@@ -315,6 +316,14 @@ pub(crate) fn aba(app: &AppHandle, id: &str) -> Result<Webview, String> {
 pub struct AbrirAba {
     pub url: String,
     pub anonima: bool,
+}
+
+/// Enderecos da linha de comando que a barra abre quando termina de carregar (padrao.rs)
+struct Pendentes(std::sync::Mutex<Vec<String>>);
+
+#[tauri::command]
+fn enderecos_pendentes(pendentes: tauri::State<Pendentes>) -> Vec<String> {
+    std::mem::take(&mut *pendentes.0.lock().unwrap())
 }
 
 /// Popup de aba anonima tambem e anonimo (o WebView2 exige o mesmo perfil da webview que abriu)
@@ -682,9 +691,27 @@ async fn memoria(app: AppHandle) -> Result<memoria::Memoria, String> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let args: Vec<String> = std::env::args().collect();
+    let anonima = args.iter().any(|a| a == ARG_ANONIMA);
+    let pasta = std::env::current_dir().unwrap_or_default();
+    let mut builder = tauri::Builder::default();
+    // Uma instancia so (a janela anonima e outro processo e fica de fora): abrir o Kestrel de
+    // novo, ou um link de outro programa, vai para a janela que ja esta aberta
+    if !anonima {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, pasta| {
+            if let Some(janela) = app.get_window(JANELA) {
+                let _ = janela.unminimize();
+                let _ = janela.set_focus();
+            }
+            for url in padrao::enderecos_dos_argumentos(&args, std::path::Path::new(&pasta)) {
+                let _ = app.emit_to(UI, "abrir-aba", AbrirAba { url, anonima: false });
+            }
+        }));
+    }
+    builder
         // A barra procura versao nova (src/atualizacao.ts); endereco e chave no tauri.conf.json
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Pendentes(std::sync::Mutex::new(padrao::enderecos_dos_argumentos(&args, &pasta))))
         .manage(Estado::default())
         .manage(senhas::Cofre::default())
         .manage(traducao::Traducoes::default())
@@ -705,6 +732,9 @@ fn main() {
             extensoes::abrir_pasta_extensoes,
             loja::instalar_da_loja,
             painel::abrir_painel,
+            padrao::estado_padrao,
+            padrao::tornar_padrao,
+            enderecos_pendentes,
             traducao::traduzir,
             traducao::traducao,
             downloads::cancelar_download,
@@ -743,6 +773,13 @@ fn main() {
             // Extensoes da Chrome Web Store: versao nova sozinha (a janela anonima deixa para a normal)
             if !std::env::args().any(|a| a == ARG_ANONIMA) {
                 loja::agendar_atualizacoes(app.handle().clone());
+                // Instalado: se registra como navegador no Windows (e mantem o caminho do exe em
+                // dia). No desenvolvimento so pelo botao das Configuracoes.
+                if !cfg!(debug_assertions) {
+                    std::thread::spawn(|| {
+                        let _ = padrao::registrar();
+                    });
+                }
             }
             let (j, app_) = (janela.clone(), app.handle().clone());
             janela.on_window_event(move |e| match e {

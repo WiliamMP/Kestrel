@@ -15,6 +15,7 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 - **Sessão**: ao abrir, continua de onde parou ou abre uma nova aba (Configurações). As abas restauradas só carregam quando clicadas. (`App.tsx`)
 - **Aba e janela anônimas** (InPrivate): nada fica guardado. Ctrl+Shift+N abre a janela anônima.
 - **Popups e janelas abertas pelos sites** abrem em janela própria, no mesmo perfil da aba. (`janela_nova` no `main.rs`)
+- **Navegador padrão do Windows**: o Kestrel instalado se registra como navegador ao abrir; nas Configurações aparece se ele é o padrão e o botão "Tornar padrão" abre a tela do Windows para escolher. Links de outros programas e arquivos .html abertos pelo Explorer viram aba nova; com o Kestrel já aberto, vão para a janela dele (uma instância só; a janela anônima fica de fora). O desinstalador apaga o registro. (`padrao.rs`, `padrao.ts`, `windows/hooks.nsh`)
 - **Memória por aba**: mostra quanto cada aba gasta. (`memoria.rs`)
 
 ## Barra de endereço
@@ -40,7 +41,7 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 - **Histórico (Ctrl+H)**: busca, apagar item e apagar tudo. Guarda só a última visita de cada endereço. (`historico.ts`, `pagina-historico.ts`)
 - **Favoritos**: estrela na barra, lista na nova aba e importação do arquivo HTML exportado do Chrome. (`favoritos.ts`)
 - **Downloads (Ctrl+J)**: lista na barra com progresso, cancelar, abrir e mostrar na pasta. (`downloads.rs`, `downloads.ts`)
-- **Configurações**: mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para dormir, bloqueio de anúncios, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)
+- **Configurações**: navegador padrão, mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para dormir, bloqueio de anúncios, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)
 
 ## Senhas
 
@@ -67,10 +68,9 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 Na ordem combinada para fazer:
 
-1. Kestrel como navegador padrão do Windows
-2. Limpar dados de navegação (histórico, cookies e cache por período)
-3. Permissões por site (câmera, microfone, localização, notificações)
-4. Importar direto do perfil do Chrome e do Edge (favoritos, histórico e senhas)
-5. Imprimir e salvar página no menu
-6. Modo leitura
-7. Picture-in-picture
+1. Limpar dados de navegação (histórico, cookies e cache por período)
+2. Permissões por site (câmera, microfone, localização, notificações)
+3. Importar direto do perfil do Chrome e do Edge (favoritos, histórico e senhas)
+4. Imprimir e salvar página no menu
+5. Modo leitura
+6. Picture-in-picture

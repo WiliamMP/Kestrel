@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { busca as motor, pareceEndereco, resolverEndereco, usarBusca } from "./endereco.ts";
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
+import * as P from "./padrao.ts";
 import * as B from "./downloads.ts";
 import * as F from "./favoritos.ts";
 import * as Fe from "./fechadas.ts";
@@ -134,6 +135,14 @@ const SOMBRA_PAINEL = 26;
 
 const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela /> };
 const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio /> };
+
+/** Pedido da pagina de Configuracoes (padrao.ts): navegador padrao do Windows */
+async function atenderPadrao(p: P.PedidoPadrao | null) {
+  let erro: string | undefined;
+  if (p?.acao === "tornar") await invoke("tornar_padrao").catch((e) => (erro = String(e)));
+  const { padrao } = await invoke<{ padrao: boolean }>("estado_padrao").catch(() => ({ padrao: false }));
+  localStorage.setItem(P.ESTADO_PADRAO, P.gravarEstadoPadrao({ padrao, erro }));
+}
 
 /** Pedido da pagina de Configuracoes (extensoes.ts): faz e grava a lista de volta */
 async function atenderExtensoes(p: X.Pedido | null): Promise<Extensao[]> {
@@ -634,6 +643,7 @@ export default function App() {
       else if (e.key === C.CHAVE) setConfig(C.ler(e.newValue));
       else if (e.key === CHAVE_VERTICAL) setVertical(e.newValue === "1");
       else if (e.key === X.PEDIDO && !ANONIMA) atenderExtensoes(X.lerPedido(e.newValue)).then(setExtensoes);
+      else if (e.key === P.PEDIDO_PADRAO && !ANONIMA) atenderPadrao(P.lerPedidoPadrao(e.newValue));
     };
     window.addEventListener("storage", mudouGravado);
 
@@ -663,9 +673,13 @@ export default function App() {
         setDivisao(d);
       }
       ativar(lista[Math.min(Math.max(sessao.ativa, 0), lista.length - 1)].id);
-    } else {
-      abrirAba(URL_NOVA_ABA);
     }
+    // Link de outro programa ou arquivo .html que abriu o navegador (padrao.rs): vira aba
+    // nova; sem sessao e sem link, uma nova aba
+    (ANONIMA ? Promise.resolve([]) : invoke<string[]>("enderecos_pendentes").catch(() => [])).then(async (urls) => {
+      if (!sessao && !urls.length) return abrirAba(URL_NOVA_ABA);
+      for (const u of urls) await abrirAba(u);
+    });
 
     async function lerMemoria() {
       if (document.hidden) return;
