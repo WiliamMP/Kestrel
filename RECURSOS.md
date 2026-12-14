@@ -54,6 +54,7 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 - **Bloqueio de anúncios e rastreadores** por domínio (lista em `listas/anuncios.txt`). (`bloqueio.rs`)
 - **Tradução da página** pelo Google Tradutor, oferecida quando o idioma é outro. A aba não ganha acesso de rede: quem fala com o tradutor é a barra. (`traducao.rs`, `traduzir.js`, `traducao.ts`)
+- **Limpar dados de navegação** (Configurações, menu ⋮, paleta, Ctrl+Shift+Del): histórico, cookies e dados de sites, e cache, por período (última hora até tudo), em todos os espaços. Dados de sites (localStorage, IndexedDB...) saem só dos sites do histórico do período; dados do próprio app e das extensões ficam. (`limpeza.rs`, `limpeza.ts`)
 
 ## Extensões do Chrome
 
@@ -68,9 +69,8 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 Na ordem combinada para fazer:
 
-1. Limpar dados de navegação (histórico, cookies e cache por período)
-2. Permissões por site (câmera, microfone, localização, notificações)
-3. Importar direto do perfil do Chrome e do Edge (favoritos, histórico e senhas)
-4. Imprimir e salvar página no menu
-5. Modo leitura
-6. Picture-in-picture
+1. Permissões por site (câmera, microfone, localização, notificações)
+2. Importar direto do perfil do Chrome e do Edge (favoritos, histórico e senhas)
+3. Imprimir e salvar página no menu
+4. Modo leitura
+5. Picture-in-picture

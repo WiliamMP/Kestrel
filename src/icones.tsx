@@ -171,3 +171,6 @@ export const Codigo = () => (
     <path d="M5 4.5 1.5 8 5 11.5M11 4.5 14.5 8 11 11.5M9.2 3 6.8 13" />
   </svg>
 );
+export const Lixeira = () => (
+  <svg {...svg}><path d="M3 4.5h10M6.5 4.5V3h3v1.5" /><path d="M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
+);

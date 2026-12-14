@@ -6,6 +6,7 @@ import { busca as motor, pareceEndereco, resolverEndereco, usarBusca } from "./e
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
+import * as L from "./limpeza.ts";
 import * as B from "./downloads.ts";
 import * as F from "./favoritos.ts";
 import * as Fe from "./fechadas.ts";
@@ -142,6 +143,14 @@ async function atenderPadrao(p: P.PedidoPadrao | null) {
   if (p?.acao === "tornar") await invoke("tornar_padrao").catch((e) => (erro = String(e)));
   const { padrao } = await invoke<{ padrao: boolean }>("estado_padrao").catch(() => ({ padrao: false }));
   localStorage.setItem(P.ESTADO_PADRAO, P.gravarEstadoPadrao({ padrao, erro }));
+}
+
+/** Pedido da pagina de Configuracoes (limpeza.ts): cookies, cache e dados de sites em todos os espacos */
+async function atenderLimpeza(p: L.PedidoLimpeza | null) {
+  if (!p) return;
+  const espacos = E.ler(localStorage.getItem(CHAVE_ESPACOS)).map((e) => e.id);
+  const erros = await invoke<string[]>("limpar_dados", { espacos, desdeMs: p.desde, cookies: p.cookies, cache: p.cache, origens: p.origens }).catch((e) => [String(e)]);
+  localStorage.setItem(L.RESPOSTA_LIMPEZA, L.gravarRespostaLimpeza({ erros }));
 }
 
 /** Pedido da pagina de Configuracoes (extensoes.ts): faz e grava a lista de volta */
@@ -503,6 +512,7 @@ export default function App() {
       case "atualizacao": return atualizacao.procurar(true);
       case "configuracoes":
         return abrirConfiguracoes();
+      case "limpar-dados": return ANONIMA ? undefined : abrirConfiguracoes("secao-limpar");
       case "paleta": return abrirPaleta();
       case "senhas": return invoke("abrir_senhas");
       case "proxima-aba": return trocar(1);
@@ -605,6 +615,7 @@ export default function App() {
       const k = e.key.toLowerCase();
       let acao = "";
       if (e.ctrlKey && e.shiftKey && k === "t") acao = "reabrir-aba";
+      else if (e.ctrlKey && e.shiftKey && k === "delete") acao = "limpar-dados";
       else if (e.ctrlKey && k === "t") acao = "nova-aba";
       else if (e.ctrlKey && k === "w") acao = "fechar-aba";
       else if (e.ctrlKey && k === "l") acao = "endereco";
@@ -644,6 +655,7 @@ export default function App() {
       else if (e.key === CHAVE_VERTICAL) setVertical(e.newValue === "1");
       else if (e.key === X.PEDIDO && !ANONIMA) atenderExtensoes(X.lerPedido(e.newValue)).then(setExtensoes);
       else if (e.key === P.PEDIDO_PADRAO && !ANONIMA) atenderPadrao(P.lerPedidoPadrao(e.newValue));
+      else if (e.key === L.PEDIDO_LIMPEZA && !ANONIMA) atenderLimpeza(L.lerPedidoLimpeza(e.newValue));
     };
     window.addEventListener("storage", mudouGravado);
 
@@ -1051,6 +1063,7 @@ export default function App() {
             <b>{mb(memoria.totalMb)}</b>
           </div>
         )}
+        {!ANONIMA && item("Limpar dados de navegação", fecharMenuE(() => executar("limpar-dados")), <I.Lixeira />, "Ctrl+Shift+Del")}
         {!ANONIMA && item("Extensões", fecharMenuE(() => abrirConfiguracoes("secao-extensoes")), <I.Raio />)}
         {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, "F12")}
         {item("Configurações", fecharMenuE(() => executar("configuracoes")), <I.Engrenagem />)}

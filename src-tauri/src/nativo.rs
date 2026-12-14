@@ -46,6 +46,7 @@ pub fn acao_do_atalho(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> 
     }
     match vk {
         0x54 if shift => Some("reabrir-aba"),    // Shift+T
+        0x2E if shift => Some("limpar-dados"),   // Shift+Delete
         0x54 => Some("nova-aba"),   // T
         0x57 => Some("fechar-aba"), // W
         0x4C => Some("endereco"),   // L
@@ -586,6 +587,8 @@ mod testes {
     fn atalhos() {
         assert_eq!(acao_do_atalho(0x54, true, false), Some("nova-aba"));
         assert_eq!(acao_do_atalho(0x54, true, true), Some("reabrir-aba"));
+        assert_eq!(acao_do_atalho(0x2E, true, true), Some("limpar-dados"));
+        assert_eq!(acao_do_atalho(0x2E, true, false), None);
         assert_eq!(acao_do_atalho(0x54, false, false), None);
         assert_eq!(acao_do_atalho(0x46, true, false), Some("buscar"));
         assert_eq!(acao_do_atalho(0x09, true, false), Some("proxima-aba"));

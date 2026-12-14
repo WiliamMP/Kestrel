@@ -7,6 +7,7 @@
 mod bloqueio;
 mod downloads;
 mod extensoes;
+mod limpeza;
 mod loja;
 mod padrao;
 mod painel;
@@ -732,6 +733,7 @@ fn main() {
             extensoes::abrir_pasta_extensoes,
             loja::instalar_da_loja,
             painel::abrir_painel,
+            limpeza::limpar_dados,
             padrao::estado_padrao,
             padrao::tornar_padrao,
             enderecos_pendentes,

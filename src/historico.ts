@@ -54,6 +54,11 @@ export function remover(url: string) {
   gravar(ler().filter((e) => e.url !== url));
 }
 
+/** Apaga as visitas a partir de `inicio` (ms; 0 = tudo) */
+export function apagarDesde(inicio: number) {
+  gravar(ler().filter((e) => e.ultima < inicio));
+}
+
 export function limpar() {
   gravar([]);
 }

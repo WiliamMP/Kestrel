@@ -41,6 +41,7 @@ fn main() {
             "abrir_pasta_extensoes",
             "instalar_da_loja",
             "abrir_painel",
+            "limpar_dados",
             "estado_padrao",
             "tornar_padrao",
             "enderecos_pendentes",

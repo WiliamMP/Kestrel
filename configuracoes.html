@@ -54,6 +54,30 @@
         </li>
       </ul>
 
+      <h2 id="secao-limpar">Limpar dados de navegação</h2>
+      <ul class="grupo">
+        <li class="item">
+          <label for="periodo">Período</label>
+          <select id="periodo"></select>
+        </li>
+        <li class="item">
+          <label for="limpar-historico">Histórico<small>Páginas visitadas, que aparecem no histórico e nas sugestões da barra de endereço</small></label>
+          <input type="checkbox" id="limpar-historico" checked />
+        </li>
+        <li class="item">
+          <label for="limpar-cookies">Cookies e dados de sites<small>Sai da maioria dos sites. Vale para todos os espaços; extensões, favoritos e senhas ficam.</small></label>
+          <input type="checkbox" id="limpar-cookies" checked />
+        </li>
+        <li class="item">
+          <label for="limpar-cache">Imagens e arquivos em cache<small>Alguns sites podem carregar mais devagar na próxima visita</small></label>
+          <input type="checkbox" id="limpar-cache" checked />
+        </li>
+        <li class="item">
+          <span class="texto" id="limpar-estado" role="status"></span>
+          <button type="button" id="limpar">Limpar dados</button>
+        </li>
+      </ul>
+
       <h2 id="secao-extensoes">Extensões</h2>
       <ul class="grupo" id="extensoes">
         <li class="item">

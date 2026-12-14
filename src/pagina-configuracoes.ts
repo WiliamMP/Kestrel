@@ -5,6 +5,8 @@ import { BUSCAS, type Busca } from "./endereco.ts";
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
+import * as L from "./limpeza.ts";
+import * as H from "./historico.ts";
 import "./links-do-app.ts";
 
 const CHAVE_VERTICAL = "abas-na-lateral";
@@ -129,10 +131,52 @@ botaoPadrao.onclick = () => {
 };
 window.addEventListener("focus", () => pedirPadrao({ acao: "ver" }));
 
+// Limpar dados: o historico sai aqui mesmo (mesmo localStorage da barra); o resto a barra faz
+const periodo = $<HTMLSelectElement>("periodo");
+const limparHistorico = $<HTMLInputElement>("limpar-historico");
+const limparCookies = $<HTMLInputElement>("limpar-cookies");
+const limparCache = $<HTMLInputElement>("limpar-cache");
+const botaoLimpar = $<HTMLButtonElement>("limpar");
+const estadoLimpeza = $<HTMLSpanElement>("limpar-estado");
+for (const p of L.PERIODOS) periodo.add(new Option(p.nome, p.id));
+periodo.value = "dia";
+let esperaLimpeza = 0;
+
+function terminouLimpeza(erros: string[]) {
+  clearTimeout(esperaLimpeza);
+  botaoLimpar.disabled = false;
+  estadoLimpeza.textContent = erros.length ? `Não deu para limpar tudo: ${erros.slice(0, 3).join("; ")}` : "Dados limpos.";
+}
+
+function atualizarBotao() {
+  botaoLimpar.disabled = !limparHistorico.checked && !limparCookies.checked && !limparCache.checked;
+}
+for (const c of [limparHistorico, limparCookies, limparCache]) c.onchange = atualizarBotao;
+
+botaoLimpar.onclick = () => {
+  const inicio = L.desde(periodo.value as L.Periodo, Date.now());
+  const historico = H.ler();
+  // Os sites saem do historico antes de apagar ele
+  const origens = limparCookies.checked ? L.origensDoPeriodo(historico, inicio) : [];
+  if (limparHistorico.checked) H.apagarDesde(inicio);
+  if (!limparCookies.checked && !limparCache.checked) return terminouLimpeza([]);
+  botaoLimpar.disabled = true;
+  estadoLimpeza.textContent = "Limpando…";
+  esperaLimpeza = window.setTimeout(() => terminouLimpeza(["a barra não respondeu"]), 90_000);
+  localStorage.setItem(
+    L.PEDIDO_LIMPEZA,
+    L.gravarPedidoLimpeza({ desde: inicio, cookies: limparCookies.checked, cache: limparCache.checked, origens }),
+  );
+};
+
 // Mudou pela barra (menu de tres pontos) ou noutra aba de Configuracoes
 window.addEventListener("storage", (e) => {
   if (e.key === X.LISTA) mostrarExtensoes(e.newValue);
   else if (e.key === P.ESTADO_PADRAO) mostrarPadrao(e.newValue);
+  else if (e.key === L.RESPOSTA_LIMPEZA) {
+    const r = L.lerRespostaLimpeza(e.newValue);
+    if (r) terminouLimpeza(r.erros);
+  }
   else mostrar();
 });
 mostrar();
