@@ -367,11 +367,9 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
     if let Some(p) = pasta {
         builder = builder.data_directory(p);
     }
-    let mut builder = builder.browser_extensions_enabled(true);
-    if let (false, Some(p)) = (privada, pasta_extensoes(app)) {
-        builder = builder.extensions_path(p);
-    }
+    // Extensoes: instaladas depois de criar (extensoes::instalar), nao pelo extensions_path
     let builder = builder
+        .browser_extensions_enabled(true)
         .background_color(FUNDO_ABA)
         // Nasce sem foco: quem decide e a barra (ativar_aba foca a pagina; Ctrl+T foca o endereco)
         .focused(false)
@@ -421,6 +419,9 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
     };
     let (pos, tam) = area_abas(&janela);
     let webview = janela.add_child(builder, pos, tam).map_err(|e| e.to_string())?;
+    if let (false, Some(p)) = (privada, pasta_extensoes(app)) {
+        nativo::com_core(&webview, move |core| extensoes::instalar(&core, p));
+    }
     nativo::ligar_eventos(&webview, privada, anonima, hospede);
     // A barra cobre a janela inteira (recortada): fica sempre por cima das abas
     if let Some(ui) = app.get_webview(UI) {
