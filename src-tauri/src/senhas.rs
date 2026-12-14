@@ -658,7 +658,8 @@ fn campo(app: &AppHandle, aba_id: &str, fonte: &str, campo: Option<Campo>) {
             None => match janela.add_child(
                 {
                     let b = WebviewBuilder::new(POPUP, WebviewUrl::App("popup-senha.html".into()))
-                        .background_color(tauri::webview::Color(41, 42, 45, 255));
+                        .background_color(tauri::webview::Color(41, 42, 45, 255))
+                        .browser_extensions_enabled(true); // igual as abas (mesma pasta do WebView2)
                     match crate::pasta_do_espaco(&app, crate::ESPACO_PADRAO) {
                         Ok(Some(p)) => b.data_directory(p), // so no teste (NAVEGADOR_PERFIL)
                         _ => b,
@@ -782,6 +783,7 @@ pub async fn abrir_senhas(app: AppHandle) -> Result<(), String> {
         janela = janela.data_directory(p); // so no teste (NAVEGADOR_PERFIL)
     }
     janela
+        .browser_extensions_enabled(true) // igual as abas (mesma pasta do WebView2)
         .title("Senhas")
         .inner_size(860.0, 620.0)
         .min_inner_size(520.0, 360.0)

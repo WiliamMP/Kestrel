@@ -36,6 +36,7 @@ fn main() {
             "abrir_download",
             "mostrar_download",
             "devtools",
+            "extensoes",
             "traduzir",
             "traducao",
         ]),

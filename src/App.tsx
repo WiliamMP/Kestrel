@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -46,6 +46,8 @@ type Aba = {
   idiomaOriginal?: string;
 };
 type MudancaAba = Partial<Aba> & { id: string };
+/** Extensao instalada (src-tauri/src/extensoes.rs); painel = chrome-extension://... */
+type Extensao = { nome: string; id: string; painel?: string | null; icone?: string | null };
 type Atalho = { acao: string; id: string };
 type Divisao = D.Divisao;
 type Memoria = { totalMb: number; navegadorMb: number; abas: Record<string, number> };
@@ -181,6 +183,9 @@ export default function App() {
   useEffect(() => void (ANONIMA || localStorage.setItem(CHAVE_ESPACOS, JSON.stringify(espacos))), [espacos]);
   // Gravadas pela pagina de Configuracoes; aqui so le e aplica
   const [config, setConfig] = useState(() => C.ler(localStorage.getItem(C.CHAVE)));
+  // Extensoes do Chrome instaladas (pasta extensoes): o painel de cada uma abre numa aba
+  const [extensoes, setExtensoes] = useState<Extensao[]>([]);
+  useEffect(() => void invoke<Extensao[]>("extensoes").then(setExtensoes, () => {}), []);
   // Versao nova do navegador (a janela anonima deixa para a normal)
   const atualizacao = useAtualizacao(!ANONIMA, config.atualizarSozinho);
   // Janela anonima: comeca vazia e nao grava (a lista guardada e da janela normal)
@@ -954,6 +959,13 @@ export default function App() {
             <b>{mb(memoria.totalMb)}</b>
           </div>
         )}
+        {extensoes
+          .filter((e) => e.painel)
+          .map((e) => (
+            <Fragment key={e.id}>
+              {item(e.nome, fecharMenuE(() => abrirAba(e.painel!)), e.icone ? <img src={e.icone} alt="" width={16} height={16} /> : <I.Raio />)}
+            </Fragment>
+          ))}
         {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, "F12")}
         {item("Configurações", fecharMenuE(() => executar("configuracoes")), <I.Engrenagem />)}
       </>

@@ -6,6 +6,7 @@
 
 mod bloqueio;
 mod downloads;
+mod extensoes;
 mod memoria;
 mod nativo;
 mod senhas;
@@ -83,6 +84,16 @@ fn perfil_de_teste() -> Option<PathBuf> {
         return Some(p.into());
     }
     None
+}
+
+/// Extensoes do Chrome descompactadas, uma pasta cada, em <dados do app>/extensoes (None se
+/// nao houver nenhuma). Toda webview liga as extensoes (`browser_extensions_enabled`): as que
+/// dividem a pasta de dados precisam nascer com as mesmas opcoes do WebView2, senao a criacao
+/// falha. A pasta so vai para as abas normais (anonima nao carrega extensao).
+pub fn pasta_extensoes(app: &AppHandle) -> Option<PathBuf> {
+    let p = app.path().app_local_data_dir().ok()?.join("extensoes");
+    p.read_dir().ok()?.next()?.ok()?;
+    Some(p)
 }
 
 /// Pasta de dados do WebView2 do espaco (None = a padrao). Cada pasta e um ambiente com
@@ -318,6 +329,7 @@ fn janela_nova(
         popup = popup.data_directory(p);
     }
     let popup = popup
+        .browser_extensions_enabled(true)
         .incognito(privada)
         .window_features(features)
         .title(url.as_str())
@@ -354,6 +366,10 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
     let mut builder = WebviewBuilder::new(id, WebviewUrl::External(url));
     if let Some(p) = pasta {
         builder = builder.data_directory(p);
+    }
+    let mut builder = builder.browser_extensions_enabled(true);
+    if let (false, Some(p)) = (privada, pasta_extensoes(app)) {
+        builder = builder.extensions_path(p);
     }
     let builder = builder
         .background_color(FUNDO_ABA)
@@ -674,6 +690,7 @@ fn main() {
             configurar,
             janela_anonima,
             devtools,
+            extensoes::extensoes,
             traducao::traduzir,
             traducao::traducao,
             downloads::cancelar_download,
@@ -694,7 +711,9 @@ fn main() {
                 })
                 .center()
                 .build()?;
-            let mut barra = WebviewBuilder::new(UI, WebviewUrl::App("index.html".into())).transparent(true);
+            let mut barra = WebviewBuilder::new(UI, WebviewUrl::App("index.html".into()))
+                .transparent(true)
+                .browser_extensions_enabled(true); // igual as abas (mesma pasta do WebView2)
             if std::env::args().any(|a| a == ARG_ANONIMA) {
                 barra = barra.initialization_script("window.navegadorAnonima = true;");
             }

@@ -13,6 +13,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Atualizacao: procura e instala a versao nova publicada no GitHub (releases)
 tauri-plugin-updater = "~2.12"
+# Extensoes: id da extensao carregada de pasta (SHA-256 do caminho) e icone em data: URL
+sha2 = "0.10"
+base64 = "0.22"
 tokio = { version = "1", features = ["sync", "time"] }
 # Mesmas versoes que o wry do tauri usa: acesso direto ao WebView2 de cada aba
 webview2-com = "0.38.2"
