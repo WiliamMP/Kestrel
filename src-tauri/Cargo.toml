@@ -16,6 +16,10 @@ tauri-plugin-updater = "~2.12"
 # Extensoes: id da extensao carregada de pasta (SHA-256 do caminho) e icone em data: URL
 sha2 = "0.10"
 base64 = "0.22"
+# Extensoes da Chrome Web Store: baixar e descompactar o pacote (os mesmos que o atualizador ja usa)
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tokio = { version = "1", features = ["sync", "time"] }
 # Mesmas versoes que o wry do tauri usa: acesso direto ao WebView2 de cada aba
 webview2-com = "0.38.2"

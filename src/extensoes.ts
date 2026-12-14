@@ -45,3 +45,23 @@ export function lerResposta(texto: string | null): Resposta | null {
   );
   return { lista, ...(typeof v.erro === "string" ? { erro: v.erro } : {}) };
 }
+
+/**
+ * Id da extensao na pagina dela na Chrome Web Store (o endereco novo e o antigo), ou null.
+ * chromewebstore.google.com/detail/<nome>/<id>
+ */
+export function idDaLoja(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:") return null;
+  const partes = u.pathname.split("/").filter(Boolean);
+  const detalhe =
+    u.hostname === "chromewebstore.google.com"
+      ? partes[0] === "detail" && partes.slice(1, 3)
+      : u.hostname === "chrome.google.com" && partes[0] === "webstore" && partes[1] === "detail" && partes.slice(2, 4);
+  return (detalhe || []).find((p) => idValido(p)) ?? null;
+}

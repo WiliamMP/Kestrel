@@ -6,6 +6,7 @@ import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import "./pagina-historico.css";
 import "./pagina-configuracoes.css";
+import "./links-do-app.ts";
 
 const CHAVE_VERTICAL = "abas-na-lateral";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

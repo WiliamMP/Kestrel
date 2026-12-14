@@ -1,7 +1,8 @@
 // Extensoes do Chrome descompactadas em <dados do app>/extensoes (uma pasta cada). sincronizar()
 // deixa o perfil de cada aba normal igual a pasta (main.rs: criar_aba); aqui a barra e as
-// Configuracoes ficam sabendo quais sao, para abrir o painel de cada uma e remover. O WebView2 nao tem barra de extensoes: o painel (action.default_popup)
-// abre pelo endereco chrome-extension://<id>/<painel>.
+// Configuracoes ficam sabendo quais sao, para abrir o painel de cada uma e remover. O WebView2
+// nao tem barra de extensoes: o painel (action.default_popup) abre pelo endereco
+// chrome-extension://<id>/<painel> (painel.rs). As da Chrome Web Store chegam por loja.rs.
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -30,16 +31,35 @@ pub struct Extensao {
     pub icone: Option<String>,
 }
 
-/// Id de extensao carregada de uma pasta, como o Chromium calcula: SHA-256 do caminho
-/// (UTF-16 no Windows), 32 primeiros digitos hexadecimais trocados por a-p.
+/// Id de extensao como o Chromium calcula: SHA-256, 32 primeiros digitos hexadecimais
+/// trocados por a-p.
+pub fn para_id(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().flat_map(|b| [b >> 4, b & 0xf]).take(32).map(|n| (b'a' + n) as char).collect()
+}
+
+/// Id de extensao carregada de uma pasta sem "key" no manifesto: vem do caminho (UTF-16 no Windows)
 fn id_da_pasta(pasta: &Path) -> String {
     let bytes: Vec<u8> = pasta.as_os_str().to_string_lossy().encode_utf16().flat_map(u16::to_le_bytes).collect();
-    Sha256::digest(&bytes)
-        .iter()
-        .flat_map(|b| [b >> 4, b & 0xf])
-        .take(32)
-        .map(|n| (b'a' + n) as char)
-        .collect()
+    para_id(&bytes)
+}
+
+/// Id que o WebView2 da a extensao da pasta: com "key" no manifesto (as da loja), o da chave
+/// publica, igual ao da Chrome Web Store; sem, o do caminho
+fn id_de(pasta: &Path, manifesto: Option<&Value>) -> String {
+    let chave = manifesto
+        .and_then(|m| m.get("key"))
+        .and_then(Value::as_str)
+        .and_then(|k| base64::engine::general_purpose::STANDARD.decode(k.trim()).ok());
+    match chave {
+        Some(k) => para_id(&k),
+        None => id_da_pasta(pasta),
+    }
+}
+
+/// manifest.json da extensao (alguns vem com BOM)
+pub fn manifesto(pasta: &Path) -> Option<Value> {
+    let texto = fs::read_to_string(pasta.join("manifest.json")).ok()?;
+    serde_json::from_str(texto.trim_start_matches('\u{feff}')).ok()
 }
 
 /// "__MSG_extName__" -> texto do _locales da extensao (idioma padrao dela)
@@ -65,9 +85,9 @@ fn dentro(pasta: &Path, relativo: &str) -> Option<std::path::PathBuf> {
 
 /// Maior icone da acao (ou da extensao) como data: URL
 fn icone(pasta: &Path, manifesto: &Value) -> Option<String> {
-    let lista = manifesto
-        .pointer("/action/default_icon")
-        .filter(|v| v.is_object())
+    let lista = ["/action/default_icon", "/browser_action/default_icon"]
+        .iter()
+        .find_map(|c| manifesto.pointer(c).filter(|v| v.is_object()))
         .or_else(|| manifesto.get("icons"))?
         .as_object()?;
     let (_, arquivo) = lista.iter().max_by_key(|(tamanho, _)| tamanho.parse::<u32>().unwrap_or(0))?;
@@ -82,22 +102,36 @@ fn icone(pasta: &Path, manifesto: &Value) -> Option<String> {
     Some(format!("data:{tipo};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
-fn ler(pasta: &Path) -> Option<Extensao> {
-    let manifesto: Value = serde_json::from_str(&fs::read_to_string(pasta.join("manifest.json")).ok()?).ok()?;
-    let id = id_da_pasta(pasta);
+pub fn ler(pasta: &Path) -> Option<Extensao> {
+    let manifesto = manifesto(pasta)?;
+    let id = id_de(pasta, Some(&manifesto));
     let nome = traduzir(pasta, &manifesto, manifesto.get("name")?.as_str()?);
-    let painel = manifesto
-        .pointer("/action/default_popup")
-        .and_then(Value::as_str)
+    // action no Manifest V3; browser_action/page_action nas antigas (V2)
+    let painel = ["/action/default_popup", "/browser_action/default_popup", "/page_action/default_popup"]
+        .iter()
+        .find_map(|c| manifesto.pointer(c).and_then(Value::as_str).filter(|p| !p.is_empty()))
         .filter(|p| dentro(pasta, p).is_some())
         .map(|p| format!("chrome-extension://{id}/{}", p.trim_start_matches('/')));
     Some(Extensao { nome, painel, icone: icone(pasta, &manifesto), id })
 }
 
-/// Pastas de extensao (com manifest.json) dentro de `raiz`
-fn pastas(raiz: &Path) -> Vec<PathBuf> {
+/// Pastas de extensao (com manifest.json) dentro de `raiz`, com o id de cada uma. Pasta com
+/// nome comecando por ponto e de trabalho (loja.rs baixando), nao extensao.
+fn pastas(raiz: &Path) -> Vec<(PathBuf, String)> {
     let itens = fs::read_dir(raiz).into_iter().flatten().flatten().map(|e| e.path());
-    itens.filter(|p| p.join("manifest.json").is_file()).collect()
+    itens
+        .filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+        .filter(|p| p.join("manifest.json").is_file())
+        .map(|p| {
+            let id = id_de(&p, manifesto(&p).as_ref());
+            (p, id)
+        })
+        .collect()
+}
+
+/// A extensao `id` esta na pasta
+pub fn instalada(raiz: &Path, id: &str) -> bool {
+    pastas(raiz).iter().any(|(_, i)| i == id)
 }
 
 /// Deixa o perfil da aba igual a pasta de extensoes: tira as que sairam da pasta e, com
@@ -112,6 +146,11 @@ pub fn sincronizar(core: &ICoreWebView2, raiz: PathBuf, adicionar: bool) {
     else {
         return;
     };
+    // Anonima (InPrivate) nunca recebe extensao
+    let mut privado = windows::core::BOOL::default();
+    if unsafe { perfil.IsInPrivateModeEnabled(&mut privado) }.is_err() || privado.as_bool() {
+        return;
+    }
     let mut caminho = PWSTR::null();
     if unsafe { perfil.ProfilePath(&mut caminho) }.is_err() {
         return;
@@ -120,7 +159,7 @@ pub fn sincronizar(core: &ICoreWebView2, raiz: PathBuf, adicionar: bool) {
     let p = perfil.clone();
     let terminou = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |_, lista| {
         let pastas = pastas(&raiz);
-        let ids: Vec<String> = pastas.iter().map(|p| id_da_pasta(p)).collect();
+        let ids: Vec<String> = pastas.iter().map(|(_, id)| id.clone()).collect();
         let mut instaladas = Vec::new();
         if let Some(l) = lista {
             let mut n = 0;
@@ -148,7 +187,7 @@ pub fn sincronizar(core: &ICoreWebView2, raiz: PathBuf, adicionar: bool) {
         if !adicionar {
             return Ok(());
         }
-        for (pasta, id) in pastas.iter().zip(&ids) {
+        for (pasta, id) in &pastas {
             if instaladas.contains(id) || !mudar(&caminho, id, true) {
                 continue;
             }
@@ -201,7 +240,7 @@ fn esquecer(perfil: &str, id: &str) {
 #[tauri::command]
 pub fn remover_extensao(app: AppHandle, id: String) -> Result<(), String> {
     let raiz = crate::raiz_extensoes(&app).ok_or("sem pasta de dados")?;
-    let pasta = pastas(&raiz).into_iter().find(|p| id_da_pasta(p) == id).ok_or("extensao nao encontrada")?;
+    let (pasta, _) = pastas(&raiz).into_iter().find(|(_, i)| *i == id).ok_or("extensao nao encontrada")?;
     fs::remove_dir_all(&pasta).map_err(|e| format!("nao deu para apagar {}: {e}", pasta.display()))?;
     for webview in app.webviews().into_values() {
         let raiz = raiz.clone();
@@ -222,7 +261,7 @@ pub fn abrir_pasta_extensoes(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn extensoes(app: AppHandle) -> Vec<Extensao> {
     let Some(raiz) = crate::raiz_extensoes(&app) else { return vec![] };
-    let mut lista: Vec<Extensao> = pastas(&raiz).iter().filter_map(|p| ler(p)).collect();
+    let mut lista: Vec<Extensao> = pastas(&raiz).iter().filter_map(|(p, _)| ler(p)).collect();
     lista.sort_by(|a, b| a.nome.to_lowercase().cmp(&b.nome.to_lowercase()));
     lista
 }
@@ -247,6 +286,16 @@ mod testes {
         assert!(!mudar("perfil-1", "abc", true));
         esquecer("perfil-1", "abc");
         assert!(mudar("perfil-1", "abc", true), "falhou: pode tentar de novo");
+    }
+
+    #[test]
+    fn id_da_chave_igual_ao_da_loja() {
+        // "key" = chave publica em base64; o id e o SHA-256 dela (aqui a chave "abc":
+        // SHA-256 ba7816bf8f01cfea414140de5dae2223... -> a-p)
+        let pasta = Path::new(r"C:\qualquer");
+        let m = serde_json::json!({ "key": "YWJj" });
+        assert_eq!(id_de(pasta, Some(&m)), "lkhibglpipabmpokebebeanofnkocccd");
+        assert_eq!(id_de(pasta, None), id_da_pasta(pasta));
     }
 
     #[test]

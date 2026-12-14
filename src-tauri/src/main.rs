@@ -7,6 +7,8 @@
 mod bloqueio;
 mod downloads;
 mod extensoes;
+mod loja;
+mod painel;
 mod memoria;
 mod nativo;
 mod senhas;
@@ -113,7 +115,10 @@ pub fn pasta_do_espaco(app: &AppHandle, espaco: &str) -> Result<Option<PathBuf>,
 /// Pagina do proprio app (nova aba, historico): le o localStorage da barra, que fica no
 /// ambiente padrao.
 pub fn pagina_do_app(url: &str) -> bool {
-    Url::parse(url).map(|u| u.host_str() == Some("tauri.localhost")).unwrap_or(false)
+    let Ok(u) = Url::parse(url) else { return false };
+    // No npm run tauri dev as paginas vem do Vite (devUrl em tauri.conf.json)
+    let dev = cfg!(debug_assertions) && u.host_str() == Some("localhost") && u.port() == Some(1430);
+    u.host_str() == Some("tauri.localhost") || dev
 }
 
 /// Mudanca parcial no estado de uma aba; a barra junta os campos que vierem.
@@ -678,6 +683,7 @@ fn main() {
         .manage(Estado::default())
         .manage(senhas::Cofre::default())
         .manage(traducao::Traducoes::default())
+        .manage(painel::Painel::default())
         .invoke_handler(tauri::generate_handler![
             nova_aba, fechar_aba, ativar_aba, navegar, voltar, avancar, parar, recarregar, zoom, buscar,
             buscar_proximo, memoria, layout_barra, ajustar_divisao, senhas::contas_do_site, senhas::preencher,
@@ -692,6 +698,8 @@ fn main() {
             extensoes::extensoes,
             extensoes::remover_extensao,
             extensoes::abrir_pasta_extensoes,
+            loja::instalar_da_loja,
+            painel::abrir_painel,
             traducao::traduzir,
             traducao::traducao,
             downloads::cancelar_download,

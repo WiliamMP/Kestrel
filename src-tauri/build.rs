@@ -39,6 +39,8 @@ fn main() {
             "extensoes",
             "remover_extensao",
             "abrir_pasta_extensoes",
+            "instalar_da_loja",
+            "abrir_painel",
             "traduzir",
             "traducao",
         ]),

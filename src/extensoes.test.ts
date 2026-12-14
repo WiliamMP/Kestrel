@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gravarPedido, gravarResposta, lerPedido, lerResposta } from "./extensoes.ts";
+import { gravarPedido, gravarResposta, idDaLoja, lerPedido, lerResposta } from "./extensoes.ts";
 
 const ID = "mimajllkabjcophlbbbmhjailbbaepgb";
 
@@ -25,4 +25,16 @@ test("resposta: so extensoes com nome e id", () => {
   assert.deepEqual(lerResposta('{"lista":[{"nome":"a"},{"nome":1,"id":"' + ID + '"},null]}'), { lista: [] });
   assert.equal(lerResposta('{"lista":1}'), null);
   assert.equal(lerResposta(null), null);
+});
+
+test("idDaLoja: so a pagina da extensao na loja", () => {
+  assert.equal(idDaLoja(`https://chromewebstore.google.com/detail/bitwarden-password-manager/${ID}`), ID);
+  assert.equal(idDaLoja(`https://chromewebstore.google.com/detail/bitwarden/${ID}?hl=pt-BR`), ID);
+  assert.equal(idDaLoja(`https://chromewebstore.google.com/detail/${ID}`), ID);
+  assert.equal(idDaLoja(`https://chrome.google.com/webstore/detail/bitwarden/${ID}`), ID);
+  assert.equal(idDaLoja("https://chromewebstore.google.com/"), null);
+  assert.equal(idDaLoja(`https://chromewebstore.google.com/category/${ID}`), null);
+  assert.equal(idDaLoja(`http://chromewebstore.google.com/detail/x/${ID}`), null);
+  assert.equal(idDaLoja(`https://exemplo.com/detail/x/${ID}`), null);
+  assert.equal(idDaLoja("lixo"), null);
 });

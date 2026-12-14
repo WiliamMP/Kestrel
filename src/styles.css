@@ -1001,6 +1001,42 @@ button.selo:hover {
   color: var(--acento);
 }
 
+/* Chrome Web Store: instalar a extensao da pagina aberta */
+.selo.loja {
+  background: var(--acento);
+  color: #fff;
+  cursor: pointer;
+}
+button.selo.loja:hover {
+  color: #fff;
+  filter: brightness(1.08);
+}
+.selo.loja:disabled {
+  cursor: default;
+  filter: none;
+}
+.selo.loja.instalada {
+  background: var(--acento-fraco);
+  color: var(--acento);
+}
+.selo.loja.falhou {
+  background: #d93025;
+}
+.selo.loja svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Botao de cada extensao (abre o painel dela embaixo) */
+.botao-extensao {
+  display: grid;
+  place-items: center;
+}
+.botao-extensao img {
+  display: block;
+  object-fit: contain;
+}
+
 /* Traduzir: discreto; traduzida fica na cor de destaque */
 .selo.traduzir {
   background: none;

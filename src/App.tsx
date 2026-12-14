@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -200,6 +200,8 @@ export default function App() {
   // Extensoes do Chrome instaladas (pasta extensoes): o painel de cada uma abre numa aba
   // (relida ao abrir um menu: a pasta pode ter mudado)
   const [extensoes, setExtensoes] = useState<Extensao[]>([]);
+  // Instalacao pela Chrome Web Store: id -> "baixando" ou a mensagem de erro
+  const [instalando, setInstalando] = useState<Record<string, string>>({});
   useEffect(() => void (ANONIMA || invoke<Extensao[]>("extensoes").then(setExtensoes, () => {})), [menu === null]);
   // Versao nova do navegador (a janela anonima deixa para a normal)
   const atualizacao = useAtualizacao(!ANONIMA, config.atualizarSozinho);
@@ -439,6 +441,15 @@ export default function App() {
     if (focarPagina) mostrar(id, true);
   }
 
+  /** Como no Chrome: ja aberta, so troca para ela (e vai para a secao, se pedida) */
+  function abrirConfiguracoes(secao?: string) {
+    const url = secao ? `${URL_CONFIG}#${secao}` : URL_CONFIG;
+    const ja = estado.current.abas.find((a) => a.url.split("#")[0] === URL_CONFIG);
+    if (!ja) return abrirAba(url);
+    ativar(ja.id);
+    if (secao) invoke("navegar", { id: ja.id, url });
+  }
+
   function executar(acao: string, id = estado.current.ativa) {
     switch (acao) {
       case "nova-aba": return abrirAba(URL_NOVA_ABA, true);
@@ -453,11 +464,8 @@ export default function App() {
       case "aba-anonima": return abrirAba(URL_NOVA_ABA, true, undefined, undefined, true);
       case "janela-anonima": return invoke("janela_anonima");
       case "atualizacao": return atualizacao.procurar(true);
-      case "configuracoes": {
-        // Como no Chrome: ja aberta, so troca para ela
-        const ja = estado.current.abas.find((a) => a.url === URL_CONFIG);
-        return ja ? ativar(ja.id) : abrirAba(URL_CONFIG);
-      }
+      case "configuracoes":
+        return abrirConfiguracoes();
       case "paleta": return abrirPaleta();
       case "senhas": return invoke("abrir_senhas");
       case "proxima-aba": return trocar(1);
@@ -803,6 +811,28 @@ export default function App() {
   const zoom = abaAtiva?.zoom ?? 1;
   const paginaDaWeb = H.guardavel(urlAtual);
   const ofereceTraduzir = paginaDaWeb && (!!abaAtiva?.traduzida || T.ofereceTraduzir(abaAtiva?.idioma, IDIOMA));
+  // Extensoes: nunca na aba anonima
+  const comExtensoes = !ANONIMA && !abaAtiva?.anonima;
+  const idLoja = comExtensoes ? X.idDaLoja(urlAtual) : null;
+  const daLojaInstalada = !!idLoja && extensoes.some((e) => e.id === idLoja);
+  const situacaoLoja = idLoja ? instalando[idLoja] : undefined;
+
+  async function instalarDaLoja(id: string) {
+    setInstalando((s) => ({ ...s, [id]: "baixando" }));
+    try {
+      await invoke("instalar_da_loja", { id, aba: ativa });
+      setExtensoes(await invoke<Extensao[]>("extensoes"));
+      setInstalando(({ [id]: _, ...resto }) => resto);
+    } catch (e) {
+      setInstalando((s) => ({ ...s, [id]: String(e) }));
+    }
+  }
+
+  /** Painel da extensao embaixo do botao dela (painel.rs); clicar de novo fecha */
+  function abrirPainel(e: Extensao, botao: HTMLElement) {
+    const r = botao.getBoundingClientRect();
+    invoke("abrir_painel", { url: e.painel, espaco: espacoAtual, direita: r.right, topo: r.bottom + 4 }).catch(() => {});
+  }
   const dormindo = abas.filter((a) => a.dormindo).length;
   const lateral = vertical ? LARGURA_LATERAL : 0;
   // As duas abas da tela dividida, quando ela esta aparecendo
@@ -975,13 +1005,7 @@ export default function App() {
             <b>{mb(memoria.totalMb)}</b>
           </div>
         )}
-        {extensoes
-          .filter((e) => e.painel)
-          .map((e) => (
-            <Fragment key={e.id}>
-              {item(e.nome, fecharMenuE(() => abrirAba(e.painel!)), e.icone ? <img src={e.icone} alt="" width={16} height={16} /> : <I.Raio />)}
-            </Fragment>
-          ))}
+        {!ANONIMA && item("Extensões", fecharMenuE(() => abrirConfiguracoes("secao-extensoes")), <I.Raio />)}
         {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, "F12")}
         {item("Configurações", fecharMenuE(() => executar("configuracoes")), <I.Engrenagem />)}
       </>
@@ -1337,6 +1361,30 @@ export default function App() {
                 <I.Chave />
               </button>
             )}
+            {!editando && idLoja && (
+              <button
+                type="button"
+                className={"selo loja" + (daLojaInstalada ? " instalada" : situacaoLoja && situacaoLoja !== "baixando" ? " falhou" : "")}
+                disabled={daLojaInstalada || situacaoLoja === "baixando"}
+                title={
+                  daLojaInstalada
+                    ? "Esta extensão já está no Kestrel"
+                    : situacaoLoja && situacaoLoja !== "baixando"
+                      ? `Não deu para instalar: ${situacaoLoja}. Clique para tentar de novo`
+                      : "Baixar esta extensão da Chrome Web Store e instalar no Kestrel"
+                }
+                onClick={() => instalarDaLoja(idLoja)}
+              >
+                <I.Baixar />
+                {daLojaInstalada
+                  ? "Instalada"
+                  : situacaoLoja === "baixando"
+                    ? "Instalando…"
+                    : situacaoLoja
+                      ? "Tentar de novo"
+                      : "Adicionar ao Kestrel"}
+              </button>
+            )}
             {!editando && H.guardavel(urlAtual) && (
             <button
               type="button"
@@ -1410,6 +1458,20 @@ export default function App() {
               Anônima
             </span>
           )}
+          {comExtensoes &&
+            extensoes
+              .filter((e) => e.painel)
+              .map((e) => (
+                <button
+                  key={e.id}
+                  className="botao fraco botao-extensao"
+                  title={e.nome}
+                  aria-label={e.nome}
+                  onClick={(ev) => abrirPainel(e, ev.currentTarget)}
+                >
+                  {e.icone ? <img src={e.icone} alt="" width={18} height={18} /> : <I.Raio />}
+                </button>
+              ))}
           {downloads.length > 0 && (
             <button
               ref={botaoDownloads}
