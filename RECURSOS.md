@@ -1,0 +1,76 @@
+# Recursos do Kestrel
+
+O que o navegador já faz e onde fica no código. Atualize esta lista a cada recurso novo ou removido.
+
+Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do Edge). A janela tem uma webview para a barra (`ui`, React em `src/App.tsx`) e uma webview por aba (`aba-N`), criadas em `src-tauri/src/main.rs`.
+
+## Abas e janelas
+
+- **Abas** em cima ou numa coluna à esquerda (Configurações ou paleta). Ctrl+T abre, Ctrl+W fecha, Ctrl+Tab e Ctrl+Shift+Tab trocam. As abas podem ser arrastadas para mudar a ordem. (`App.tsx`)
+- **Grupos de abas** como os do Chrome: rótulo colorido, recolher e expandir. (`grupos.ts`)
+- **Espaços** (ex.: Pessoal e Trabalho): cada espaço tem cookies, logins e extensões separados, numa pasta própria do WebView2. (`espacos.ts`, `pasta_do_espaco` no `main.rs`)
+- **Tela dividida**: duas abas lado a lado, com divisória arrastável (clique duplo volta para o meio). (`divisao.ts`)
+- **Abas que dormem**: a aba fora de vista é suspensa depois de um tempo configurável e volta ao ser clicada. Aba tocando som não dorme. (`nativo.rs`)
+- **Sessão**: ao abrir, continua de onde parou ou abre uma nova aba (Configurações). As abas restauradas só carregam quando clicadas. (`App.tsx`)
+- **Aba e janela anônimas** (InPrivate): nada fica guardado. Ctrl+Shift+N abre a janela anônima.
+- **Popups e janelas abertas pelos sites** abrem em janela própria, no mesmo perfil da aba. (`janela_nova` no `main.rs`)
+- **Memória por aba**: mostra quanto cada aba gasta. (`memoria.rs`)
+
+## Barra de endereço
+
+- **Endereço ou busca**: domínio vira https; IP e localhost viram http; o resto é busca no mecanismo escolhido nas Configurações. (`endereco.ts`)
+- **Sugestões** do histórico e dos favoritos enquanto digita, com autocompletar.
+- **Paleta de comandos (Ctrl+K)**: trocar de aba, rodar ações do navegador ou abrir favorito, histórico, endereço ou busca. (`paleta.ts`)
+- **Selos na barra**: cadeado (https), zoom fora de 100%, chave (há senha salva para o site), estrela (favorito), traduzir, escudo (quantos anúncios foram bloqueados) e "Adicionar ao Kestrel" na Chrome Web Store.
+- **Cor da página**: a barra adapta a cor à página aberta, sobre o Mica do Windows 11. (`cor.js`, `tom.ts`)
+- **Atualização do navegador**: ícone ao lado do minimizar quando há versão nova; pode baixar sozinho ao abrir (Configurações). (`atualizacao.ts`, release no GitHub Actions)
+
+## Navegação
+
+- Voltar, avançar, recarregar (F5) e parar.
+- **Buscar na página (Ctrl+F)**, com contagem e anterior/próximo. (`nativo.rs`)
+- **Zoom** por aba: Ctrl +, Ctrl −, Ctrl+0 e Ctrl+roda do mouse.
+- **Tela cheia de vídeo**: a aba ocupa a janela inteira.
+- **Ferramentas do desenvolvedor**: F12 ou Ctrl+Shift+I.
+
+## Páginas do navegador
+
+- **Nova aba**: logo, campo "Para onde vamos?", favoritos e mais visitados. (`novaaba.html`, `pagina-nova-aba.ts`)
+- **Histórico (Ctrl+H)**: busca, apagar item e apagar tudo. Guarda só a última visita de cada endereço. (`historico.ts`, `pagina-historico.ts`)
+- **Favoritos**: estrela na barra, lista na nova aba e importação do arquivo HTML exportado do Chrome. (`favoritos.ts`)
+- **Downloads (Ctrl+J)**: lista na barra com progresso, cancelar, abrir e mostrar na pasta. (`downloads.rs`, `downloads.ts`)
+- **Configurações**: mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para dormir, bloqueio de anúncios, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)
+
+## Senhas
+
+- **Gerenciador próprio**: arquivo cifrado com DPAPI (só o mesmo usuário do Windows abre). Mostrar e copiar uma senha pedem o Windows Hello. (`senhas.rs`, `senhas.html`)
+- **Salvar ao fazer login**: a barra pergunta se quer salvar ou atualizar.
+- **Preencher**: lista de contas embaixo do campo de login, numa webview à parte, então o site não vê quais contas existem. (`popup-senha.ts`)
+- **Importar CSV** do Chrome e de outros gerenciadores.
+
+## Privacidade
+
+- **Bloqueio de anúncios e rastreadores** por domínio (lista em `listas/anuncios.txt`). (`bloqueio.rs`)
+- **Tradução da página** pelo Google Tradutor, oferecida quando o idioma é outro. A aba não ganha acesso de rede: quem fala com o tradutor é a barra. (`traducao.rs`, `traduzir.js`, `traducao.ts`)
+
+## Extensões do Chrome
+
+- **Instalar da Chrome Web Store**: botão "Adicionar ao Kestrel" na página da extensão. A extensão fica com o mesmo id da loja. (`loja.rs`)
+- **Atualização automática** das extensões da loja: 1 minuto depois de abrir e a cada 6 horas. (`loja.rs`)
+- **Pasta de extensões**: extensões descompactadas também valem. (`extensoes.rs`)
+- **Botão de cada extensão na barra**, com o painel abrindo embaixo e fechando ao clicar fora. O painel vê a aba ativa como "a aba atual". (`painel.rs`, `aba-ativa.js`)
+- **Tela de extensões nas Configurações**: listar, remover e abrir a pasta.
+- Abas anônimas não carregam extensões.
+
+## Ainda não tem
+
+Na ordem combinada para fazer:
+
+1. Reabrir aba fechada (Ctrl+Shift+T)
+2. Kestrel como navegador padrão do Windows
+3. Limpar dados de navegação (histórico, cookies e cache por período)
+4. Permissões por site (câmera, microfone, localização, notificações)
+5. Importar direto do perfil do Chrome e do Edge (favoritos, histórico e senhas)
+6. Imprimir e salvar página no menu
+7. Modo leitura
+8. Picture-in-picture
