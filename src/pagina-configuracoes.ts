@@ -5,8 +5,6 @@ import { BUSCAS, type Busca } from "./endereco.ts";
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
-import "./pagina-historico.css";
-import "./pagina-configuracoes.css";
 import "./links-do-app.ts";
 
 const CHAVE_VERTICAL = "abas-na-lateral";

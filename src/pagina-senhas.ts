@@ -2,8 +2,6 @@
 // Site e usuario vem de paginas quaisquer: so textContent, nunca innerHTML.
 import { invoke } from "@tauri-apps/api/core";
 import { urlCurta } from "./historico.ts";
-import "./pagina-historico.css";
-import "./pagina-senhas.css";
 
 type Resumo = { id: string; origem: string; usuario: string; alterada: number };
 

@@ -2,7 +2,6 @@
 // Titulo e URL vem de sites quaisquer: so textContent, nunca innerHTML.
 import "./links-do-app.ts";
 import { ler, limpar, remover, urlCurta, type Entrada } from "./historico.ts";
-import "./pagina-historico.css";
 
 const MOSTRAR = 500;
 const lista = document.getElementById("lista")!;

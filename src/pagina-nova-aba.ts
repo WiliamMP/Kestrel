@@ -6,7 +6,6 @@ import * as C from "./config.ts";
 import { resolverEndereco, usarBusca } from "./endereco.ts";
 import * as F from "./favoritos.ts";
 import * as H from "./historico.ts";
-import "./pagina-nova-aba.css";
 
 const grade = document.getElementById("favoritos")!;
 const pastas = document.getElementById("pastas")!;

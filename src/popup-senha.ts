@@ -4,7 +4,6 @@
 // Esc ou Tab voltam para o campo.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import "./popup-senha.css";
 
 type Estado = { aba: string; contas: { id: string; usuario: string }[] };
 
