@@ -7,6 +7,7 @@ import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as B from "./downloads.ts";
 import * as F from "./favoritos.ts";
+import * as Fe from "./fechadas.ts";
 import * as D from "./divisao";
 import * as E from "./espacos.ts";
 import * as G from "./grupos.ts";
@@ -220,8 +221,11 @@ export default function App() {
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
 
   // Os listeners sao registrados uma vez; leem o estado atual por aqui
-  const estado = useRef({ abas, ativa, busca, divisao });
-  estado.current = { abas, ativa, busca, divisao };
+  const estado = useRef({ abas, ativa, busca, divisao, espacos });
+  estado.current = { abas, ativa, busca, divisao, espacos };
+  // Abas fechadas, para Ctrl+Shift+T (fechadas.ts); o numero so serve ao menu
+  const fechadas = useRef<Fe.Fechada[]>([]);
+  const [quantasFechadas, setQuantasFechadas] = useState(0);
 
   const abaAtiva = abas.find((a) => a.id === ativa);
   /** A barra mostra so as abas do espaco da aba ativa */
@@ -335,10 +339,15 @@ export default function App() {
     if (focarEndereco) focarBarra();
   }
 
-  async function fechar(id: string) {
+  /** `guardar`: entra na lista de reabrir (mover de espaco e excluir espaco nao entram) */
+  async function fechar(id: string, guardar = true) {
     const { abas, ativa } = estado.current;
     const i = abas.findIndex((a) => a.id === id);
     if (i < 0) return;
+    if (guardar) {
+      fechadas.current = Fe.guardar(fechadas.current, abas, id);
+      setQuantasFechadas(fechadas.current.length);
+    }
     const aba = abas[i];
     const resto = abas.filter((a) => a.id !== id);
     estado.current.abas = resto; // fechar varias seguidas (grupo) le daqui
@@ -393,7 +402,7 @@ export default function App() {
     const fora = estado.current.abas.find((a) => a.espaco !== id);
     if (!fora) await abrirAba(URL_NOVA_ABA, false, undefined, E.PADRAO.id);
     else if (espacoDaAtiva() === id) await irParaEspaco(fora.espaco);
-    for (const a of estado.current.abas.filter((x) => x.espaco === id)) await fechar(a.id);
+    for (const a of estado.current.abas.filter((x) => x.espaco === id)) await fechar(a.id, false);
     await invoke("excluir_espaco", { id });
   }
 
@@ -402,7 +411,25 @@ export default function App() {
     const aba = estado.current.abas.find((a) => a.id === id);
     if (!aba) return;
     await abrirAba(aba.url, false, undefined, espaco, aba.anonima);
-    await fechar(id);
+    await fechar(id, false);
+  }
+
+  /** Ctrl+Shift+T: a ultima aba fechada volta no mesmo lugar, espaco e grupo */
+  async function reabrirAba() {
+    const [f, ...resto] = fechadas.current;
+    if (!f) return;
+    fechadas.current = resto;
+    setQuantasFechadas(resto.length);
+    const { abas, espacos } = estado.current;
+    // O espaco pode ter sido excluido depois
+    const espaco = espacos.some((e) => e.id === f.espaco) ? f.espaco : E.PADRAO.id;
+    const { indice, grupo } = Fe.lugar(abas, f);
+    const aba = novaAba(f.url, { titulo: f.titulo, espaco, grupo, anonima: f.anonima || ANONIMA });
+    const lista = G.juntar([...abas.slice(0, indice), aba, ...abas.slice(indice)]);
+    estado.current.abas = lista;
+    setAbas(lista);
+    await invoke("nova_aba", { id: aba.id, url: aba.url, espaco, anonima: aba.anonima });
+    await ativar(aba.id);
   }
 
   function gravarHistorico(p: MudancaAba) {
@@ -453,6 +480,7 @@ export default function App() {
   function executar(acao: string, id = estado.current.ativa) {
     switch (acao) {
       case "nova-aba": return abrirAba(URL_NOVA_ABA, true);
+      case "reabrir-aba": return reabrirAba();
       case "dividir": return dividir();
       case "abas-laterais": return setVertical((v) => (localStorage.setItem(CHAVE_VERTICAL, v ? "0" : "1"), !v));
       case "fechar-aba": return fechar(id);
@@ -567,7 +595,8 @@ export default function App() {
     function teclado(e: KeyboardEvent) {
       const k = e.key.toLowerCase();
       let acao = "";
-      if (e.ctrlKey && k === "t") acao = "nova-aba";
+      if (e.ctrlKey && e.shiftKey && k === "t") acao = "reabrir-aba";
+      else if (e.ctrlKey && k === "t") acao = "nova-aba";
       else if (e.ctrlKey && k === "w") acao = "fechar-aba";
       else if (e.ctrlKey && k === "l") acao = "endereco";
       else if (e.ctrlKey && k === "f") acao = "buscar";
@@ -741,7 +770,7 @@ export default function App() {
     if (item.tipo === "aba") ativar(item.alvo);
     else if (item.tipo === "acao") {
       // Essas acoes ja levam o foco para onde precisa (campo de busca, barra, outra aba)
-      if (!["buscar", "nova-aba", "fechar-aba", "historico", "dividir"].includes(item.alvo))
+      if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "dividir"].includes(item.alvo))
         mostrar(estado.current.ativa, true);
       executar(item.alvo);
     } else abrirAba(item.alvo);
@@ -898,6 +927,7 @@ export default function App() {
             </div>
           ))}
         <div className="linha-menu" />
+        {quantasFechadas > 0 && item("Reabrir aba fechada", fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />)}
         {item("Fechar aba", fecharMenuE(() => fechar(id)), <I.Fechar />)}
       </>
     );
@@ -972,6 +1002,7 @@ export default function App() {
     return (
       <>
         {item(ANONIMA ? "Nova aba anônima" : "Nova aba", fecharMenuE(() => executar("nova-aba")), <I.Mais />, "Ctrl+T")}
+        {quantasFechadas > 0 && item("Reabrir aba fechada", fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />, "Ctrl+Shift+T")}
         {!ANONIMA && item("Nova aba anônima", fecharMenuE(() => executar("aba-anonima")), <I.Mascara />)}
         {item("Nova janela anônima", fecharMenuE(() => executar("janela-anonima")), <I.Mascara />, "Ctrl+Shift+N")}
         <div className="linha-menu" />
