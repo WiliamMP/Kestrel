@@ -35,6 +35,7 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 - **Tela cheia de vídeo**: a aba ocupa a janela inteira.
 - **Ferramentas do desenvolvedor**: F12 ou Ctrl+Shift+I.
 - **Modo leitura** (F9, botão do livro na barra quando a página parece um artigo, menu ⋮, paleta): o texto principal por cima da própria página, sem o CSS do site, com letra maior/menor e tema claro, sépia ou escuro (guardados para a próxima vez). Usa o Readability da Mozilla (Apache 2.0, `src-tauri/src/leitura/`). (`leitura.rs`, `leitura.js`, `legivel.js`)
+- **Picture-in-picture**: com vídeo tocando, botão na barra (e menu ⋮, paleta) leva o maior vídeo para a janelinha flutuante do navegador; de novo, volta. Vale também em site que desliga o PiP. Só vídeo do frame de cima. (`pip.rs`, `pip/`)
 - **Imprimir e salvar página** (menu ⋮, paleta; Ctrl+P e Ctrl+S): prévia de impressão do navegador, com "Salvar como PDF", e "Salvar como" (página completa, só HTML ou arquivo único). Dentro da página os atalhos ficam com o WebView2, para o site poder usar o Ctrl+S. (`main.rs`: `imprimir`, `salvar_pagina`)
 
 ## Páginas do navegador
@@ -71,6 +72,4 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 ## Ainda não tem
 
-Na ordem combinada para fazer:
-
-1. Picture-in-picture
+A lista combinada (reabrir aba, navegador padrão, limpar dados, permissões, importar do Chrome e do Edge, imprimir e salvar, modo leitura e picture-in-picture) está feita. Próximos itens entram aqui quando forem combinados.

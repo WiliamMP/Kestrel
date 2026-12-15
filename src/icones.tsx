@@ -180,3 +180,6 @@ export const Impressora = () => (
 export const Livro = () => (
   <svg {...svg}><path d="M8 4.5C6.8 3.6 5 3 2.5 3v9.5c2.5 0 4.3.6 5.5 1.5 1.2-.9 3-1.5 5.5-1.5V3C11 3 9.2 3.6 8 4.5z" /><path d="M8 4.5V14" /></svg>
 );
+export const Pip = () => (
+  <svg {...svg}><rect x="2" y="3" width="12" height="10" rx="1.5" /><rect x="8" y="8" width="4.5" height="3.5" rx=".6" fill="currentColor" /></svg>
+);

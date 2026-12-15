@@ -53,6 +53,10 @@ type Aba = {
   legivel?: boolean;
   /** O modo leitura esta aberto na aba */
   lendo?: boolean;
+  /** Tem video tocando ou em picture-in-picture: mostra o botao do PiP (pip.rs) */
+  video?: boolean;
+  /** O video da aba esta na janelinha do picture-in-picture */
+  pip?: boolean;
   /** Idioma de onde o tradutor disse que traduziu */
   idiomaOriginal?: string;
 };
@@ -573,6 +577,8 @@ export default function App() {
       case "zoom0": return invoke("zoom", { id, passo: 0 });
       case "devtools": return invoke("devtools", { id });
       // A previa de impressao e o "Salvar como" aparecem na aba: o foco vai para ela antes
+      // A janelinha e do navegador: a aba nao precisa do foco
+      case "pip": return invoke("picture_in_picture", { id });
       case "leitura":
         return mostrar(id, true).then(() => invoke("modo_leitura", { id, ...Le.lerPrefLeitura(localStorage.getItem(Le.CHAVE_PREF_LEITURA)) }));
       case "imprimir":
@@ -1151,6 +1157,8 @@ export default function App() {
         {!ANONIMA && item("Extensões", fecharMenuE(() => abrirConfiguracoes("secao-extensoes")), <I.Raio />)}
         {(abaAtiva?.legivel || abaAtiva?.lendo) &&
           item(abaAtiva.lendo ? "Sair do modo leitura" : "Modo leitura", fecharMenuE(() => executar("leitura")), <I.Livro />, "F9")}
+        {(abaAtiva?.video || abaAtiva?.pip) &&
+          item(abaAtiva.pip ? "Voltar o vídeo para a página" : "Picture-in-picture", fecharMenuE(() => executar("pip")), <I.Pip />)}
         {item("Imprimir…", fecharMenuE(() => executar("imprimir")), <I.Impressora />, "Ctrl+P")}
         {item("Salvar página como…", fecharMenuE(() => executar("salvar-pagina")), <I.Baixar />, "Ctrl+S")}
         {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, "F12")}
@@ -1530,6 +1538,17 @@ export default function App() {
                     : situacaoLoja
                       ? "Tentar de novo"
                       : "Adicionar ao Kestrel"}
+              </button>
+            )}
+            {!editando && (abaAtiva?.video || abaAtiva?.pip) && (
+              <button
+                type="button"
+                className={"selo pip" + (abaAtiva?.pip ? " marcada" : "")}
+                title={abaAtiva?.pip ? "Voltar o vídeo para a página" : "Picture-in-picture: o vídeo numa janelinha por cima de tudo"}
+                aria-pressed={!!abaAtiva?.pip}
+                onClick={() => executar("pip")}
+              >
+                <I.Pip />
               </button>
             )}
             {!editando && H.guardavel(urlAtual) && (abaAtiva?.legivel || abaAtiva?.lendo) && (

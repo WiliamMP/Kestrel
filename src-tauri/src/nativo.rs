@@ -217,6 +217,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                         match cor_da_pagina(&texto) {
                             Some(cor) => emitir_parcial(&a, &i, |e| e.cor = Some(cor)),
                             None if crate::leitura::mensagem(&a, &i, &texto) => {}
+                            None if crate::pip::mensagem(&a, &i, &texto) => {}
                             None if crate::traducao::mensagem(&a, &i, &texto) => {}
                             None => senhas::mensagem(&a, &i, &fonte, &texto),
                         }

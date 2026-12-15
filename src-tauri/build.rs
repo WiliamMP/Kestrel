@@ -45,6 +45,7 @@ fn main() {
             "imprimir",
             "salvar_pagina",
             "modo_leitura",
+            "picture_in_picture",
             "perfis_de_outros_navegadores",
             "importar_de_navegador",
             "responder_permissao",

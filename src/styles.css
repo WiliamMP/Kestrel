@@ -1038,12 +1038,14 @@ button.selo.loja:hover {
 }
 
 /* Traduzir: discreto; traduzida fica na cor de destaque */
-/* Modo leitura: so em pagina com cara de artigo (leitura.rs) */
+/* Modo leitura: so em pagina com cara de artigo (leitura.rs); PiP: so com video tocando (pip.rs) */
+.selo.pip,
 .selo.leitura {
   background: none;
   padding: 0 4px;
   cursor: pointer;
 }
+.selo.pip.marcada,
 .selo.leitura.marcada {
   background: var(--acento-fraco);
   color: var(--acento);

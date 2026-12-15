@@ -14,6 +14,7 @@ mod loja;
 mod padrao;
 mod painel;
 mod permissoes;
+mod pip;
 mod memoria;
 mod nativo;
 mod senhas;
@@ -168,6 +169,12 @@ pub struct EstadoAba {
     /// O modo leitura esta aberto
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lendo: Option<bool>,
+    /// Tem video tocando (ou em picture-in-picture): a barra oferece o PiP (pip.rs)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video: Option<bool>,
+    /// O video da aba esta na janelinha do picture-in-picture
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pip: Option<bool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -406,6 +413,7 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
         .initialization_script(include_str!("cor.js")) // a barra pega a cor da pagina
         .initialization_script(include_str!("idioma.js")) // a barra oferece traduzir
         .initialization_script(leitura::SCRIPT_LEGIVEL) // a barra oferece o modo leitura
+        .initialization_script(pip::SCRIPT_VIDEO) // a barra oferece o picture-in-picture
         .on_document_title_changed(|w, titulo| {
             emitir(w.app_handle(), EstadoAba { id: w.label().into(), titulo: Some(titulo), ..Default::default() });
         })
@@ -775,6 +783,7 @@ fn main() {
             imprimir,
             salvar_pagina,
             leitura::modo_leitura,
+            pip::picture_in_picture,
             limpeza::limpar_dados,
             importar::perfis_de_outros_navegadores,
             importar::importar_de_navegador,
