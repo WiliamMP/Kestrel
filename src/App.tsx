@@ -7,6 +7,7 @@ import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
 import * as L from "./limpeza.ts";
+import * as Le from "./leitura.ts";
 import * as Pm from "./permissoes.ts";
 import * as Im from "./importar.ts";
 import * as B from "./downloads.ts";
@@ -48,6 +49,10 @@ type Aba = {
   idioma?: string;
   /** Pagina traduzida para IDIOMA (a aba segue traduzindo as proximas ate "Mostrar original") */
   traduzida?: boolean;
+  /** A pagina parece um artigo: mostra o botao do modo leitura (leitura.rs) */
+  legivel?: boolean;
+  /** O modo leitura esta aberto na aba */
+  lendo?: boolean;
   /** Idioma de onde o tradutor disse que traduziu */
   idiomaOriginal?: string;
 };
@@ -568,6 +573,8 @@ export default function App() {
       case "zoom0": return invoke("zoom", { id, passo: 0 });
       case "devtools": return invoke("devtools", { id });
       // A previa de impressao e o "Salvar como" aparecem na aba: o foco vai para ela antes
+      case "leitura":
+        return mostrar(id, true).then(() => invoke("modo_leitura", { id, ...Le.lerPrefLeitura(localStorage.getItem(Le.CHAVE_PREF_LEITURA)) }));
       case "imprimir":
       case "salvar-pagina":
         return mostrar(id, true).then(() => invoke(acao === "imprimir" ? "imprimir" : "salvar_pagina", { id }));
@@ -620,7 +627,12 @@ export default function App() {
     const desligar = [
       listen<MudancaAba>("aba", ({ payload }) => {
         gravarHistorico(payload);
-        mudar(payload.id, payload);
+        // Pagina nova: o modo leitura ficou na anterior
+        mudar(payload.id, payload.url !== undefined && payload.lendo === undefined ? { lendo: false, ...payload } : payload);
+      }),
+      // Tema e letra do modo leitura: valem para a proxima vez (leitura.js)
+      listen<Le.PrefLeitura>("leitura-pref", ({ payload }) => {
+        if (!ANONIMA) localStorage.setItem(Le.CHAVE_PREF_LEITURA, JSON.stringify(payload));
       }),
       // Link para nova aba (target=_blank): de aba anonima, abre anonima
       listen<{ url: string; anonima: boolean }>("abrir-aba", ({ payload }) =>
@@ -679,6 +691,7 @@ export default function App() {
       else if (e.ctrlKey && k === "0") acao = "zoom0";
       else if (e.key === "F5" || (e.ctrlKey && k === "r")) acao = "recarregar";
       else if (e.ctrlKey && k === "p") acao = "imprimir";
+      else if (e.key === "F9") acao = "leitura";
       else if (e.ctrlKey && k === "s") acao = "salvar-pagina";
       else if (e.altKey && e.key === "ArrowLeft") acao = "voltar";
       else if (e.altKey && e.key === "ArrowRight") acao = "avancar";
@@ -867,7 +880,7 @@ export default function App() {
     if (item.tipo === "aba") ativar(item.alvo);
     else if (item.tipo === "acao") {
       // Essas acoes ja levam o foco para onde precisa (campo de busca, barra, outra aba)
-      if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "dividir", "imprimir", "salvar-pagina"].includes(item.alvo))
+      if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
         mostrar(estado.current.ativa, true);
       executar(item.alvo);
     } else abrirAba(item.alvo);
@@ -1136,6 +1149,8 @@ export default function App() {
         )}
         {!ANONIMA && item("Limpar dados de navegação", fecharMenuE(() => executar("limpar-dados")), <I.Lixeira />, "Ctrl+Shift+Del")}
         {!ANONIMA && item("Extensões", fecharMenuE(() => abrirConfiguracoes("secao-extensoes")), <I.Raio />)}
+        {(abaAtiva?.legivel || abaAtiva?.lendo) &&
+          item(abaAtiva.lendo ? "Sair do modo leitura" : "Modo leitura", fecharMenuE(() => executar("leitura")), <I.Livro />, "F9")}
         {item("Imprimir…", fecharMenuE(() => executar("imprimir")), <I.Impressora />, "Ctrl+P")}
         {item("Salvar página como…", fecharMenuE(() => executar("salvar-pagina")), <I.Baixar />, "Ctrl+S")}
         {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, "F12")}
@@ -1515,6 +1530,17 @@ export default function App() {
                     : situacaoLoja
                       ? "Tentar de novo"
                       : "Adicionar ao Kestrel"}
+              </button>
+            )}
+            {!editando && H.guardavel(urlAtual) && (abaAtiva?.legivel || abaAtiva?.lendo) && (
+              <button
+                type="button"
+                className={"selo leitura" + (abaAtiva?.lendo ? " marcada" : "")}
+                title={abaAtiva?.lendo ? "Sair do modo leitura (F9)" : "Modo leitura (F9)"}
+                aria-pressed={!!abaAtiva?.lendo}
+                onClick={() => executar("leitura")}
+              >
+                <I.Livro />
               </button>
             )}
             {!editando && H.guardavel(urlAtual) && (

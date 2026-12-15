@@ -44,6 +44,7 @@ fn main() {
             "limpar_dados",
             "imprimir",
             "salvar_pagina",
+            "modo_leitura",
             "perfis_de_outros_navegadores",
             "importar_de_navegador",
             "responder_permissao",

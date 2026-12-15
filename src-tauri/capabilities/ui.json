@@ -46,6 +46,7 @@
     "allow-limpar-dados",
     "allow-imprimir",
     "allow-salvar-pagina",
+    "allow-modo-leitura",
     "allow-perfis-de-outros-navegadores",
     "allow-importar-de-navegador",
     "allow-responder-permissao",

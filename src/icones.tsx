@@ -177,3 +177,6 @@ export const Lixeira = () => (
 export const Impressora = () => (
   <svg {...svg}><path d="M4.5 6V2.5h7V6" /><path d="M4.5 11.5h-2v-5h11v5h-2" /><path d="M4.5 9.5h7v4h-7z" /></svg>
 );
+export const Livro = () => (
+  <svg {...svg}><path d="M8 4.5C6.8 3.6 5 3 2.5 3v9.5c2.5 0 4.3.6 5.5 1.5 1.2-.9 3-1.5 5.5-1.5V3C11 3 9.2 3.6 8 4.5z" /><path d="M8 4.5V14" /></svg>
+);

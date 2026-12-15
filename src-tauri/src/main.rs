@@ -8,6 +8,7 @@ mod bloqueio;
 mod downloads;
 mod extensoes;
 mod importar;
+mod leitura;
 mod limpeza;
 mod loja;
 mod padrao;
@@ -161,6 +162,12 @@ pub struct EstadoAba {
     pub idioma: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub traduzida: Option<bool>,
+    /// A pagina parece um artigo: a barra oferece o modo leitura (leitura.rs)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legivel: Option<bool>,
+    /// O modo leitura esta aberto
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lendo: Option<bool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -398,6 +405,7 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
         .initialization_script(if privada { "" } else { senhas::SCRIPT_CAPTURA }) // anonima nao salva nem preenche senha
         .initialization_script(include_str!("cor.js")) // a barra pega a cor da pagina
         .initialization_script(include_str!("idioma.js")) // a barra oferece traduzir
+        .initialization_script(leitura::SCRIPT_LEGIVEL) // a barra oferece o modo leitura
         .on_document_title_changed(|w, titulo| {
             emitir(w.app_handle(), EstadoAba { id: w.label().into(), titulo: Some(titulo), ..Default::default() });
         })
@@ -766,6 +774,7 @@ fn main() {
             painel::abrir_painel,
             imprimir,
             salvar_pagina,
+            leitura::modo_leitura,
             limpeza::limpar_dados,
             importar::perfis_de_outros_navegadores,
             importar::importar_de_navegador,

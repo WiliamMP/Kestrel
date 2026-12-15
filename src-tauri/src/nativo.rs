@@ -41,6 +41,9 @@ pub fn acao_do_atalho(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> 
     if vk == 0x7B && !ctrl && !shift {
         return Some("devtools"); // F12
     }
+    if vk == 0x78 && !ctrl && !shift {
+        return Some("leitura"); // F9, como no Edge
+    }
     if !ctrl {
         return None;
     }
@@ -111,7 +114,7 @@ pub fn com_core(webview: &Webview, f: impl FnOnce(ICoreWebView2) + Send + 'stati
     });
 }
 
-fn emitir_parcial(app: &AppHandle, id: &str, f: impl FnOnce(&mut EstadoAba)) {
+pub(crate) fn emitir_parcial(app: &AppHandle, id: &str, f: impl FnOnce(&mut EstadoAba)) {
     let mut e = EstadoAba { id: id.into(), ..Default::default() };
     f(&mut e);
     emitir(app, e);
@@ -213,6 +216,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                         }
                         match cor_da_pagina(&texto) {
                             Some(cor) => emitir_parcial(&a, &i, |e| e.cor = Some(cor)),
+                            None if crate::leitura::mensagem(&a, &i, &texto) => {}
                             None if crate::traducao::mensagem(&a, &i, &texto) => {}
                             None => senhas::mensagem(&a, &i, &fonte, &texto),
                         }
@@ -589,6 +593,8 @@ mod testes {
         assert_eq!(acao_do_atalho(0x54, true, false), Some("nova-aba"));
         assert_eq!(acao_do_atalho(0x54, true, true), Some("reabrir-aba"));
         assert_eq!(acao_do_atalho(0x2E, true, true), Some("limpar-dados"));
+        assert_eq!(acao_do_atalho(0x78, false, false), Some("leitura"));
+        assert_eq!(acao_do_atalho(0x78, true, false), None);
         assert_eq!(acao_do_atalho(0x2E, true, false), None);
         assert_eq!(acao_do_atalho(0x54, false, false), None);
         assert_eq!(acao_do_atalho(0x46, true, false), Some("buscar"));
