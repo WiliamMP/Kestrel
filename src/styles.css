@@ -1412,3 +1412,105 @@ button.selo.loja:hover {
   padding: 0;
   place-items: center;
 }
+
+/* Menus e paleta em janela baixa: nao passam do pe da janela, rolam por dentro (o limite de
+   altura do menu vem do App.tsx, que sabe onde ele comeca) */
+.menu-aba {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.paleta {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--altura-barra) - 32px);
+}
+.campo-paleta {
+  flex: none;
+}
+.lista-paleta {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* Pesquisar abas: campo no topo da coluna aberta; recolhida, so a lupa (abre a paleta de abas) */
+.busca-abas {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  margin: 0 0 6px;
+  padding: 0 3px 0 10px;
+  border-radius: 8px;
+  background: var(--campo);
+  box-shadow: 0 0 0 0.5px var(--linha);
+  color: var(--texto-2);
+}
+.busca-abas:focus-within {
+  box-shadow: 0 0 0 1px var(--acento), 0 0 0 4px var(--acento-fraco);
+}
+.busca-abas svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.busca-abas input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--texto);
+  font: 12.5px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: text;
+}
+.busca-abas input::placeholder {
+  color: var(--texto-3);
+}
+.limpar-busca-abas {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--texto-2);
+}
+.limpar-busca-abas:hover {
+  background: var(--hover);
+  color: var(--texto);
+}
+.limpar-busca-abas svg {
+  width: 10px;
+  height: 10px;
+}
+.botao-buscar-abas {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 30px;
+  margin: 0 0 6px;
+  border-radius: 7px;
+  color: var(--texto-2);
+}
+.botao-buscar-abas:hover {
+  background: var(--hover);
+  color: var(--texto);
+}
+.botao-buscar-abas svg {
+  width: 15px;
+  height: 15px;
+}
+/* A escolhida com as setas (Enter vai para ela) */
+.lateral .aba.escolhida {
+  box-shadow: 0 0 0 1.5px var(--acento);
+}
+.sem-abas {
+  margin: 8px 10px 4px;
+  color: var(--texto-2);
+  font-size: 12px;
+}

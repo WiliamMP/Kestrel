@@ -63,6 +63,7 @@ pub fn acao_do_atalho(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> 
         0x42 if shift => Some("barra-favoritos"), // Shift+B, como no Chrome
         0x53 if shift => Some("capturar"),       // Shift+S, como a captura do Edge (Ctrl+S fica com a pagina)
         0x49 if shift => Some("devtools"),       // Shift+I
+        0x41 if shift => Some("buscar-abas"),    // Shift+A, como no Chrome
         v if v == VK_TAB.0 as u32 => Some(if shift { "aba-anterior" } else { "proxima-aba" }),
         // Ctrl+1 a Ctrl+8: a aba nessa posicao; Ctrl+9: a ultima (numeros de cima ou do teclado
         // numerico, como no Chrome)
@@ -299,10 +300,15 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                     let fonte = take_pwstr(fonte);
                     if args.TryGetWebMessageAsString(&mut texto).is_ok() {
                         let texto = take_pwstr(texto);
+                        // Clique do meio num link (abrir-atras.js): a aba que vier em seguida fica atras
+                        if texto == AVISO_ATRAS {
+                            crate::avisou_atras(&i);
+                            return Ok(());
+                        }
                         // Link das paginas do app (links.js): a barra abre, a pagina nao navega
-                        if let (true, Some((url, nova))) = (crate::pagina_do_app(&fonte), pedido_de_abrir(&texto)) {
+                        if let (true, Some((url, nova, atras))) = (crate::pagina_do_app(&fonte), pedido_de_abrir(&texto)) {
                             if nova {
-                                janelas::emitir_na_aba(&a, &i, "abrir-aba", crate::AbrirAba { url, anonima });
+                                janelas::emitir_na_aba(&a, &i, "abrir-aba", crate::AbrirAba { url, anonima, atras, de: Some(i.clone()) });
                             } else {
                                 let _ = crate::navegar_aba(&a, &i, &url);
                             }
@@ -557,7 +563,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                 let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
                 if let Some(acao) = acao_do_atalho(vk, ctrl, shift) {
                     args.SetHandled(true)?;
-                    if matches!(acao, "endereco" | "buscar" | "paleta" | "nova-aba") {
+                    if matches!(acao, "endereco" | "buscar" | "paleta" | "buscar-abas" | "nova-aba") {
                         if let Some(ui) = janelas::barra_da_aba(&a, &i).and_then(|b| a.get_webview(&b)) {
                             let _ = ui.set_focus();
                         }
@@ -808,11 +814,14 @@ pub fn zoom(app: &AppHandle, webview: &Webview, passo: i32) {
     });
 }
 
-/// Link clicado numa pagina do app: (url http/https, abrir em aba nova?)
-fn pedido_de_abrir(texto: &str) -> Option<(String, bool)> {
+const AVISO_ATRAS: &str = r#"{"navegadorAtras":1}"#;
+
+/// Link clicado numa pagina do app: (url http/https, abrir em aba nova?, atras?)
+fn pedido_de_abrir(texto: &str) -> Option<(String, bool, bool)> {
     let v: serde_json::Value = serde_json::from_str(texto).ok()?;
     let url = tauri::Url::parse(v.get("navegadorAbrir")?.as_str()?).ok()?;
-    matches!(url.scheme(), "http" | "https").then(|| (url.to_string(), v.get("novaAba").and_then(|n| n.as_bool()) == Some(true)))
+    let sim = |k: &str| v.get(k).and_then(|n| n.as_bool()) == Some(true);
+    matches!(url.scheme(), "http" | "https").then(|| (url.to_string(), sim("novaAba"), sim("novaAba") && sim("atras")))
 }
 
 /// Cor mandada pelo cor.js. A pagina escreve o que quiser na mensagem e a cor vai parar no CSS
@@ -841,8 +850,11 @@ mod testes {
 
     #[test]
     fn pedido_de_abrir_so_http() {
-        assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"https://github.com/x","novaAba":true}"#), Some(("https://github.com/x".into(), true)));
-        assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"http://10.0.0.1:8080/"}"#), Some(("http://10.0.0.1:8080/".into(), false)));
+        assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"https://github.com/x","novaAba":true}"#), Some(("https://github.com/x".into(), true, false)));
+        assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"https://github.com/x","novaAba":true,"atras":true}"#), Some(("https://github.com/x".into(), true, true)));
+        assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"http://10.0.0.1:8080/"}"#), Some(("http://10.0.0.1:8080/".into(), false, false)));
+        // Atras so com aba nova: na mesma aba nao ha o que deixar atras
+        assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"http://10.0.0.1:8080/","atras":true}"#), Some(("http://10.0.0.1:8080/".into(), false, false)));
         assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"javascript:alert(1)"}"#), None);
         assert_eq!(pedido_de_abrir(r#"{"navegadorAbrir":"file:///C:/Windows/win.ini"}"#), None);
         assert_eq!(pedido_de_abrir(r##"{"navegadorCor":"#000000"}"##), None);
@@ -876,6 +888,8 @@ mod testes {
         assert_eq!(acao_do_atalho(0x53, true, true), Some("capturar"));
         assert_eq!(acao_do_atalho(0x53, true, false), None);
         assert_eq!(acao_do_atalho(0x4B, true, false), Some("paleta"));
+        assert_eq!(acao_do_atalho(0x41, true, true), Some("buscar-abas"));
+        assert_eq!(acao_do_atalho(0x41, true, false), None); // Ctrl+A fica com a pagina
         assert_eq!(acao_do_atalho(0x41, true, false), None);
         assert_eq!(acao_do_atalho(0x7B, false, false), Some("devtools"));
         assert_eq!(acao_do_atalho(0x49, true, true), Some("devtools"));

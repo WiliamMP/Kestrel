@@ -17,7 +17,7 @@ import * as Fe from "./fechadas.ts";
 import * as D from "./divisao";
 import * as E from "./espacos.ts";
 import * as G from "./grupos.ts";
-import { montarPaleta, type ItemPaleta, type TipoItem } from "./paleta.ts";
+import { filtrarAbas, montarPaleta, type ItemPaleta, type TipoItem } from "./paleta.ts";
 import * as H from "./historico.ts";
 import * as J from "./janelas.ts";
 import * as Z from "./zoom.ts";
@@ -110,6 +110,8 @@ const URL_NOVA_ABA = new URL("novaaba.html", location.href).href;
 const URL_CONFIG = new URL("configuracoes.html", location.href).href;
 const URL_FAVORITOS = new URL("favoritos.html", location.href).href;
 const LARGURA_DOWNLOADS = 340;
+/** Distancia minima entre um menu e a borda de baixo da janela */
+const MARGEM_MENU = 8;
 /** Janela anonima (outro processo, aberto com --anonima): toda aba e anonima e nada fica guardado */
 const ANONIMA = !!(window as unknown as { navegadorAnonima?: boolean }).navegadorAnonima;
 /** Na nova aba a barra fica vazia (so o texto de ajuda) */
@@ -293,6 +295,12 @@ export default function App() {
   const [favoritos, setFavoritos] = useState(F.ler);
   /** Texto da paleta do Ctrl+K (null = fechada) */
   const [paleta, setPaleta] = useState<string | null>(null);
+  /** Paleta so com abas (Ctrl+Shift+A sem a coluna de abas aberta) */
+  const [paletaAbas, setPaletaAbas] = useState(false);
+  /** Campo "Pesquisar abas" da coluna de abas: filtra a lista; a escolhida vai com Enter */
+  const [buscaAbas, setBuscaAbas] = useState("");
+  const [selBuscaAbas, setSelBuscaAbas] = useState(0);
+  const campoBuscaAbas = useRef<HTMLInputElement>(null);
   const [selPaleta, setSelPaleta] = useState(0);
   const campoPaleta = useRef<HTMLInputElement>(null);
   const formulario = useRef<HTMLFormElement>(null);
@@ -311,10 +319,21 @@ export default function App() {
   const [divisao, setDivisao] = useState<Divisao | null>(null);
   /** Aba ativa antes da atual: a parceira natural ao dividir */
   const anterior = useRef("");
+  /** Abas abertas atras de uma (clique do meio): a proxima vai depois da ultima, como no Chrome */
+  const sequenciaAtras = useRef<{ de: string; ultima: string } | null>(null);
   /** Abas numa coluna a esquerda em vez da faixa de cima */
   const [vertical, setVertical] = useState(() => localStorage.getItem(CHAVE_VERTICAL) === "1");
   const [barraFav, setBarraFav] = useState(() => localStorage.getItem(CHAVE_BARRA_FAVORITOS) === "1");
   const [recolhida, setRecolhida] = useState(() => localStorage.getItem(CHAVE_RECOLHIDA) === "1");
+  /** O campo "Pesquisar abas" so existe na coluna aberta; sumindo, a pesquisa acaba */
+  const campoDeAbas = vertical && !recolhida;
+  useEffect(() => {
+    if (!campoDeAbas) setBuscaAbas("");
+  }, [campoDeAbas]);
+  // A escolhida com as setas fica a vista na coluna
+  useEffect(() => {
+    document.querySelector(".lateral .aba.escolhida")?.scrollIntoView({ block: "nearest" });
+  }, [selBuscaAbas, buscaAbas]);
   /** Altura da barra em cima da pagina (ferramentas, faixa de abas e favoritos) */
   const topo = (vertical ? ALTURA_BARRA_VERTICAL : ALTURA_BARRA) + (barraFav ? ALTURA_FAVORITOS : 0);
   const [favicons, setFavicons] = useState(() => Fi.ler(localStorage.getItem(Fi.CHAVE_FAVICONS)));
@@ -395,8 +414,8 @@ export default function App() {
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
 
   // Os listeners sao registrados uma vez; leem o estado atual por aqui
-  const estado = useRef({ abas, ativa, busca, divisao, espacos, vertical });
-  estado.current = { abas, ativa, busca, divisao, espacos, vertical };
+  const estado = useRef({ abas, ativa, busca, divisao, espacos, vertical, recolhida });
+  estado.current = { abas, ativa, busca, divisao, espacos, vertical, recolhida };
   // Abas fechadas, para Ctrl+Shift+T (fechadas.ts); o numero so serve ao menu
   const fechadas = useRef<Fe.Fechada[]>([]);
   const [quantasFechadas, setQuantasFechadas] = useState(0);
@@ -530,7 +549,10 @@ export default function App() {
 
   async function ativar(id: string, focarPagina = true) {
     if (estado.current.busca.aberta) fecharBusca(false);
-    if (id !== estado.current.ativa) anterior.current = estado.current.ativa;
+    if (id !== estado.current.ativa) {
+      anterior.current = estado.current.ativa;
+      sequenciaAtras.current = null; // trocou de aba: a proxima aberta atras vai logo depois da nova
+    }
     estado.current.ativa = id;
     setAtiva(id);
     setEditando(false);
@@ -957,6 +979,7 @@ export default function App() {
         return abrirConfiguracoes();
       case "limpar-dados": return ANONIMA ? undefined : abrirConfiguracoes("secao-limpar");
       case "paleta": return abrirPaleta();
+      case "buscar-abas": return buscarAbas();
       case "senhas": return invoke("abrir_senhas");
       case "sincronia": return ANONIMA ? undefined : invoke("abrir_sincronia");
       case "proxima-aba": return trocar(1);
@@ -1133,8 +1156,11 @@ export default function App() {
         if (!ANONIMA) localStorage.setItem(Le.CHAVE_PREF_LEITURA, JSON.stringify(payload));
       }),
       // Link para nova aba (target=_blank): de aba anonima, abre anonima
-      listen<{ url: string; anonima: boolean }>("abrir-aba", ({ payload }) =>
-        abrirAba(payload.url, false, undefined, undefined, payload.anonima || ANONIMA),
+      // Link que a pagina abriu em aba nova; clique do meio ou Ctrl+clique (atras): sem ir para ela
+      listen<{ url: string; anonima: boolean; atras?: boolean; de?: string }>("abrir-aba", ({ payload }) =>
+        payload.atras
+          ? abrirAtras(payload.url, "", true, payload.de && estado.current.abas.some((a) => a.id === payload.de) ? payload.de : estado.current.ativa, payload.anonima || ANONIMA)
+          : abrirAba(payload.url, false, undefined, undefined, payload.anonima || ANONIMA),
       ),
       listen<B.Download>("download", ({ payload }) => setDownloads((l) => B.atualizar(l, payload))),
       listen<Atalho>("atalho", ({ payload }) => executar(payload.acao, payload.id)),
@@ -1209,6 +1235,7 @@ export default function App() {
       else if (e.ctrlKey && e.shiftKey && k === "n") acao = "janela-anonima";
       else if (e.ctrlKey && k === "n") acao = "nova-janela";
       else if (e.ctrlKey && k === "k") acao = "paleta";
+      else if (e.ctrlKey && e.shiftKey && k === "a") acao = "buscar-abas";
       else if (e.ctrlKey && k === "tab") acao = e.shiftKey ? "aba-anterior" : "proxima-aba";
       else if (e.ctrlKey && !e.shiftKey && /^[1-9]$/.test(k)) acao = k === "9" ? "ir-ultima-aba" : `ir-aba-${k}`;
       else if (e.ctrlKey && e.shiftKey && k === "b") acao = "barra-favoritos";
@@ -1490,18 +1517,40 @@ export default function App() {
             favoritos,
             H.ler(),
             Date.now(),
-            9,
+            paletaAbas ? 50 : 9,
             abasRemotas.flatMap((o) => o.abas.map((a) => ({ ...a, onde: o.nome }))),
+            paletaAbas,
           ),
-    [paleta, abas, ativa, favoritos, abasRemotas, outrasJanelas],
+    [paleta, paletaAbas, abas, ativa, favoritos, abasRemotas, outrasJanelas],
   );
 
-  function abrirPaleta() {
+  function abrirPaleta(soAbas = false) {
     if (estado.current.busca.aberta) fecharBusca(false);
     setMenuSenhas(false);
+    setPaletaAbas(soAbas);
     setPaleta("");
     setSelPaleta(0);
     requestAnimationFrame(() => campoPaleta.current?.focus());
+  }
+
+  /** Ctrl+Shift+A (como no Chrome): com a coluna de abas aberta, o campo dela; senao a paleta
+   *  so com as abas (desta e das outras janelas) */
+  function buscarAbas() {
+    const { vertical: v, recolhida: r } = estado.current;
+    if (v && !r && campoBuscaAbas.current) {
+      setPaleta(null);
+      campoBuscaAbas.current.focus();
+      campoBuscaAbas.current.select();
+    } else abrirPaleta(true);
+  }
+
+  /** Aba escolhida na busca da coluna: vai para ela e a lista volta inteira */
+  function irParaAchada(id: string | undefined) {
+    setBuscaAbas("");
+    setSelBuscaAbas(0);
+    campoBuscaAbas.current?.blur();
+    if (id) ativar(id);
+    else mostrar(estado.current.ativa, true);
   }
 
   /** Esc devolve o foco para a pagina; clique fora so fecha */
@@ -1517,7 +1566,7 @@ export default function App() {
     else if (item.tipo === "aba") ativar(item.alvo);
     else if (item.tipo === "acao") {
       // Essas acoes ja levam o foco para onde precisa (campo de busca, barra, outra aba)
-      if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "favoritos", "capturar", "capturar-inteira", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
+      if (!["buscar", "buscar-abas", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "favoritos", "capturar", "capturar-inteira", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
         mostrar(estado.current.ativa, true);
       executar(item.alvo);
     } else abrirAba(item.alvo);
@@ -1549,6 +1598,16 @@ export default function App() {
       invoke("layout_barra", { topo, lateral, extra });
     }
   });
+
+  // Menu do botao direito (aba, grupo) aberto perto do pe da janela: sobe ate caber, como no
+  // Windows. Os dos botoes de cima ficam embaixo do botao e rolam.
+  const [topoMenu, setTopoMenu] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = painel.current;
+    if (!menu || !el || !(menu.aba || menu.grupo)) return setTopoMenu(null);
+    const cabe = Math.max(MARGEM_MENU, innerHeight - MARGEM_MENU - el.scrollHeight);
+    setTopoMenu(menu.y + 2 > cabe ? cabe : null);
+  }, [menu]);
 
   // Barra de favoritos: os itens que passam da largura vao para o menu »
   useLayoutEffect(() => {
@@ -1583,14 +1642,27 @@ export default function App() {
     invoke("navegar", { id: ativa, url });
   }
 
-  /** Aba nova atras da atual, que so carrega quando for aberta (clique do meio, Ctrl+clique) */
-  function abrirAtras(url: string, titulo: string) {
-    const aba = novaAba(url, { titulo, carregando: false, dormindo: true, criada: false, espaco: espacoDaAtiva(), anonima: ANONIMA });
-    const { abas, ativa } = estado.current;
-    const i = abas.findIndex((a) => a.id === ativa);
-    const lista = G.juntar([...abas.slice(0, i + 1), aba, ...abas.slice(i + 1)]);
+  /** Aba nova sem ir para ela (clique do meio, Ctrl+clique), como no Chrome: logo depois da aba
+   *  de onde veio (e das que ja abriram atras dela, na ordem dos cliques), no mesmo grupo.
+   *  Favorito: so carrega quando for aberta. Link de pagina (`carregar`): a pagina ja abre,
+   *  escondida (o titulo e o icone aparecem). */
+  function abrirAtras(url: string, titulo: string, carregar = false, de = estado.current.ativa, anonima = ANONIMA) {
+    const { abas } = estado.current;
+    const origem = abas.find((a) => a.id === de);
+    const seq = sequenciaAtras.current;
+    const depoisDe = seq && seq.de === de && abas.some((a) => a.id === seq.ultima) ? seq.ultima : de;
+    const aba = novaAba(url, {
+      ...(carregar ? {} : { titulo, carregando: false, dormindo: true, criada: false }),
+      espaco: origem?.espaco ?? espacoDaAtiva(),
+      anonima,
+      grupo: origem && !origem.fixada ? origem.grupo : undefined,
+    });
+    const i = abas.findIndex((a) => a.id === depoisDe);
+    const lista = G.juntar(i < 0 ? [...abas, aba] : [...abas.slice(0, i + 1), aba, ...abas.slice(i + 1)]);
     estado.current.abas = lista;
     setAbas(lista);
+    sequenciaAtras.current = { de, ultima: aba.id };
+    if (carregar) invoke("nova_aba", { id: aba.id, url, espaco: aba.espaco, anonima, atras: true }).catch((e) => console.warn("aba atras:", e));
   }
 
   /** Favorito da barra: abre na aba atual; com Ctrl ou o botao do meio, numa aba atras */
@@ -2054,8 +2126,15 @@ export default function App() {
     ({ "--cor-grupo": G.CORES[g.cor], "--texto-grupo": G.COR_CLARA.includes(g.cor) ? "#1d1d1f" : "#fff" }) as React.CSSProperties;
   const daVez = abas.filter((a) => a.espaco === espacoAtual);
   const espaco = espacos.find((e) => e.id === espacoAtual) ?? E.PADRAO;
+  // Pesquisando na coluna: so as abas que batem, sem grupos (as do espaco atual primeiro, depois
+  // as dos outros espacos desta janela); nao da para arrastar
+  const pesquisando = campoDeAbas && buscaAbas.trim() !== "";
+  const achadas = pesquisando
+    ? filtrarAbas(buscaAbas, [...daVez, ...abas.filter((a) => a.espaco !== espacoAtual)].map((a) => ({ titulo: a.titulo, url: exibir(a.url), aba: a }))).map((x) => x.aba)
+    : [];
+  const naLista = pesquisando ? achadas : daVez;
   const listaAbas = (
-    <div className="abas">
+    <div className={"abas" + (pesquisando ? " pesquisando" : "")}>
       {!ANONIMA && (
         <button
           className="botao-espaco"
@@ -2073,10 +2152,63 @@ export default function App() {
           <span className="nome-espaco">{espaco.nome}</span>
         </button>
       )}
-      {daVez.flatMap((a, i) => {
-        const g = grupoDe(a.grupo);
+      {campoDeAbas && (
+        <label className="busca-abas" data-tauri-drag-region="false">
+          <I.Lupa />
+          <input
+            ref={campoBuscaAbas}
+            value={buscaAbas}
+            placeholder="Pesquisar abas"
+            aria-label="Pesquisar abas (Ctrl+Shift+A)"
+            spellCheck={false}
+            onChange={(e) => {
+              setBuscaAbas(e.target.value);
+              setSelBuscaAbas(0);
+            }}
+            onKeyDown={(e) => {
+              const n = achadas.length;
+              if (n && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                e.preventDefault();
+                setSelBuscaAbas((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+              } else if (e.key === "Enter" && n) irParaAchada(achadas[Math.min(selBuscaAbas, n - 1)].id);
+              else if (e.key === "Escape") {
+                // Com texto, limpa; vazio, volta para a pagina
+                if (buscaAbas) setBuscaAbas("");
+                else irParaAchada(undefined);
+              }
+            }}
+          />
+          {buscaAbas && (
+            <button
+              className="limpar-busca-abas"
+              title="Limpar a pesquisa"
+              aria-label="Limpar a pesquisa"
+              onClick={() => {
+                setBuscaAbas("");
+                campoBuscaAbas.current?.focus();
+              }}
+            >
+              <I.Fechar />
+            </button>
+          )}
+        </label>
+      )}
+      {vertical && recolhida && (
+        <button className="botao-buscar-abas" title="Pesquisar abas (Ctrl+Shift+A)" aria-label="Pesquisar abas" onClick={() => abrirPaleta(true)}>
+          <I.Lupa />
+        </button>
+      )}
+      {pesquisando && !achadas.length && <p className="sem-abas">Nenhuma aba com esse nome</p>}
+      {naLista.flatMap((a, i) => {
+        const g = pesquisando ? undefined : grupoDe(a.grupo);
+        // Achadas em outro espaco: depois das deste, com um titulo
+        const outroEspaco = pesquisando && a.espaco !== espacoAtual && (i === 0 || naLista[i - 1].espaco === espacoAtual) && (
+          <p key="outros-espacos" className="sem-abas">
+            Em outros espaços
+          </p>
+        );
         // O rotulo vem antes da primeira aba do grupo; recolhido, so a aba ativa continua na barra
-        const rotulo = g && daVez[i - 1]?.grupo !== g.id && (
+        const rotulo = g && naLista[i - 1]?.grupo !== g.id && (
           <div
             key={g.id}
             data-grupo={g.id}
@@ -2096,7 +2228,7 @@ export default function App() {
         );
         // flatMap: rotulo e aba no mesmo nivel, com chave propria (arrastar nao remonta a aba)
         if (g?.recolhido && a.id !== ativa) return [rotulo];
-        return [rotulo, (
+        return [rotulo || outroEspaco, (
         <div
           key={a.id}
           data-id={a.id}
@@ -2107,6 +2239,7 @@ export default function App() {
             (naTela.includes(a.id) && a.id !== ativa ? " na-tela" : "") +
             (a.dormindo ? " dormindo" : "") +
             (a.id === arrastando ? " arrastando" : "") +
+            (pesquisando && i === selBuscaAbas ? " escolhida" : "") +
             (g ? " no-grupo" : "") +
             (a.anonima && !ANONIMA ? " anonima" : "") +
             (a.fixada ? " fixada" : "") +
@@ -2120,6 +2253,7 @@ export default function App() {
           onPointerDown={(e) => {
             previaFechar();
             if (e.button !== 0) return;
+            if (pesquisando) return void irParaAchada(a.id);
             if (e.shiftKey && a.id !== ativa) return void dividir(a.id); // Shift+clique: lado a lado
             if (a.id !== ativa) ativar(a.id);
             const pos = vertical ? e.clientY : e.clientX;
@@ -2190,9 +2324,11 @@ export default function App() {
         </div>
         )];
       })}
-      <button className="nova-aba" title="Nova aba (Ctrl+T)" onClick={() => executar("nova-aba")}>
-        <I.Mais />
-      </button>
+      {!pesquisando && (
+        <button className="nova-aba" title="Nova aba (Ctrl+T)" onClick={() => executar("nova-aba")}>
+          <I.Mais />
+        </button>
+      )}
     </div>
   );
   const controles = (
@@ -2639,7 +2775,12 @@ export default function App() {
           <div
             className={"sugestoes menu-aba" + (menu.downloads ? " menu-downloads" : "")}
             ref={painel}
-            style={{ left: Math.max(4, Math.min(menu.x, largura - (menu.downloads ? LARGURA_DOWNLOADS : 240) - 4)), top: menu.y + 2 }}
+            style={{
+              left: Math.max(4, Math.min(menu.x, largura - (menu.downloads ? LARGURA_DOWNLOADS : 240) - 4)),
+              top: topoMenu ?? menu.y + 2,
+              // Janela baixa: o menu vai ate o pe dela e rola por dentro
+              maxHeight: `calc(100vh - ${(topoMenu ?? menu.y + 2) + MARGEM_MENU}px)`,
+            }}
             onContextMenu={(e) => e.preventDefault()}
           >
             {menu.aba
@@ -2668,8 +2809,8 @@ export default function App() {
             <input
               ref={campoPaleta}
               value={paleta}
-              aria-label="Ir para uma aba, abrir um site ou fazer uma ação"
-              placeholder="Ir para uma aba, abrir um site ou fazer uma ação"
+              aria-label={paletaAbas ? "Pesquisar abas" : "Ir para uma aba, abrir um site ou fazer uma ação"}
+              placeholder={paletaAbas ? "Pesquisar abas" : "Ir para uma aba, abrir um site ou fazer uma ação"}
               spellCheck={false}
               onChange={(e) => {
                 setPaleta(e.target.value);
@@ -2686,6 +2827,7 @@ export default function App() {
               }}
             />
           </label>
+          {paletaAbas && !itensPaleta.length && <p className="vazio-menu">{paleta.trim() ? "Nenhuma aba com esse nome" : "Nenhuma outra aba aberta"}</p>}
           {itensPaleta.length > 0 && (
             <div className="lista-paleta">
               {itensPaleta.map((item, i) => {

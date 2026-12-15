@@ -19,6 +19,7 @@ export const ACOES = [
   { alvo: "silenciar-aba", titulo: "Silenciar ou ativar o som da aba", detalhe: "Também no alto-falante da aba tocando som" },
   { alvo: "limpar-dados", titulo: "Limpar dados de navegação", detalhe: "Ctrl+Shift+Del" },
   { alvo: "aba-anonima", titulo: "Nova aba anônima", detalhe: "Não guarda histórico, cookies nem senhas" },
+  { alvo: "buscar-abas", titulo: "Pesquisar abas", detalhe: "Ctrl+Shift+A (pelo título ou endereço)" },
   { alvo: "nova-janela", titulo: "Nova janela", detalhe: "Ctrl+N" },
   { alvo: "janela-anonima", titulo: "Nova janela anônima", detalhe: "Ctrl+Shift+N" },
   { alvo: "abas-laterais", titulo: "Abas na lateral", detalhe: "Coluna à esquerda (de novo: volta para cima)" },
@@ -50,6 +51,13 @@ export const ACOES = [
 /** Minusculo e sem acento: "histo" acha "Histórico". */
 const normal = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const tem = (alvo: string, termos: string[]) => termos.every((t) => normal(alvo).includes(t));
+const termosDe = (texto: string) => normal(texto.trim()).split(/\s+/).filter(Boolean);
+
+/** Abas cujo titulo ou endereco tem todas as palavras, em qualquer ordem e sem acento */
+export function filtrarAbas<T extends { titulo: string; url: string }>(texto: string, abas: T[]): T[] {
+  const termos = termosDe(texto);
+  return abas.filter((a) => tem(a.titulo + " " + a.url, termos));
+}
 
 export function montarPaleta(
   texto: string,
@@ -59,13 +67,19 @@ export function montarPaleta(
   agora: number,
   limite = 9,
   remotas: AbaRemota[] = [],
+  /** Pesquisar abas (Ctrl+Shift+A): so as abas abertas, sem acoes nem sites */
+  soAbas = false,
 ): ItemPaleta[] {
   const t = texto.trim();
-  const termos = normal(t).split(/\s+/).filter(Boolean);
-  const itens: ItemPaleta[] = [];
-  for (const a of abas)
-    if (tem(a.titulo + " " + a.url, termos))
-      itens.push({ tipo: "aba", titulo: a.titulo || H.urlCurta(a.url), detalhe: H.urlCurta(a.url), alvo: a.id, ...(a.janela ? { janela: a.janela } : {}) });
+  const termos = termosDe(t);
+  const itens: ItemPaleta[] = filtrarAbas(t, abas).map((a) => ({
+    tipo: "aba",
+    titulo: a.titulo || H.urlCurta(a.url),
+    detalhe: H.urlCurta(a.url),
+    alvo: a.id,
+    ...(a.janela ? { janela: a.janela } : {}),
+  }));
+  if (soAbas) return itens.slice(0, limite);
   for (const a of ACOES) if (tem(a.titulo, termos)) itens.push({ tipo: "acao", ...a });
   if (!t) return itens.slice(0, limite);
 

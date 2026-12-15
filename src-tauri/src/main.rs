@@ -363,6 +363,27 @@ pub(crate) fn aba(app: &AppHandle, id: &str) -> Result<Webview, String> {
 pub struct AbrirAba {
     pub url: String,
     pub anonima: bool,
+    /// Clique do meio ou Ctrl+clique: a aba abre atras, logo depois de `de` (a aba do link)
+    pub atras: bool,
+    pub de: Option<String>,
+}
+
+impl AbrirAba {
+    pub fn na_frente(url: String, anonima: bool) -> Self {
+        AbrirAba { url, anonima, atras: false, de: None }
+    }
+}
+
+/// Aviso do abrir-atras.js: a proxima aba que esta aba pedir, logo em seguida, abre atras
+static ATRAS: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+
+pub fn avisou_atras(aba: &str) {
+    *ATRAS.lock().unwrap() = Some((aba.to_string(), Instant::now()));
+}
+
+/// O aviso vale uma vez, so para a aba que avisou e so por pouco tempo
+fn tirar_atras(aba: &str) -> bool {
+    matches!(ATRAS.lock().unwrap().take(), Some((de, quando)) if de == aba && quando.elapsed() < std::time::Duration::from_millis(1500))
 }
 
 /// Enderecos da linha de comando que a barra abre quando termina de carregar (padrao.rs)
@@ -385,7 +406,8 @@ fn janela_nova(
     anonima: bool,
 ) -> NewWindowResponse<tauri::Wry> {
     if features.size().is_none() {
-        janelas::emitir_na_aba(app, aba, "abrir-aba", AbrirAba { url: url.into(), anonima });
+        let atras = tirar_atras(aba);
+        janelas::emitir_na_aba(app, aba, "abrir-aba", AbrirAba { url: url.into(), anonima, atras, de: Some(aba.to_string()) });
         return NewWindowResponse::Deny;
     }
     let label = format!("popup-{}", PROXIMO_POPUP.fetch_add(1, Ordering::Relaxed));
@@ -411,17 +433,23 @@ fn janela_nova(
 
 /// Aba nova na janela da barra que pediu
 #[tauri::command]
-async fn nova_aba(app: AppHandle, webview: Webview, id: String, url: String, espaco: Option<String>, anonima: Option<bool>) -> Result<(), String> {
+/// `atras`: aba aberta sem ir para ela (clique do meio): a pagina carrega escondida
+async fn nova_aba(app: AppHandle, webview: Webview, id: String, url: String, espaco: Option<String>, anonima: Option<bool>, atras: Option<bool>) -> Result<(), String> {
     // O id vem da barra (ela ja guarda a aba antes dos primeiros eventos chegarem)
     if !id.starts_with("aba-") {
         return Err("id de aba invalido".into());
     }
     foto::reabrindo(&app, &id, &url);
     let janela = webview.window();
-    criar_aba(&app, &janela, &id, &url, espaco.as_deref().unwrap_or(ESPACO_PADRAO), anonima.unwrap_or(false)).map(|_| ())
+    let atras = atras == Some(true);
+    let w = criar_aba(&app, &janela, &id, &url, espaco.as_deref().unwrap_or(ESPACO_PADRAO), anonima.unwrap_or(false), atras)?;
+    if atras {
+        nativo::esconder(&app, &w);
+    }
+    Ok(())
 }
 
-fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str, anonima: bool) -> Result<Webview, String> {
+fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str, anonima: bool, atras: bool) -> Result<Webview, String> {
     // Pagina do app numa aba de outro espaco ou anonima: abre no ambiente padrao, fora do modo
     // anonimo (onde esta o localStorage da barra), e renasce no espaco/anonima quando sai para
     // um site (nativo::ligar_eventos)
@@ -451,6 +479,7 @@ fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str
         .initialization_script(include_str!("cosmetico.js")) // esconde os espacos de anuncio (bloqueio.rs)
         .initialization_script(foto::SCRIPT) // aba com texto digitado nao fecha para liberar memoria
         .initialization_script(fachada::SCRIPT) // video do YouTube e chat do site so carregam ao clicar
+        .initialization_script(include_str!("abrir-atras.js")) // clique do meio num link: aba atras
         .on_document_title_changed(|w, titulo| {
             emitir(w.app_handle(), EstadoAba { id: w.label().into(), titulo: Some(titulo), ..Default::default() });
         })
@@ -490,7 +519,12 @@ fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str
     } else {
         builder
     };
-    let (pos, tam) = area_abas(janela);
+    let (mut pos, tam) = area_abas(janela);
+    if atras {
+        // Nasce fora da janela ate ser escondida (sem piscar por cima da aba atual); ao ser
+        // mostrada, ajustar_layout poe no lugar
+        pos.x = -(tam.width + 100.0);
+    }
     let webview = janela.add_child(builder, pos, tam).map_err(|e| e.to_string())?;
     if let (false, Some(p)) = (privada, raiz_extensoes(app)) {
         nativo::com_core(&webview, move |core| extensoes::sincronizar(&core, p, true));
@@ -519,7 +553,7 @@ pub async fn renascer_no_espaco(app: AppHandle, id: String, url: String, espaco:
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    match criar_aba(&app, &janela, &id, &url, &espaco, anonima) {
+    match criar_aba(&app, &janela, &id, &url, &espaco, anonima, false) {
         Ok(w) => {
             ajustar_layout(&janela); // tela dividida: volta para a metade dela
             if visivel {
@@ -888,7 +922,7 @@ fn main() {
             let _ = janela.unminimize();
             let _ = janela.set_focus();
             for url in padrao::enderecos_dos_argumentos(&args, std::path::Path::new(&pasta)) {
-                let _ = app.emit_to(janelas::barra(janela.label()).as_str(), "abrir-aba", AbrirAba { url, anonima: false });
+                let _ = app.emit_to(janelas::barra(janela.label()).as_str(), "abrir-aba", AbrirAba::na_frente(url, false));
             }
         }));
     }
@@ -1021,6 +1055,18 @@ mod testes {
         for ruim in ["", "..", "a/b", "a\\b", "C:", "Trabalho", "e x", "e.1", &"a".repeat(41)] {
             assert!(!espaco_valido(ruim), "{ruim:?}");
         }
+    }
+
+    #[test]
+    fn aviso_atras_vale_uma_vez_e_so_para_a_aba_que_avisou() {
+        avisou_atras("aba-1");
+        assert!(!tirar_atras("aba-2")); // outra aba nao usa (e o aviso se perde)
+        assert!(!tirar_atras("aba-1"));
+        avisou_atras("aba-1");
+        assert!(tirar_atras("aba-1"));
+        assert!(!tirar_atras("aba-1")); // so uma vez
+        *ATRAS.lock().unwrap() = Some(("aba-1".into(), Instant::now() - std::time::Duration::from_secs(2)));
+        assert!(!tirar_atras("aba-1")); // velho demais
     }
 
     #[test]

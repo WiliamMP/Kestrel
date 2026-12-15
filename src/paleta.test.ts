@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ACOES, montarPaleta } from "./paleta.ts";
+import { ACOES, filtrarAbas, montarPaleta } from "./paleta.ts";
 
 const abas = [
   { id: "aba-1", titulo: "Wikipedia", url: "https://pt.wikipedia.org/" },
@@ -40,4 +40,22 @@ test("aba de outra janela vem marcada com a janela", () => {
   assert.equal(r[0].janela, "janela-2");
   const daqui = montarPaleta("", [{ id: "aba-1", titulo: "A", url: "https://a.exemplo/" }], [], [], 0);
   assert.equal("janela" in daqui[0], false);
+});
+
+test("pesquisar abas: titulo ou endereco, sem acento, palavras em qualquer ordem", () => {
+  const lista = [
+    { id: "a", titulo: "Previsão do tempo", url: "https://clima.exemplo/sp" },
+    { id: "b", titulo: "Pull requests", url: "https://github.com/exemplo/meu-app/pulls" },
+  ];
+  assert.deepEqual(filtrarAbas("previsao", lista).map((a) => a.id), ["a"]);
+  assert.deepEqual(filtrarAbas("PULLS github", lista).map((a) => a.id), ["b"]);
+  assert.deepEqual(filtrarAbas("clima sp", lista).map((a) => a.id), ["a"]);
+  assert.deepEqual(filtrarAbas("  ", lista).map((a) => a.id), ["a", "b"]);
+  assert.deepEqual(filtrarAbas("xyzzy", lista), []);
+});
+
+test("paleta so com abas: sem acoes, sem busca no fim", () => {
+  assert.deepEqual(montarPaleta("", abas, favs, hist, 0, 50, [], true).map((i) => i.alvo), ["aba-1", "aba-2"]);
+  assert.deepEqual(montarPaleta("meu-app", abas, favs, hist, 0, 50, [], true).map((i) => `${i.tipo}:${i.alvo}`), ["aba:aba-2"]);
+  assert.deepEqual(montarPaleta("histo", abas, favs, hist, 0, 50, [], true), []);
 });
