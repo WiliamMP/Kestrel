@@ -83,19 +83,19 @@ h1 {
   box-shadow: 0 0 0 1px var(--destaque), 0 0 0 4px var(--destaque-fraco);
 }
 
-#limpar,
+header #limpar,
 .remover {
   border: 0;
   background: none;
   font: inherit;
   cursor: pointer;
 }
-#limpar {
+header #limpar {
   padding: 7px 12px;
   border-radius: 8px;
   color: var(--destaque);
 }
-#limpar:hover {
+header #limpar:hover {
   background: var(--destaque-fraco);
 }
 

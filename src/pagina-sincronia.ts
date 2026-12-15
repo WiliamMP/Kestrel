@@ -177,10 +177,10 @@ desligar.onclick = async () => {
   if (Date.now() - confirmando > 4000) {
     confirmando = Date.now();
     desligar.textContent = "Confirmar? O que já veio dos outros fica aqui";
-    desligar.classList.add("confirmar");
+    desligar.classList.add("perigo");
     setTimeout(() => {
       desligar.textContent = "Desligar neste computador";
-      desligar.classList.remove("confirmar");
+      desligar.classList.remove("perigo");
     }, 4000);
     return;
   }
@@ -197,7 +197,7 @@ async function iniciar() {
   const caixa = $("sugestoes");
   caixa.replaceChildren(
     ...sugestoes.map(([nome, caminho]) => {
-      const b = el("button", "chip", nome);
+      const b = el("button", "botao chip", nome);
       b.type = "button";
       b.title = caminho;
       b.onclick = async () => {

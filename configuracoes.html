@@ -5,6 +5,7 @@
     <title>Configurações</title>
     <link rel="icon" href="/kestrel.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/pagina-historico.css" />
+    <link rel="stylesheet" href="/src/controles.css" />
     <link rel="stylesheet" href="/src/pagina-configuracoes.css" />
   </head>
   <body>
@@ -15,7 +16,7 @@
       <ul class="grupo">
         <li class="item">
           <span class="texto" id="padrao-texto">Navegador padrão<small>Verificando…</small></span>
-          <button type="button" id="tornar-padrao" hidden>Tornar padrão</button>
+          <button type="button" class="botao" id="tornar-padrao" hidden>Tornar padrão</button>
         </li>
       </ul>
       <p class="aviso" id="erro-padrao" role="alert" hidden></p>
@@ -24,7 +25,7 @@
       <ul class="grupo">
         <li class="item">
           <span class="texto" id="sincronia-texto">Sincronização<small>Favoritos, histórico, senhas e abas abertas entre os seus computadores, por uma pasta do OneDrive, Google Drive ou Dropbox, cifrados com uma senha sua.</small></span>
-          <button type="button" id="sincronia-abrir">Configurar</button>
+          <button type="button" class="botao" id="sincronia-abrir">Configurar</button>
         </li>
       </ul>
 
@@ -48,7 +49,7 @@
         </li>
         <li class="item">
           <span class="texto" id="importar-estado" role="status"></span>
-          <button type="button" id="importar" disabled>Importar</button>
+          <button type="button" class="botao" id="importar" disabled>Importar</button>
         </li>
       </ul>
 
@@ -132,7 +133,7 @@
         </li>
         <li class="item">
           <span class="texto" id="limpar-estado" role="status"></span>
-          <button type="button" id="limpar">Limpar dados</button>
+          <button type="button" class="botao" id="limpar">Limpar dados</button>
         </li>
       </ul>
 
@@ -140,7 +141,7 @@
       <ul class="grupo" id="extensoes">
         <li class="item">
           <span class="texto">Adicionar extensão<small>Abra a página da extensão na <a href="https://chromewebstore.google.com/">Chrome Web Store</a> e clique em “Adicionar ao Kestrel”, na barra de endereço. Ou coloque a pasta descompactada de uma extensão (a que tem o manifest.json) na pasta de extensões: ela começa a funcionar na próxima aba aberta.</small></span>
-          <button type="button" id="pasta">Abrir pasta</button>
+          <button type="button" class="botao" id="pasta">Abrir pasta</button>
         </li>
       </ul>
       <p class="aviso" id="erro-extensoes" role="alert" hidden></p>

@@ -118,16 +118,17 @@ function itemExtensao(e: X.Extensao): HTMLLIElement {
   texto.append(e.nome, id);
   const remover = document.createElement("button");
   remover.type = "button";
+  remover.className = "botao";
   remover.textContent = "Remover";
   remover.setAttribute("aria-label", `Remover ${e.nome}`);
   // Dois cliques: o primeiro so pede confirmacao (some sozinho)
   let espera = 0;
   remover.onclick = () => {
-    if (!remover.classList.contains("confirmar")) {
-      remover.classList.add("confirmar");
+    if (!remover.classList.contains("perigo")) {
+      remover.classList.add("perigo");
       remover.textContent = "Confirmar remoção";
       espera = window.setTimeout(() => {
-        remover.classList.remove("confirmar");
+        remover.classList.remove("perigo");
         remover.textContent = "Remover";
       }, 4000);
       return;
@@ -264,6 +265,7 @@ function mostrarPermissoes(texto: string | null) {
     texto.append(H.urlCurta(g.origem), detalhe);
     const botao = document.createElement("button");
     botao.type = "button";
+    botao.className = "botao";
     botao.textContent = "Redefinir";
     botao.title = "Volta a perguntar na próxima vez";
     botao.onclick = () => {

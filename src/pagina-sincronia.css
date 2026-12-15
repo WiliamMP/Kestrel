@@ -51,7 +51,7 @@
 .sugestoes-pasta:empty {
   display: none;
 }
-.config button.chip {
+.botao.chip {
   height: 26px;
   padding: 0 12px;
   border-radius: 999px;
@@ -61,14 +61,6 @@
   display: flex;
   justify-content: flex-end;
   margin: 16px 0 0;
-}
-.config button.principal {
-  background: var(--destaque);
-  color: #fff;
-}
-.config button.principal:hover {
-  filter: brightness(1.08);
-  background: var(--destaque);
 }
 .erro-texto {
   color: var(--erro-borda);

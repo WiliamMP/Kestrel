@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <title>Sincronização</title>
     <link rel="stylesheet" href="/src/pagina-historico.css" />
+    <link rel="stylesheet" href="/src/controles.css" />
     <link rel="stylesheet" href="/src/pagina-configuracoes.css" />
     <link rel="stylesheet" href="/src/pagina-sincronia.css" />
   </head>
@@ -23,7 +24,7 @@
           <li class="item coluna">
             <div class="linha-campo">
               <input id="pasta" type="text" spellcheck="false" autocomplete="off" placeholder="C:\Users\voce\OneDrive\Kestrel" aria-label="Pasta de sincronização" />
-              <button type="button" id="escolher">Escolher…</button>
+              <button type="button" class="botao" id="escolher">Escolher…</button>
             </div>
             <div id="sugestoes" class="sugestoes-pasta"></div>
             <small id="ajuda-pasta">Use a mesma pasta em todos os computadores.</small>
@@ -43,7 +44,7 @@
         <ul class="grupo" id="tipos-ligar"></ul>
 
         <div class="acoes">
-          <button type="button" id="botao-ligar" class="principal">Ligar a sincronização</button>
+          <button type="button" id="botao-ligar" class="botao principal">Ligar a sincronização</button>
         </div>
       </section>
 
@@ -53,11 +54,11 @@
         <ul class="grupo">
           <li class="item">
             <span class="texto"><span id="nome"></span><small id="onde"></small></span>
-            <button type="button" id="abrir-pasta">Abrir a pasta</button>
+            <button type="button" class="botao" id="abrir-pasta">Abrir a pasta</button>
           </li>
           <li class="item">
             <span class="texto"><span id="quando"></span><small id="erro" class="erro-texto" hidden></small></span>
-            <button type="button" id="agora">Sincronizar agora</button>
+            <button type="button" class="botao" id="agora">Sincronizar agora</button>
           </li>
         </ul>
 
@@ -72,7 +73,7 @@
           (já sincronizada pelo OneDrive ou outro serviço) e digite a mesma senha de sincronização.
         </p>
         <div class="acoes">
-          <button type="button" id="desligar">Desligar neste computador</button>
+          <button type="button" class="botao" id="desligar">Desligar neste computador</button>
         </div>
       </section>
 

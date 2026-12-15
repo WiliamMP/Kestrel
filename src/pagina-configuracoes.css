@@ -1,5 +1,6 @@
-/* Configuracoes: por cima de pagina-historico.css (cores e cartao). Uma coluna estreita,
-   como os Ajustes da Apple: rotulo a esquerda, controle a direita. */
+/* Configuracoes: por cima de pagina-historico.css (cores e cartao) e controles.css (chave,
+   caixa de marcar, lista, botao). Uma coluna estreita, como os Ajustes da Apple: rotulo a
+   esquerda, controle a direita. */
 .config {
   max-width: 640px;
   margin: 0 auto;
@@ -50,65 +51,6 @@ small {
   font-size: 12px;
 }
 
-select {
-  height: 30px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--campo);
-  color: var(--texto);
-  font: inherit;
-}
-input[type="radio"] {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--destaque);
-}
-
-/* Chave liga/desliga (checkbox com role=switch) */
-input[role="switch"] {
-  appearance: none;
-  flex: none;
-  position: relative;
-  width: 42px;
-  height: 26px;
-  margin: 0;
-  border-radius: 13px;
-  background: var(--campo);
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-input[role="switch"]::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  transition: transform 0.2s;
-}
-input[role="switch"]:checked {
-  background: var(--ok-borda);
-}
-input[role="switch"]:checked::after {
-  transform: translateX(16px);
-}
-select:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--destaque);
-  outline-offset: 2px;
-}
-@media (prefers-reduced-motion: reduce) {
-  input[role="switch"],
-  input[role="switch"]::after {
-    transition: none;
-  }
-}
-
 /* Extensoes: icone, nome e id, botao de remover */
 .extensao img {
   flex: none;
@@ -132,28 +74,6 @@ input:focus-visible {
   text-overflow: ellipsis;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 11px;
-}
-.config button {
-  flex: none;
-  height: 30px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--campo);
-  color: var(--texto);
-  font: inherit;
-  cursor: pointer;
-}
-.config button:hover {
-  background: var(--destaque-fraco);
-}
-.config button.confirmar {
-  background: var(--erro-borda);
-  color: #fff;
-}
-.config button:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 .aviso {
   margin: 8px 16px 0;

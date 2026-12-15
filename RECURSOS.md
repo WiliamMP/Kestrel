@@ -53,6 +53,7 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 - **Importar do Chrome ou do Edge** (Configurações): favoritos e histórico (3.000 endereços mais recentes) direto do perfil escolhido, sem repetir o que já existe; senhas só do Edge, direto para o cofre. As senhas do Chrome novo (v20) são presas a ele: para elas, o CSV. Lê o SQLite pela `winsqlite3.dll` do Windows. (`importar.rs`, `importar.ts`)
 - **Downloads (Ctrl+J)**: lista na barra com progresso, cancelar, abrir e mostrar na pasta. (`downloads.rs`, `downloads.ts`)
 - **Configurações**: sincronização, tema e cor do site na barra, navegador padrão, mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para liberar a memória das abas, vídeos e chats ao clicar, bloqueio de anúncios, senha do Windows para preencher, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)
+- **Componentes das páginas** no jeito dos Ajustes do Mac, iguais em todas (Configurações, Sincronização, Senhas, Favoritos, Histórico): chave liga/desliga para ajuste que vale na hora, caixa de marcar para escolhas de um botão (o que limpar, o que importar), opção redonda, botão (normal, principal azul e perigo vermelho) e lista com as setas num quadradinho azul; o menu da lista abre fosco, com o visto na escolhida (`appearance: base-select` do WebView2). Claro e escuro com o tema. (`controles.css`)
 
 ## Senhas
 

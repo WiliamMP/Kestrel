@@ -1,0 +1,246 @@
+/* Componentes das paginas do navegador (Configuracoes, Sincronizacao, Senhas, Favoritos,
+   Historico), no jeito dos Ajustes do Mac. Usa as cores do pagina-historico.css (--campo,
+   --destaque...), que vem antes. Cada pagina so posiciona; a aparencia fica aqui:
+   - caixa de marcar: input[type=checkbox] (escolhas para um botao, ex.: o que limpar)
+   - chave: input[type=checkbox][role=switch] (ajuste que vale na hora)
+   - opcao: input[type=radio]
+   - lista: select (o menu que abre tambem, onde o WebView2 deixa: appearance base-select)
+   - botao: button.botao, .botao.principal (azul), .botao.perigo (vermelho) */
+:root {
+  --controle: #fff;
+  --controle-borda: rgba(0, 0, 0, 0.2);
+  --controle-sombra: 0 0.5px 1.5px rgba(0, 0, 0, 0.12);
+  --menu: rgba(246, 246, 246, 0.86);
+  --menu-borda: rgba(0, 0, 0, 0.14);
+  --menu-sombra: 0 10px 32px rgba(0, 0, 0, 0.18), 0 1px 4px rgba(0, 0, 0, 0.1);
+  /* Lista sem o base-select (WebView2 antigo): so as setas, cinza */
+  --setas-cinza: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --controle: rgba(255, 255, 255, 0.1);
+    --controle-borda: rgba(255, 255, 255, 0.16);
+    --controle-sombra: 0 0.5px 1.5px rgba(0, 0, 0, 0.4);
+    --menu: rgba(44, 44, 46, 0.88);
+    --menu-borda: rgba(255, 255, 255, 0.12);
+    --menu-sombra: 0 10px 32px rgba(0, 0, 0, 0.5), 0 1px 4px rgba(0, 0, 0, 0.3);
+  }
+}
+
+/* ---------- caixa de marcar e opcao ---------- */
+input[type="checkbox"]:not([role="switch"]),
+input[type="radio"] {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: 5px;
+  background: var(--controle) center / 14px no-repeat;
+  box-shadow: inset 0 0 0 1px var(--controle-borda), var(--controle-sombra);
+  cursor: pointer;
+  transition: background-color 0.12s, box-shadow 0.12s;
+}
+input[type="radio"] {
+  border-radius: 50%;
+}
+input[type="checkbox"]:not([role="switch"]):checked {
+  background-color: var(--destaque);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.4l2.7 2.7L12.2 5.4' fill='none' stroke='white' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  box-shadow: var(--controle-sombra);
+}
+input[type="radio"]:checked {
+  background: radial-gradient(circle, #fff 0 3.5px, var(--destaque) 4px);
+  box-shadow: var(--controle-sombra);
+}
+input[type="checkbox"]:not([role="switch"]):active,
+input[type="radio"]:active {
+  filter: brightness(0.92);
+}
+
+/* ---------- chave ---------- */
+input[role="switch"] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 42px;
+  height: 26px;
+  margin: 0;
+  border-radius: 13px;
+  background: var(--campo);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+input[role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s;
+}
+input[role="switch"]:checked {
+  background: var(--ok-borda);
+}
+input[role="switch"]:checked::after {
+  transform: translateX(16px);
+}
+
+input:disabled,
+select:disabled,
+.botao:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---------- lista (select) ---------- */
+select {
+  appearance: none;
+  box-sizing: border-box;
+  flex: none;
+  height: 30px;
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 0 28px 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--controle) var(--setas-cinza) right 9px center / 9px no-repeat;
+  box-shadow: inset 0 0 0 0.5px var(--controle-borda), var(--controle-sombra);
+  color: var(--texto);
+  font: inherit;
+  cursor: pointer;
+}
+@supports (appearance: base-select) {
+  /* O botao: o texto da escolhida e as setas num quadradinho azul, como no Mac */
+  select {
+    appearance: base-select;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 4px 0 10px;
+    background-image: none;
+  }
+  select::picker-icon {
+    content: "";
+    flex: none;
+    width: 18px;
+    height: 20px;
+    border-radius: 5px;
+    background: var(--destaque)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 8px no-repeat;
+    transition: none;
+  }
+  select:open::picker-icon {
+    rotate: none;
+  }
+  /* O menu: fosco, cantos redondos, a escolhida com o visto */
+  ::picker(select) {
+    appearance: base-select;
+    box-sizing: border-box;
+    min-width: anchor-size(width);
+    margin: 4px 0;
+    padding: 5px;
+    border: 0.5px solid var(--menu-borda);
+    border-radius: 10px;
+    background: var(--menu);
+    backdrop-filter: blur(24px) saturate(1.6);
+    box-shadow: var(--menu-sombra);
+    color: var(--texto);
+    opacity: 1;
+    transition: opacity 0.12s, overlay 0.12s allow-discrete, display 0.12s allow-discrete;
+  }
+  @starting-style {
+    select:open::picker(select) {
+      opacity: 0;
+    }
+  }
+  option {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    padding: 2px 14px 2px 6px;
+    border-radius: 6px;
+    background: none;
+    font-weight: normal;
+    cursor: default;
+    white-space: nowrap;
+  }
+  option::checkmark {
+    content: "✓";
+    width: 14px;
+    text-align: center;
+    font-weight: 600;
+  }
+  option:not(:checked)::checkmark {
+    visibility: hidden;
+  }
+  option:hover,
+  option:focus-visible {
+    background: var(--destaque);
+    color: #fff;
+    outline: none;
+  }
+  option:disabled {
+    background: none;
+    color: var(--texto-fraco);
+  }
+}
+
+/* ---------- botao ---------- */
+.botao {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  cursor: pointer;
+}
+.botao:hover {
+  background: var(--destaque-fraco);
+}
+.botao.principal {
+  background: var(--destaque);
+  color: #fff;
+}
+.botao.perigo {
+  background: var(--erro-borda);
+  color: #fff;
+}
+.botao.principal:hover,
+.botao.perigo:hover {
+  filter: brightness(1.08);
+}
+
+/* ---------- foco pelo teclado ---------- */
+select:focus-visible,
+input:focus-visible,
+.botao:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  input,
+  input::after {
+    transition: none !important;
+  }
+}
+@supports (appearance: base-select) {
+  @media (prefers-reduced-motion: reduce) {
+    ::picker(select) {
+      transition: none !important;
+    }
+  }
+}
