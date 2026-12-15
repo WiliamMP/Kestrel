@@ -38,6 +38,7 @@
     "allow-sincronia-estado",
     "allow-excluir-espaco",
     "allow-configurar",
+    "allow-definir-tema",
     "allow-janela-anonima",
     "allow-cancelar-download",
     "allow-abrir-download",

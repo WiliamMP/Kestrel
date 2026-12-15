@@ -288,7 +288,8 @@ export default function App() {
   const layout = useRef("");
   /** Largura da janela (a barra cobre a janela toda): posiciona a divisoria */
   const [largura, setLargura] = useState(window.innerWidth);
-  /** Tema do Windows: o Mica por baixo da cor da pagina muda com ele */
+  /** Tema do Windows ou o escolhido nas Configuracoes (definir_tema muda o prefers-color-scheme
+   *  da barra tambem): o Mica por baixo da cor da pagina muda com ele */
   const [sistemaEscuro, setSistemaEscuro] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   useLayoutEffect(() => void document.documentElement.classList.toggle("escuro", sistemaEscuro || ANONIMA), [sistemaEscuro]);
   const divisoriaPendente = useRef<number | null>(null);
@@ -339,6 +340,7 @@ export default function App() {
       }),
     [config.bloquear, config.dormirMin, config.confirmarSenha, config.fachadas],
   );
+  useEffect(() => void invoke("definir_tema", { tema: config.tema }), [config.tema]);
   // A foto nunca fica presa: pagina lenta ou que nao termina de carregar
   useEffect(() => {
     if (!foto || foto.saindo) return;
@@ -1732,7 +1734,8 @@ export default function App() {
   );
 
   // A barra (e a coluna de abas, que herda) pega a cor da pagina; o texto vira claro ou escuro com ela
-  const tom = ANONIMA ? null : tomDaBarra(abaAtiva?.cor, sistemaEscuro); // anonima: sempre o tom proprio
+  // anonima: sempre o tom proprio; sem a cor do site: a do tema
+  const tom = ANONIMA || !config.corDoSite ? null : tomDaBarra(abaAtiva?.cor, sistemaEscuro);
   const classeTom = tom ? (tom.escuro ? " tom-escuro" : " tom-claro") : "";
 
   return (

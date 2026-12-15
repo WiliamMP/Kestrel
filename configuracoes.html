@@ -66,6 +66,18 @@
         <li class="item"><label><input type="radio" name="restaurar" value="0" /> Abrir uma nova aba</label></li>
       </ul>
 
+      <h2>Aparência</h2>
+      <ul class="grupo">
+        <li class="item">
+          <label for="tema">Tema<small>Vale para a barra, as páginas do Kestrel e os sites que têm versão clara e escura</small></label>
+          <select id="tema"></select>
+        </li>
+        <li class="item">
+          <label for="cor-do-site">Barra com a cor do site<small>A barra pega a cor do topo da página aberta. Desligado, fica sempre na cor do tema.</small></label>
+          <input type="checkbox" role="switch" id="cor-do-site" />
+        </li>
+      </ul>
+
       <h2>Abas</h2>
       <ul class="grupo">
         <li class="item">
@@ -85,7 +97,7 @@
       <h2>Privacidade</h2>
       <ul class="grupo">
         <li class="item">
-          <label for="bloquear">Bloquear anúncios e rastreadores<small>Barra os anúncios e esconde o espaço deles na página, com as listas EasyList, EasyPrivacy e EasyList Portuguese (atualizadas a cada 4 dias). Vale para as páginas carregadas depois da mudança.</small></label>
+          <label for="bloquear">Bloquear anúncios e rastreadores<small>Barra os anúncios e esconde o espaço deles na página, com as listas EasyList, EasyPrivacy, EasyList Portuguese e as do uBlock Origin (atualizadas a cada 4 dias). No YouTube, tira também os anúncios dos vídeos, com os scripts do uBlock Origin Lite (atualizados todo dia). Vale para as páginas carregadas depois da mudança.</small></label>
           <input type="checkbox" role="switch" id="bloquear" />
         </li>
         <li class="item">

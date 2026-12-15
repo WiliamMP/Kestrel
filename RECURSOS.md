@@ -28,7 +28,8 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 - **Sugestões** do histórico e dos favoritos enquanto digita, com autocompletar.
 - **Paleta de comandos (Ctrl+K)**: trocar de aba, rodar ações do navegador ou abrir favorito, histórico, aba aberta em outro computador (sincronização), endereço ou busca. (`paleta.ts`)
 - **Selos na barra**: cadeado (https), zoom fora de 100%, chave (há senha salva para o site), estrela (favorito), traduzir, escudo (quantos anúncios foram bloqueados) e "Adicionar ao Kestrel" na Chrome Web Store.
-- **Cor da página**: a barra adapta a cor à página aberta, sobre o Mica do Windows 11. (`cor.js`, `tom.ts`)
+- **Cor da página**: a barra adapta a cor à página aberta, sobre o Mica do Windows 11: a theme-color do site ou o fundo do topo (cor ou primeira cor de um degradê). Sem fundo, o que o navegador pinta (escuro com `color-scheme: dark`); página invertida por filtro vai invertida. Dá para desligar nas Configurações ("Barra com a cor do site"). (`cor.js`, `tom.ts`)
+- **Tema**: do Windows, claro ou escuro (Configurações > Aparência). Vale para a barra, as janelas e páginas do Kestrel e o `prefers-color-scheme` dos sites, em todos os espaços e na anônima. (`definir_tema` e `aplicar_tema` no `main.rs`)
 - **Atualização do navegador**: ícone ao lado do minimizar quando há versão nova; pode baixar sozinho ao abrir (Configurações). (`atualizacao.ts`, release no GitHub Actions)
 
 ## Navegação
@@ -51,7 +52,7 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 - **Organizar favoritos (Ctrl+Shift+O, menu ⋮, paleta, "Organizar" na nova aba)**: pastas ao lado (com pastas dentro de pastas), editar nome, endereço e pasta, arrastar para reordenar ou para outra pasta, pesquisar, renomear e excluir pasta (com Desfazer), importar o HTML do Chrome, Edge ou Firefox e exportar no mesmo formato (vai para Downloads). Pasta nova: digitar o nome ao editar (`/` para subpasta). (`favoritos.html`, `pagina-favoritos.ts`)
 - **Importar do Chrome ou do Edge** (Configurações): favoritos e histórico (3.000 endereços mais recentes) direto do perfil escolhido, sem repetir o que já existe; senhas só do Edge, direto para o cofre. As senhas do Chrome novo (v20) são presas a ele: para elas, o CSV. Lê o SQLite pela `winsqlite3.dll` do Windows. (`importar.rs`, `importar.ts`)
 - **Downloads (Ctrl+J)**: lista na barra com progresso, cancelar, abrir e mostrar na pasta. (`downloads.rs`, `downloads.ts`)
-- **Configurações**: sincronização, navegador padrão, mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para liberar a memória das abas, vídeos e chats ao clicar, bloqueio de anúncios, senha do Windows para preencher, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)
+- **Configurações**: sincronização, tema e cor do site na barra, navegador padrão, mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para liberar a memória das abas, vídeos e chats ao clicar, bloqueio de anúncios, senha do Windows para preencher, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)
 
 ## Senhas
 
@@ -71,7 +72,8 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 ## Privacidade
 
-- **Bloqueio de anúncios e rastreadores** com o motor do Brave (crate `adblock`): EasyList, EasyPrivacy, EasyList Portuguese e uBlock Unbreak, mais a lista de domínios do app (`listas/anuncios.txt`). Barra os pedidos por domínio, caminho e tipo (script, imagem, iframe...) e esconde o espaço dos anúncios na página: seletores do site e genéricos pelas classes/ids que aparecem, inclusive os que chegam depois. As listas são baixadas na primeira vez e a cada 4 dias; o motor montado fica salvo e abre rápido. Ainda não roda os scriptlets do uBlock (anúncios do YouTube) nem regras procedurais (`:has-text`). (`bloqueio.rs`, `cosmetico.js`)
+- **Bloqueio de anúncios e rastreadores** com o motor do Brave (crate `adblock`): EasyList, EasyPrivacy, EasyList Portuguese, uBlock filters, uBlock Quick fixes e uBlock Unbreak, mais a lista de domínios do app (`listas/anuncios.txt`). Barra os pedidos por domínio, caminho, tipo (script, imagem, iframe...) e método (GET, POST) e esconde o espaço dos anúncios na página: seletores do site e genéricos pelas classes/ids que aparecem, inclusive os que chegam depois. As listas são baixadas na primeira vez e a cada 4 dias; o motor montado fica salvo e abre rápido. Ainda não roda regras procedurais (`:has-text`). (`bloqueio.rs`, `cosmetico.js`)
+- **Anúncios do YouTube**: os scriptlets do uBlock Origin (o mesmo código e as mesmas regras do uBlock Origin Lite) entram nas páginas do YouTube (youtube.com, youtube-nocookie.com, youtubekids.com) antes dos scripts delas e tiram os anúncios dos dados que o player recebe, inclusive ao trocar de vídeo dentro do site. Os três arquivos (funções, regras da lista uBlock filters e fim) vêm do repositório do uBlock Origin Lite no GitHub, ao abrir e todo dia, e só valem se forem da mesma versão. A aba registra o script no WebView2 quando começa a navegar para o YouTube e tira quando vai para outro site: as outras abas não carregam nada a mais. Vídeo do YouTube embutido em outro site não tem. (`scriptlets.rs`, `NavigationStarting` no `nativo.rs`)
 - **Vídeos e chats embutidos ao clicar** (Configurações, ligado por padrão): o vídeo do YouTube dentro de uma página vira uma imagem leve (miniatura e botão de play, no mesmo tamanho); o player de verdade, que abre outro processo de ~100 MB, só carrega no clique e já começa a tocar. O chat de atendimento do site (Intercom, Zendesk, Tawk.to, Crisp, JivoChat, Drift, LiveChat, Tidio, HubSpot, Freshchat) fica segurado e no lugar aparece um botão redondo; o clique carrega o chat, tenta abrir a conversa e libera o chat daquele site até fechar o navegador. (`fachada.rs`, `fachada.js`, `nativo.rs`)
 - **Tradução da página** pelo Google Tradutor, oferecida quando o idioma é outro. A aba não ganha acesso de rede: quem fala com o tradutor é a barra. (`traducao.rs`, `traduzir.js`, `traducao.ts`)
 - **Permissões por site**: quando um site pede câmera, microfone, localização, notificações (e outros), a barra pergunta embaixo do endereço (Permitir, Bloquear, ou fechar = bloqueia só desta vez). A escolha fica guardada no perfil do espaço; as Configurações listam o que cada espaço guardou e redefinem. Autoplay fica com o WebView2. (`permissoes.rs`, `permissoes.ts`)
@@ -88,6 +90,6 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 ## Ainda não tem
 
-As listas combinadas estão feitas: reabrir aba, navegador padrão, limpar dados, permissões, importar do Chrome e do Edge, imprimir e salvar, modo leitura, picture-in-picture; depois sincronização, senha forte no cadastro, verificar senhas e exportar senhas.
+As listas combinadas estão feitas: reabrir aba, navegador padrão, limpar dados, permissões, importar do Chrome e do Edge, imprimir e salvar, modo leitura, picture-in-picture; depois sincronização, senha forte no cadastro, verificar senhas, exportar senhas e anúncios do YouTube.
 
-- **Anúncios do YouTube**: a decidir. Precisa dos scriptlets do uBlock (lista "uBlock filters" e os recursos do Brave), injetados antes dos scripts da página.
+- **Scriptlets do uBlock nos outros sites**: hoje só no YouTube. Valeria para sites que barram quem usa bloqueador, ao custo de carregar uns 700 KB de script em cada página.

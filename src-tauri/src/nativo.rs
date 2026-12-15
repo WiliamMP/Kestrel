@@ -163,7 +163,9 @@ fn pedido_bloqueado(
         }
         _ => uri.to_owned(),
     };
-    Ok(bloqueio::bloquear(uri, &pagina, bloqueio::tipo(contexto, principal)))
+    let mut metodo = PWSTR::null();
+    unsafe { args.Request()?.Method(&mut metodo)? };
+    Ok(bloqueio::bloquear(uri, &pagina, bloqueio::tipo(contexto, principal), &take_pwstr(metodo)))
 }
 
 pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: bool) {
@@ -174,6 +176,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
         let ambiente = pw.environment();
         let Ok(core) = controller.CoreWebView2() else { return };
         let mut token = 0i64;
+        crate::aplicar_tema(&core); // espaco e anonima tem perfil proprio
 
         // Frame principal da aba: liga os processos do WebView2 a aba (painel de memoria)
         if let Ok(core20) = core.cast::<ICoreWebView2_20>() {
@@ -424,12 +427,18 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
 
         // Pagina nova zera o contador de bloqueados
         let (a, i) = (app.clone(), id.clone());
+        // Scriptlets do YouTube registrados nesta aba (scriptlets.rs)
+        let scriptlets = std::sync::Arc::new(std::sync::Mutex::new(crate::scriptlets::Registro::default()));
         let _ = core.add_NavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            &NavigationStartingEventHandler::create(Box::new(move |wv, args| {
                 if let Some(args) = args {
                     let mut uri = PWSTR::null();
                     args.Uri(&mut uri)?;
-                    *navegando.lock().unwrap() = take_pwstr(uri);
+                    let uri = take_pwstr(uri);
+                    if let Some(wv) = wv {
+                        crate::scriptlets::navegando(&wv, &scriptlets, &uri, crate::BLOQUEAR.load(Ordering::Relaxed));
+                    }
+                    *navegando.lock().unwrap() = uri;
                 }
                 a.state::<Estado>().bloqueados.lock().unwrap().insert(i.clone(), 0);
                 senhas::esconder_popup(&a);

@@ -1,5 +1,5 @@
 // Pagina de Configuracoes. Abre numa aba, na origem do app: grava no localStorage da barra e
-// a barra aplica pelo evento storage (a busca, o bloqueio, o tempo de dormir, a lateral e a atualizacao).
+// a barra aplica pelo evento storage (a busca, o bloqueio, o tempo de dormir, a lateral, o tema e a atualizacao).
 // As extensoes vao por pedido e resposta, tambem pelo localStorage (extensoes.ts).
 import { BUSCAS, type Busca } from "./endereco.ts";
 import * as C from "./config.ts";
@@ -22,10 +22,13 @@ const lateral = $<HTMLInputElement>("lateral");
 const bloquear = $<HTMLInputElement>("bloquear");
 const confirmarSenha = $<HTMLInputElement>("confirmar-senha");
 const fachadas = $<HTMLInputElement>("fachadas");
+const tema = $<HTMLSelectElement>("tema");
+const corDoSite = $<HTMLInputElement>("cor-do-site");
 const atualizar = $<HTMLInputElement>("atualizar");
 const restaurar = [...document.querySelectorAll<HTMLInputElement>("input[name=restaurar]")];
 
 for (const [id, b] of Object.entries(BUSCAS)) busca.add(new Option(b.nome, id));
+for (const [id, nome] of Object.entries(C.TEMAS)) tema.add(new Option(nome, id));
 for (const m of C.DORMIR) dormir.add(new Option(m === 0 ? "Nunca" : m < 60 ? `${m} minutos` : "1 hora", String(m)));
 
 function mostrar() {
@@ -35,6 +38,8 @@ function mostrar() {
   bloquear.checked = c.bloquear;
   confirmarSenha.checked = c.confirmarSenha;
   fachadas.checked = c.fachadas;
+  tema.value = c.tema;
+  corDoSite.checked = c.corDoSite;
   atualizar.checked = c.atualizarSozinho;
   for (const r of restaurar) r.checked = r.value === (c.restaurar ? "1" : "0");
   lateral.checked = localStorage.getItem(CHAVE_VERTICAL) === "1";
@@ -50,6 +55,8 @@ dormir.onchange = () => gravar({ dormirMin: Number(dormir.value) as C.Config["do
 bloquear.onchange = () => gravar({ bloquear: bloquear.checked });
 confirmarSenha.onchange = () => gravar({ confirmarSenha: confirmarSenha.checked });
 fachadas.onchange = () => gravar({ fachadas: fachadas.checked });
+tema.onchange = () => gravar({ tema: tema.value as C.Tema });
+corDoSite.onchange = () => gravar({ corDoSite: corDoSite.checked });
 atualizar.onchange = () => gravar({ atualizarSozinho: atualizar.checked });
 for (const r of restaurar) r.onchange = () => gravar({ restaurar: r.value === "1" });
 lateral.onchange = () => localStorage.setItem(CHAVE_VERTICAL, lateral.checked ? "1" : "0");

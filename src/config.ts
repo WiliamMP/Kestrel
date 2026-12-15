@@ -5,6 +5,9 @@ import { BUSCAS, type Busca } from "./endereco.ts";
 export const CHAVE = "config";
 /** Minutos ate a aba fora de vista dormir; 0 = nunca */
 export const DORMIR = [5, 15, 30, 60, 0] as const;
+/** Tema da barra, das paginas do app e o que os sites recebem (prefers-color-scheme) */
+export const TEMAS = { sistema: "Do Windows", claro: "Claro", escuro: "Escuro" } as const;
+export type Tema = keyof typeof TEMAS;
 
 export type Config = {
   busca: Busca;
@@ -19,9 +22,12 @@ export type Config = {
   confirmarSenha: boolean;
   /** Video do YouTube embutido e chat de atendimento so carregam ao clicar (fachada.rs) */
   fachadas: boolean;
+  tema: Tema;
+  /** A barra pega a cor do topo da pagina aberta (cor.js) */
+  corDoSite: boolean;
 };
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -41,5 +47,7 @@ export function ler(json: string | null): Config {
     atualizarSozinho: de("atualizarSozinho", (v) => typeof v === "boolean"),
     confirmarSenha: de("confirmarSenha", (v) => typeof v === "boolean"),
     fachadas: de("fachadas", (v) => typeof v === "boolean"),
+    tema: de("tema", (v) => typeof v === "string" && Object.hasOwn(TEMAS, v)),
+    corDoSite: de("corDoSite", (v) => typeof v === "boolean"),
   };
 }

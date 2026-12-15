@@ -23,6 +23,7 @@ mod som;
 mod memoria;
 mod nativo;
 mod senhas;
+mod scriptlets;
 mod sincronia;
 mod traducao;
 
@@ -30,7 +31,7 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
         Mutex,
     },
     time::Instant,
@@ -393,6 +394,7 @@ fn janela_nova(
         popup = popup.data_directory(p);
     }
     let popup = popup
+        .theme(tema_da_janela())
         .browser_extensions_enabled(true)
         .incognito(privada)
         .window_features(features)
@@ -739,6 +741,54 @@ fn janela_anonima() -> Result<(), String> {
     std::process::Command::new(exe).arg(ARG_ANONIMA).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Tema escolhido nas Configuracoes: 0 = o do Windows, 1 = claro, 2 = escuro
+static TEMA: AtomicU8 = AtomicU8::new(0);
+
+/// Tema das janelas (Mica, barra de titulo); None = o do Windows
+pub fn tema_da_janela() -> Option<tauri::Theme> {
+    match TEMA.load(Ordering::Relaxed) {
+        1 => Some(tauri::Theme::Light),
+        2 => Some(tauri::Theme::Dark),
+        _ => None,
+    }
+}
+
+/// Os sites e as paginas do app recebem o tema (prefers-color-scheme) do perfil do WebView2.
+/// Cada espaco e a anonima tem o seu: a aba nova tambem passa aqui (nativo::ligar_eventos).
+pub fn aplicar_tema(core: &ICoreWebView2) {
+    let esquema = match TEMA.load(Ordering::Relaxed) {
+        1 => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+        2 => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+        _ => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO,
+    };
+    if let Ok(perfil) = core.cast::<ICoreWebView2_13>().and_then(|c| unsafe { c.Profile() }) {
+        let _ = unsafe { perfil.SetPreferredColorScheme(esquema) };
+    }
+}
+
+/// Tema escolhido nas Configuracoes: "sistema", "claro" ou "escuro"
+#[tauri::command]
+fn definir_tema(app: AppHandle, tema: String) {
+    let t = match tema.as_str() {
+        "claro" => 1,
+        "escuro" => 2,
+        _ => 0,
+    };
+    if TEMA.swap(t, Ordering::Relaxed) == t {
+        return;
+    }
+    for w in app.windows().values() {
+        let _ = w.set_theme(tema_da_janela());
+    }
+    for wv in app.webviews().values() {
+        let _ = wv.with_webview(|pw| {
+            if let Ok(core) = unsafe { pw.controller().CoreWebView2() } {
+                aplicar_tema(&core);
+            }
+        });
+    }
+}
+
 #[tauri::command]
 fn configurar(bloquear: bool, dormir_min: u32, confirmar_senha: bool, fachadas: Option<bool>) {
     BLOQUEAR.store(bloquear, Ordering::Relaxed);
@@ -816,6 +866,7 @@ fn main() {
             senhas::sair_da_lista,
             excluir_espaco,
             configurar,
+            definir_tema,
             janela_anonima,
             devtools,
             extensoes::extensoes,

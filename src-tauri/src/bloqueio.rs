@@ -1,6 +1,8 @@
 // Bloqueio de anuncios e rastreadores com o motor do Brave (crate adblock): regras das listas
-// EasyList, EasyPrivacy, EasyList Portuguese e uBlock Unbreak (excecoes que evitam quebrar
-// sites), mais a lista de dominios do Peter Lowe que vem no app (listas/anuncios.txt).
+// EasyList, EasyPrivacy, EasyList Portuguese, uBlock filters, uBlock Quick fixes e uBlock
+// Unbreak (excecoes que evitam quebrar sites), mais a lista de dominios do Peter Lowe que vem
+// no app (listas/anuncios.txt). Os scriptlets do uBlock (anuncios do YouTube) ficam em
+// scriptlets.rs.
 // - Rede: cada pedido da pagina passa por `bloquear` (nativo.rs, WebResourceRequested).
 // - Esconder: o cosmetico.js pede os seletores do site e os das classes/ids que aparecem na
 //   pagina; o espaco do anuncio some (display: none).
@@ -25,10 +27,14 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 static LISTA: &str = include_str!("../listas/anuncios.txt");
 
 /// Baixadas e guardadas em <pasta>/listas/<nome>.txt
-pub const LISTAS: [(&str, &str); 4] = [
+pub const LISTAS: [(&str, &str); 6] = [
     ("easylist", "https://easylist.to/easylist/easylist.txt"),
     ("easyprivacy", "https://easylist.to/easylist/easyprivacy.txt"),
     ("easylistportuguese", "https://easylist-downloads.adblockplus.org/easylistportuguese.txt"),
+    // As do uBlock: regras de rede e de esconder do YouTube e de outros sites (os +js(...) delas
+    // nao rodam aqui; os scriptlets vem prontos do uBlock Origin Lite, scriptlets.rs)
+    ("ublock-filters", "https://ublockorigin.github.io/uAssets/filters/filters.txt"),
+    ("ublock-quick-fixes", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt"),
     ("ublock-unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.txt"),
 ];
 const VALIDADE: Duration = Duration::from_secs(4 * 24 * 60 * 60);
@@ -112,18 +118,18 @@ pub fn tipo(contexto: COREWEBVIEW2_WEB_RESOURCE_CONTEXT, principal: bool) -> &'s
     }
 }
 
-fn decidir(m: &Engine, url: &str, pagina: &str, tipo: &str) -> bool {
-    Request::new(url, pagina, tipo, "get").is_ok_and(|r| m.check_network_request(&r).should_block())
+fn decidir(m: &Engine, url: &str, pagina: &str, tipo: &str, metodo: &str) -> bool {
+    Request::new(url, pagina, tipo, metodo).is_ok_and(|r| m.check_network_request(&r).should_block())
 }
 
 /// O pedido deve ser barrado? `pagina`: endereco da pagina da aba (decide o que e de terceiros
-/// e as regras so de um site).
-pub fn bloquear(url: &str, pagina: &str, tipo: &str) -> bool {
+/// e as regras so de um site). `metodo`: GET, POST... (regras com $method).
+pub fn bloquear(url: &str, pagina: &str, tipo: &str, metodo: &str) -> bool {
     if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("ws")) {
         return false;
     }
     match motor() {
-        Some(m) => decidir(&m, url, pagina, tipo),
+        Some(m) => decidir(&m, url, pagina, tipo, metodo),
         None => url_bloqueada(url),
     }
 }
@@ -236,7 +242,8 @@ fn remontar(pasta: &Path) {
     trocar_motor(m);
 }
 
-async fn baixar(cliente: &reqwest::Client, url: &str) -> Result<String, String> {
+/// Texto de ate MAX_LISTA bytes
+pub async fn baixar_texto(cliente: &reqwest::Client, url: &str) -> Result<String, String> {
     let mut r = cliente.get(url).timeout(Duration::from_secs(60)).send().await.map_err(|e| e.to_string())?;
     if !r.status().is_success() {
         return Err(format!("respondeu {}", r.status()));
@@ -248,7 +255,11 @@ async fn baixar(cliente: &reqwest::Client, url: &str) -> Result<String, String> 
             return Err("lista grande demais".into());
         }
     }
-    let texto = String::from_utf8(bytes).map_err(|_| "lista nao e texto".to_string())?;
+    String::from_utf8(bytes).map_err(|_| "nao e texto".to_string())
+}
+
+async fn baixar(cliente: &reqwest::Client, url: &str) -> Result<String, String> {
+    let texto = baixar_texto(cliente, url).await?;
     lista_valida(&texto).then_some(texto).ok_or_else(|| "nao parece uma lista de filtros".into())
 }
 
@@ -279,9 +290,12 @@ async fn atualizar_listas(pasta: &Path) -> bool {
 /// anonima so le o que a normal baixou.
 pub fn iniciar(pasta: PathBuf, atualizar: bool) {
     let p = pasta.clone();
-    let pronto = tauri::async_runtime::spawn_blocking(move || match carregar_salvo(&p) {
-        Some(m) => trocar_motor(m),
-        None => remontar(&p),
+    let pronto = tauri::async_runtime::spawn_blocking(move || {
+        crate::scriptlets::carregar(&p);
+        match carregar_salvo(&p) {
+            Some(m) => trocar_motor(m),
+            None => remontar(&p),
+        }
     });
     if !atualizar {
         return;
@@ -292,6 +306,7 @@ pub fn iniciar(pasta: PathBuf, atualizar: bool) {
         let espera = if ler_listas(&pasta).is_empty() { 3 } else { 60 };
         tokio::time::sleep(Duration::from_secs(espera)).await;
         loop {
+            crate::scriptlets::atualizar(&pasta).await;
             if vencidas(&pasta, SystemTime::now()) && atualizar_listas(&pasta).await {
                 let p = pasta.clone();
                 let _ = tauri::async_runtime::spawn_blocking(move || remontar(&p)).await;
@@ -325,18 +340,32 @@ mod testes {
     fn rede() {
         let m = montar(&[REGRAS.to_string()]);
         let pagina = "https://noticias.example/materia";
-        assert!(decidir(&m, "https://anuncios.example/x.js", pagina, "script"));
-        assert!(!decidir(&m, "https://anuncios.example/permitido.js", pagina, "script"));
+        assert!(decidir(&m, "https://anuncios.example/x.js", pagina, "script", "GET"));
+        assert!(!decidir(&m, "https://anuncios.example/permitido.js", pagina, "script", "GET"));
         // Por caminho e tipo: so imagem de terceiro
-        assert!(decidir(&m, "https://cdn.example/banner/a.png", pagina, "image"));
-        assert!(!decidir(&m, "https://cdn.example/banner/a.js", pagina, "script"));
-        assert!(!decidir(&m, "https://noticias.example/banner/a.png", pagina, "image"));
+        assert!(decidir(&m, "https://cdn.example/banner/a.png", pagina, "image", "GET"));
+        assert!(!decidir(&m, "https://cdn.example/banner/a.js", pagina, "script", "GET"));
+        assert!(!decidir(&m, "https://noticias.example/banner/a.png", pagina, "image", "GET"));
         // So iframe: a pagina aberta de proposito passa
-        assert!(decidir(&m, "https://site.example/ads/frame.html", pagina, "sub_frame"));
-        assert!(!decidir(&m, "https://site.example/ads/frame.html", "https://site.example/ads/frame.html", "document"));
+        assert!(decidir(&m, "https://site.example/ads/frame.html", pagina, "sub_frame", "GET"));
+        assert!(!decidir(&m, "https://site.example/ads/frame.html", "https://site.example/ads/frame.html", "document", "GET"));
         // A lista de dominios do app continua valendo
-        assert!(decidir(&m, "https://ad.doubleclick.net/x", pagina, "image"));
-        assert!(!decidir(&m, "https://noticias.example/foto.jpg", pagina, "image"));
+        assert!(decidir(&m, "https://ad.doubleclick.net/x", pagina, "image", "GET"));
+        assert!(!decidir(&m, "https://noticias.example/foto.jpg", pagina, "image", "GET"));
+    }
+
+    #[test]
+    fn regras_do_ublock() {
+        let regras = "! Title: uBlock\n||www.youtube.com/youtubei/v1/player?$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/\n||rastro.example/coleta$xhr,method=post\nwww.youtube.com##+js(set, ytInitialPlayerResponse.adPlacements, undefined)\n";
+        let m = montar(&[regras.to_string()]);
+        let yt = "https://www.youtube.com/watch?v=x";
+        // replace= nao existe aqui: a regra cai inteira (nao vira um bloqueio do player)
+        assert!(!decidir(&m, "https://www.youtube.com/youtubei/v1/player?key=1", yt, "xmlhttprequest", "POST"));
+        // $method: so o POST
+        assert!(decidir(&m, "https://rastro.example/coleta", yt, "xmlhttprequest", "POST"));
+        assert!(!decidir(&m, "https://rastro.example/coleta", yt, "xmlhttprequest", "GET"));
+        // +js(...) nao vira seletor de esconder
+        assert!(do_site(&m, yt).0.is_empty());
     }
 
     #[test]
@@ -383,7 +412,7 @@ mod testes {
         let m = montar(&ler_listas(&pasta));
         salvar(&pasta, &m);
         let salvo = carregar_salvo(&pasta).expect("motor salvo");
-        assert!(decidir(&salvo, "https://anuncios.example/x.js", "https://a.example/", "script"));
+        assert!(decidir(&salvo, "https://anuncios.example/x.js", "https://a.example/", "script", "GET"));
         fs::write(pasta.join("motor.versao"), "0.0.0").unwrap();
         assert!(carregar_salvo(&pasta).is_none(), "outra versao monta de novo");
         let _ = fs::remove_dir_all(&pasta);

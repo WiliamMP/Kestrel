@@ -647,6 +647,7 @@ pub async fn abrir_sincronia(app: AppHandle) -> Result<(), String> {
     janela
         .browser_extensions_enabled(true) // igual as abas (mesma pasta do WebView2)
         .title("Sincronização")
+        .theme(crate::tema_da_janela())
         .inner_size(640.0, 680.0)
         .min_inner_size(480.0, 420.0)
         .background_color(if claro { tauri::webview::Color(245, 245, 247, 255) } else { tauri::webview::Color(28, 28, 30, 255) })

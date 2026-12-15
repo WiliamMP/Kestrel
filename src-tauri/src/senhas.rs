@@ -1298,6 +1298,7 @@ pub async fn abrir_senhas(app: AppHandle) -> Result<(), String> {
     janela
         .browser_extensions_enabled(true) // igual as abas (mesma pasta do WebView2)
         .title("Senhas")
+        .theme(crate::tema_da_janela())
         .inner_size(860.0, 620.0)
         .min_inner_size(520.0, 360.0)
         .background_color(if claro {
