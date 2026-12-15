@@ -5,9 +5,9 @@ import * as F from "./favoritos.ts";
 import * as H from "./historico.ts";
 
 export type TipoItem = "aba" | "acao" | "favorito" | "historico" | "remota" | "ir" | "busca";
-/** alvo: id da aba (aba), nome da acao (acao) ou URL (o resto) */
-export type ItemPaleta = { tipo: TipoItem; titulo: string; detalhe: string; alvo: string };
-export type AbaPaleta = { id: string; titulo: string; url: string };
+/** alvo: id da aba (aba), nome da acao (acao) ou URL (o resto). `janela`: aba de outra janela. */
+export type ItemPaleta = { tipo: TipoItem; titulo: string; detalhe: string; alvo: string; janela?: string };
+export type AbaPaleta = { id: string; titulo: string; url: string; janela?: string };
 /** Aba aberta em outro computador (sincronizacao): `onde` = nome do computador */
 export type AbaRemota = { titulo: string; url: string; onde: string };
 
@@ -22,6 +22,8 @@ export const ACOES = [
   { alvo: "nova-janela", titulo: "Nova janela", detalhe: "Ctrl+N" },
   { alvo: "janela-anonima", titulo: "Nova janela anônima", detalhe: "Ctrl+Shift+N" },
   { alvo: "abas-laterais", titulo: "Abas na lateral", detalhe: "Coluna à esquerda (de novo: volta para cima)" },
+  { alvo: "recolher-lateral", titulo: "Recolher ou expandir a coluna de abas", detalhe: "Abas na lateral só com os ícones" },
+  { alvo: "barra-favoritos", titulo: "Barra de favoritos", detalhe: "Mostrar ou esconder (Ctrl+Shift+B)" },
   { alvo: "dividir", titulo: "Dividir a tela", detalhe: "Duas abas lado a lado (de novo: volta para uma)" },
   { alvo: "recarregar", titulo: "Recarregar a página", detalhe: "F5" },
   { alvo: "buscar", titulo: "Buscar na página", detalhe: "Ctrl+F" },
@@ -63,7 +65,7 @@ export function montarPaleta(
   const itens: ItemPaleta[] = [];
   for (const a of abas)
     if (tem(a.titulo + " " + a.url, termos))
-      itens.push({ tipo: "aba", titulo: a.titulo || H.urlCurta(a.url), detalhe: H.urlCurta(a.url), alvo: a.id });
+      itens.push({ tipo: "aba", titulo: a.titulo || H.urlCurta(a.url), detalhe: H.urlCurta(a.url), alvo: a.id, ...(a.janela ? { janela: a.janela } : {}) });
   for (const a of ACOES) if (tem(a.titulo, termos)) itens.push({ tipo: "acao", ...a });
   if (!t) return itens.slice(0, limite);
 

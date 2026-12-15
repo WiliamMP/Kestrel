@@ -1,6 +1,7 @@
 // Pagina de Configuracoes. Abre numa aba, na origem do app: grava no localStorage da barra e
 // a barra aplica pelo evento storage (a busca, o bloqueio, o tempo de dormir, a lateral, o tema e a atualizacao).
 // As extensoes vao por pedido e resposta, tambem pelo localStorage (extensoes.ts).
+// Como os Ajustes do Mac: secoes na lateral (uma por vez) e uma busca que procura em todas.
 import { BUSCAS, type Busca } from "./endereco.ts";
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
@@ -12,10 +13,117 @@ import * as Pm from "./permissoes.ts";
 import * as E from "./espacos.ts";
 import * as Im from "./importar.ts";
 import * as S from "./sincronia.ts";
+import * as Z from "./zoom.ts";
+import { combina, normalizar } from "./procurar-config.ts";
 import "./links-do-app.ts";
 
 const CHAVE_VERTICAL = "abas-na-lateral";
+const CHAVE_RECOLHIDA = "lateral-recolhida";
+const CHAVE_BARRA_FAVORITOS = "barra-favoritos";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// ---------- Secoes e busca ----------
+const secoes = [...document.querySelectorAll<HTMLElement>("section.secao")];
+const procurar = $<HTMLInputElement>("procurar");
+const nada = $<HTMLParagraphElement>("nada");
+const naLateral = new Map<HTMLElement, HTMLButtonElement>();
+let atual = secoes[0];
+
+for (const s of secoes) {
+  const svg = s.querySelector(":scope > svg.icone-secao")!;
+  const icone = () => {
+    const i = document.createElement("span");
+    i.className = "icone";
+    i.style.background = s.dataset.cor ?? "#8e8e93";
+    i.append(svg.cloneNode(true));
+    return i;
+  };
+  // Cabecalho: icone colorido e titulo
+  const h1 = s.querySelector("h1")!;
+  const cabecalho = document.createElement("div");
+  cabecalho.className = "cabecalho-secao";
+  h1.before(cabecalho);
+  cabecalho.append(icone(), h1);
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "item-secao";
+  b.append(icone(), s.dataset.nome ?? h1.textContent ?? "");
+  b.onclick = () => {
+    abrirSecao(s);
+    history.replaceState(null, "", `#${s.id}`);
+  };
+  const li = document.createElement("li");
+  li.append(b);
+  $<HTMLUListElement>("secoes").append(li);
+  naLateral.set(s, b);
+  svg.remove();
+}
+
+/** Mostra so esta secao (sai da busca) e, se pedido, rola ate um bloco dela */
+function abrirSecao(s: HTMLElement, alvo?: Element) {
+  atual = s;
+  if (procurar.value) procurar.value = "";
+  filtrar();
+  for (const [x, b] of naLateral) {
+    if (x === s) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  if (alvo && alvo !== s) alvo.scrollIntoView({ block: "start" });
+  else window.scrollTo(0, 0);
+}
+
+/** Endereco com #secao ou #algo-dentro-dela (o menu da barra abre #secao-limpar, #secao-extensoes) */
+function irParaEndereco() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  const alvo = id ? document.getElementById(id) : null;
+  const s = alvo?.closest<HTMLElement>("section.secao");
+  abrirSecao(s ?? atual, s ? alvo! : undefined);
+}
+
+/** Busca: cada item com o nome da secao e o titulo do bloco junto ("limpar cookies").
+ *  Blocos data-por-item (listas de sites e extensoes) mostram so os itens que combinam. */
+function filtrar() {
+  const q = procurar.value;
+  const buscando = normalizar(q) !== "";
+  document.body.classList.toggle("procurando", buscando);
+  let achou = false;
+  for (const s of secoes) {
+    let naSecao = false;
+    for (const bloco of s.querySelectorAll<HTMLElement>(".bloco")) {
+      const contexto = `${s.dataset.nome} ${bloco.querySelector("h2")?.textContent ?? ""} ${bloco.dataset.busca ?? ""}`;
+      const itens = [...bloco.querySelectorAll<HTMLElement>(".grupo > .item")];
+      const doItem = (li: HTMLElement) => combina(`${contexto} ${li.textContent} ${li.dataset.busca ?? ""}`, q);
+      const todos = !buscando || combina(contexto, q);
+      let mostrar = todos || itens.some(doItem);
+      const porItem = bloco.hasAttribute("data-por-item");
+      for (const li of itens) li.hidden = !todos && porItem && !doItem(li);
+      if (buscando && porItem && !todos) mostrar = itens.some((li) => !li.hidden);
+      bloco.hidden = !mostrar;
+      naSecao ||= mostrar;
+    }
+    s.hidden = buscando ? !naSecao : s !== atual;
+    naLateral.get(s)!.classList.toggle("sem-resultado", buscando && !naSecao);
+    achou ||= naSecao;
+  }
+  nada.hidden = !buscando || achou;
+  // So muda o texto quando muda: o observador das listas olha o <main>
+  const aviso = `Nenhuma configuração com “${q.trim()}”`;
+  if (nada.textContent !== aviso) nada.textContent = aviso;
+}
+
+procurar.oninput = () => {
+  filtrar();
+  window.scrollTo(0, 0);
+};
+procurar.onkeydown = (e) => {
+  if (e.key === "Escape" && procurar.value) {
+    e.preventDefault();
+    abrirSecao(atual);
+  }
+};
+window.addEventListener("hashchange", irParaEndereco);
+// Listas que chegam depois (permissoes, extensoes, zoom) tambem passam pela busca
+new MutationObserver(() => normalizar(procurar.value) && filtrar()).observe(document.querySelector("main")!, { childList: true, subtree: true });
 const busca = $<HTMLSelectElement>("busca");
 const dormir = $<HTMLSelectElement>("dormir");
 const lateral = $<HTMLInputElement>("lateral");
@@ -26,6 +134,10 @@ const tema = $<HTMLSelectElement>("tema");
 const corDoSite = $<HTMLInputElement>("cor-do-site");
 const atualizar = $<HTMLInputElement>("atualizar");
 const restaurar = [...document.querySelectorAll<HTMLInputElement>("input[name=restaurar]")];
+const recolhida = $<HTMLInputElement>("recolhida");
+const barraFavoritos = $<HTMLInputElement>("barra-favoritos");
+const preencher = $<HTMLInputElement>("preencher");
+const perguntarDownload = $<HTMLInputElement>("perguntar-download");
 
 for (const [id, b] of Object.entries(BUSCAS)) busca.add(new Option(b.nome, id));
 for (const [id, nome] of Object.entries(C.TEMAS)) tema.add(new Option(nome, id));
@@ -43,6 +155,12 @@ function mostrar() {
   atualizar.checked = c.atualizarSozinho;
   for (const r of restaurar) r.checked = r.value === (c.restaurar ? "1" : "0");
   lateral.checked = localStorage.getItem(CHAVE_VERTICAL) === "1";
+  // Recolher so vale com as abas na lateral
+  recolhida.checked = lateral.checked && localStorage.getItem(CHAVE_RECOLHIDA) === "1";
+  recolhida.disabled = !lateral.checked;
+  barraFavoritos.checked = localStorage.getItem(CHAVE_BARRA_FAVORITOS) === "1";
+  preencher.checked = c.preencherFormularios;
+  perguntarDownload.checked = c.perguntarDownload;
 }
 
 function gravar(mudanca: Partial<C.Config>) {
@@ -59,7 +177,58 @@ tema.onchange = () => gravar({ tema: tema.value as C.Tema });
 corDoSite.onchange = () => gravar({ corDoSite: corDoSite.checked });
 atualizar.onchange = () => gravar({ atualizarSozinho: atualizar.checked });
 for (const r of restaurar) r.onchange = () => gravar({ restaurar: r.value === "1" });
-lateral.onchange = () => localStorage.setItem(CHAVE_VERTICAL, lateral.checked ? "1" : "0");
+lateral.onchange = () => {
+  localStorage.setItem(CHAVE_VERTICAL, lateral.checked ? "1" : "0");
+  mostrar();
+};
+recolhida.onchange = () => localStorage.setItem(CHAVE_RECOLHIDA, recolhida.checked ? "1" : "0");
+barraFavoritos.onchange = () => localStorage.setItem(CHAVE_BARRA_FAVORITOS, barraFavoritos.checked ? "1" : "0");
+preencher.onchange = () => gravar({ preencherFormularios: preencher.checked });
+perguntarDownload.onchange = () => gravar({ perguntarDownload: perguntarDownload.checked });
+// A janela de senhas e da barra (como a de sincronizacao)
+$<HTMLButtonElement>("abrir-senhas").onclick = () => localStorage.setItem(C.PEDIDO_SENHAS, String(Date.now()));
+
+// Zoom por site (zoom.ts): Redefinir volta o site para 100%; a barra aplica nas abas abertas
+const listaZooms = $<HTMLUListElement>("zooms");
+function mostrarZooms() {
+  const zooms = Z.lerZooms(localStorage.getItem(Z.CHAVE_ZOOM));
+  const itens = Object.keys(zooms)
+    .sort()
+    .map((site) => {
+      const li = document.createElement("li");
+      li.className = "item";
+      const texto = document.createElement("span");
+      texto.className = "texto";
+      texto.append(site, Object.assign(document.createElement("small"), { textContent: `${Math.round(zooms[site] * 100)}%` }));
+      const botao = document.createElement("button");
+      botao.type = "button";
+      botao.className = "botao";
+      botao.textContent = "Redefinir";
+      botao.title = "Volta para 100%";
+      botao.onclick = () => {
+        const { [site]: _, ...resto } = Z.lerZooms(localStorage.getItem(Z.CHAVE_ZOOM));
+        localStorage.setItem(Z.CHAVE_ZOOM, JSON.stringify(resto));
+        mostrarZooms();
+      };
+      li.append(texto, botao);
+      return li;
+    });
+  if (!itens.length) {
+    const li = document.createElement("li");
+    li.className = "item";
+    const texto = document.createElement("span");
+    texto.className = "texto";
+    texto.append(
+      "Nenhum site com zoom próprio",
+      Object.assign(document.createElement("small"), {
+        textContent: "O zoom que você escolhe num site (Ctrl + roda do mouse, Ctrl + ou Ctrl −) vale para todas as páginas dele e volta nas próximas visitas. Os sites com zoom aparecem aqui.",
+      }),
+    );
+    li.append(texto);
+    itens.push(li);
+  }
+  listaZooms.replaceChildren(...itens);
+}
 
 // Sincronizacao: a janela propria cuida de tudo (a senha nao passa pelo localStorage); aqui so o
 // estado, que a barra espelha
@@ -296,6 +465,7 @@ const periodo = $<HTMLSelectElement>("periodo");
 const limparHistorico = $<HTMLInputElement>("limpar-historico");
 const limparCookies = $<HTMLInputElement>("limpar-cookies");
 const limparCache = $<HTMLInputElement>("limpar-cache");
+const limparFormularios = $<HTMLInputElement>("limpar-formularios");
 const botaoLimpar = $<HTMLButtonElement>("limpar");
 const estadoLimpeza = $<HTMLSpanElement>("limpar-estado");
 for (const p of L.PERIODOS) periodo.add(new Option(p.nome, p.id));
@@ -309,9 +479,9 @@ function terminouLimpeza(erros: string[]) {
 }
 
 function atualizarBotao() {
-  botaoLimpar.disabled = !limparHistorico.checked && !limparCookies.checked && !limparCache.checked;
+  botaoLimpar.disabled = !limparHistorico.checked && !limparCookies.checked && !limparCache.checked && !limparFormularios.checked;
 }
-for (const c of [limparHistorico, limparCookies, limparCache]) c.onchange = atualizarBotao;
+for (const c of [limparHistorico, limparCookies, limparCache, limparFormularios]) c.onchange = atualizarBotao;
 
 botaoLimpar.onclick = () => {
   const inicio = L.desde(periodo.value as L.Periodo, Date.now());
@@ -322,13 +492,19 @@ botaoLimpar.onclick = () => {
     H.apagarDesde(inicio);
     LT.apagarDesde(inicio).catch((e) => console.warn("linha do tempo:", e));
   }
-  if (!limparCookies.checked && !limparCache.checked) return terminouLimpeza([]);
+  if (!limparCookies.checked && !limparCache.checked && !limparFormularios.checked) return terminouLimpeza([]);
   botaoLimpar.disabled = true;
   estadoLimpeza.textContent = "Limpando…";
   esperaLimpeza = window.setTimeout(() => terminouLimpeza(["a barra não respondeu"]), 90_000);
   localStorage.setItem(
     L.PEDIDO_LIMPEZA,
-    L.gravarPedidoLimpeza({ desde: inicio, cookies: limparCookies.checked, cache: limparCache.checked, origens }),
+    L.gravarPedidoLimpeza({
+      desde: inicio,
+      cookies: limparCookies.checked,
+      cache: limparCache.checked,
+      formularios: limparFormularios.checked,
+      origens,
+    }),
   );
 };
 
@@ -346,9 +522,12 @@ window.addEventListener("storage", (e) => {
     const r = L.lerRespostaLimpeza(e.newValue);
     if (r) terminouLimpeza(r.erros);
   }
+  else if (e.key === Z.CHAVE_ZOOM) mostrarZooms();
   else mostrar();
 });
 mostrar();
+mostrarZooms();
+irParaEndereco();
 mostrarExtensoes(localStorage.getItem(X.LISTA));
 pedir({ acao: "listar" });
 mostrarPadrao(localStorage.getItem(P.ESTADO_PADRAO));

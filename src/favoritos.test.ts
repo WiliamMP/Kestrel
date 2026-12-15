@@ -14,6 +14,7 @@ import {
   sugerir,
   type Favorito,
 } from "./favoritos.ts";
+import * as F from "./favoritos.ts";
 
 // Trecho no formato que o Chrome exporta
 const EXPORTADO = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
@@ -115,4 +116,25 @@ test("exportar: o Chrome le de volta igual (pastas, acentos e caracteres especia
   assert.match(html, /^<!DOCTYPE NETSCAPE-Bookmark-file-1>/);
   assert.deepEqual(lerHtmlChrome(html), l);
   assert.deepEqual(lerHtmlChrome(exportarHtml([])), []);
+});
+
+test("itens de cada pasta, para a barra de favoritos", () => {
+  const lista = [
+    { url: "https://a/", titulo: "A", pasta: "" },
+    { url: "https://b/", titulo: "B", pasta: "Trabalho" },
+    { url: "https://c/", titulo: "C", pasta: "Trabalho / Clientes" },
+    { url: "https://d/", titulo: "D", pasta: "Casa / Contas / Luz" },
+    { url: "https://e/", titulo: "E", pasta: "" },
+  ];
+  const topo = F.itensDaPasta(lista, "");
+  assert.deepEqual(topo.pastas, ["Casa", "Trabalho"]);
+  assert.deepEqual(topo.favoritos.map((f) => f.titulo), ["A", "E"]);
+  const trabalho = F.itensDaPasta(lista, "Trabalho");
+  assert.deepEqual(trabalho.pastas, ["Trabalho / Clientes"]);
+  assert.deepEqual(trabalho.favoritos.map((f) => f.titulo), ["B"]);
+  // Pasta so com pasta dentro
+  assert.deepEqual(F.itensDaPasta(lista, "Casa"), { pastas: ["Casa / Contas"], favoritos: [] });
+  assert.equal(F.nomeDaPasta("Casa / Contas / Luz"), "Luz");
+  assert.equal(F.pastaDeCima("Casa / Contas / Luz"), "Casa / Contas");
+  assert.equal(F.pastaDeCima("Casa"), "");
 });

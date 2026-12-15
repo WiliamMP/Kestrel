@@ -1,13 +1,145 @@
 /* Configuracoes: por cima de pagina-historico.css (cores e cartao) e controles.css (chave,
-   caixa de marcar, lista, botao). Uma coluna estreita, como os Ajustes da Apple: rotulo a
-   esquerda, controle a direita. */
+   caixa de marcar, lista, botao). Como os Ajustes do Mac: lateral com a busca e as secoes,
+   e a secao aberta numa coluna estreita (rotulo a esquerda, controle a direita). */
+[hidden] {
+  display: none !important;
+}
+body.com-secoes {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.lateral-config {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 18px 10px;
+  border-right: 1px solid var(--borda);
+  background: var(--superficie);
+}
+@media (prefers-color-scheme: dark) {
+  .lateral-config {
+    background: #252527;
+  }
+}
+#procurar {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  margin-bottom: 12px;
+  padding: 0 10px 0 30px;
+  border: 0;
+  border-radius: 8px;
+  /* Lupa no lugar do icone de busca do campo */
+  background: var(--campo)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.6'/%3E%3Cpath d='m9.5 9.5 3.4 3.4'/%3E%3C/svg%3E")
+    no-repeat 10px center;
+  color: var(--texto);
+  font: inherit;
+  outline: none;
+  transition: box-shadow 0.15s;
+}
+#procurar::placeholder {
+  color: var(--texto-fraco);
+}
+#procurar:focus {
+  box-shadow: 0 0 0 1px var(--destaque), 0 0 0 4px var(--destaque-fraco);
+}
+#secoes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.item-secao {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.item-secao:hover {
+  background: var(--hover);
+}
+/* A secao aberta: realce azul, como a selecao da lateral do Mac */
+.item-secao[aria-current="page"] {
+  background: var(--destaque);
+  color: #fff;
+}
+.procurando .item-secao[aria-current="page"] {
+  background: none;
+  color: var(--texto);
+}
+.item-secao.sem-resultado {
+  opacity: 0.4;
+}
+/* Icone da secao: quadradinho colorido com o desenho branco */
+.icone {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: #fff;
+}
+.icone svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cabecalho-secao {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.cabecalho-secao .icone {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+.cabecalho-secao .icone svg {
+  width: 22px;
+  height: 22px;
+}
+/* Buscando: as secoes com resultado aparecem uma embaixo da outra */
+.procurando .secao + .secao {
+  margin-top: 40px;
+}
+.nada {
+  margin: 40px 0;
+  color: var(--texto-fraco);
+  text-align: center;
+}
+/* Linha entre itens: o primeiro que aparece (na busca, os de antes podem estar escondidos) nao tem */
+.config .grupo > .item:not(.item:not([hidden]) ~ *)::before {
+  display: none;
+}
+
 .config {
-  max-width: 640px;
+  width: 100%;
+  max-width: 680px;
+  box-sizing: border-box;
   margin: 0 auto;
-  padding: 38px 24px 64px;
+  padding: 30px 28px 64px;
 }
 .config h1 {
-  margin: 0 0 8px;
+  margin: 0;
 }
 h2 {
   margin: 28px 0 8px 16px;
@@ -82,4 +214,13 @@ small {
   border-radius: 8px;
   background: var(--erro);
   font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  body.com-secoes {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .config {
+    padding: 24px 16px 48px;
+  }
 }

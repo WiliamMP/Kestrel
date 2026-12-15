@@ -11,7 +11,7 @@ test("ler: vazio, quebrado ou estranho fica no padrao", () => {
 });
 
 test("ler: valores validos ficam", () => {
-  const c = { busca: "duckduckgo", bloquear: false, dormirMin: 0, restaurar: false, atualizarSozinho: false, confirmarSenha: false, fachadas: false, tema: "escuro", corDoSite: false };
+  const c = { busca: "duckduckgo", bloquear: false, dormirMin: 0, restaurar: false, atualizarSozinho: false, confirmarSenha: false, fachadas: false, tema: "escuro", corDoSite: false, perguntarDownload: true, preencherFormularios: false };
   assert.deepEqual(ler(JSON.stringify(c)), c);
   assert.equal(ler('{"dormirMin":60}').dormirMin, 60);
 });

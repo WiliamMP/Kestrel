@@ -57,6 +57,8 @@ const FUNDO_ABA: Color = Color(255, 255, 255, 255);
 static PROXIMO_POPUP: AtomicU32 = AtomicU32::new(1);
 /// Configuracoes (a barra manda ao abrir e quando mudam)
 pub static BLOQUEAR: AtomicBool = AtomicBool::new(true);
+/// Preenchimento automatico do WebView2 (enderecos, telefones, e-mails dos formularios)
+pub static PREENCHER: AtomicBool = AtomicBool::new(true);
 /// Minutos ate a aba fora de vista dormir; 0 = nunca
 pub static DORMIR_MIN: AtomicU32 = AtomicU32::new(5);
 const ARG_ANONIMA: &str = "--anonima";
@@ -202,6 +204,10 @@ pub struct EstadoAba {
     /// A aba esta silenciada
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mudo: Option<bool>,
+    /// A pagina caiu: "saiu" (o processo dela fechou), "parou" (nao responde) ou "navegador"
+    /// (caiu o WebView2 do espaco inteiro); a barra mostra o aviso por cima
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub travou: Option<&'static str>,
 }
 
 #[derive(Clone, Serialize)]
@@ -700,6 +706,13 @@ async fn zoom(app: AppHandle, id: String, passo: i32) -> Result<(), String> {
     Ok(())
 }
 
+/// Zoom guardado do site (zoom.ts): a barra aplica ao entrar no site
+#[tauri::command]
+async fn zoom_exato(app: AppHandle, id: String, zoom: f64) -> Result<(), String> {
+    nativo::zoom_exato(&app, &aba(&app, &id)?, zoom);
+    Ok(())
+}
+
 /// Arrastando a divisoria da tela dividida: so muda a proporcao (as abas continuam as mesmas).
 #[tauri::command]
 async fn ajustar_divisao(webview: Webview, proporcao: f64) -> Result<(), String> {
@@ -798,8 +811,23 @@ fn definir_tema(app: AppHandle, tema: String) {
 }
 
 #[tauri::command]
-fn configurar(bloquear: bool, dormir_min: u32, confirmar_senha: bool, fachadas: Option<bool>) {
+fn configurar(
+    app: AppHandle,
+    bloquear: bool,
+    dormir_min: u32,
+    confirmar_senha: bool,
+    fachadas: Option<bool>,
+    perguntar_download: Option<bool>,
+    preencher_formularios: Option<bool>,
+) {
     BLOQUEAR.store(bloquear, Ordering::Relaxed);
+    downloads::PERGUNTAR.store(perguntar_download == Some(true), Ordering::Relaxed);
+    let preencher = preencher_formularios != Some(false);
+    if PREENCHER.swap(preencher, Ordering::Relaxed) != preencher {
+        for w in app.webviews().into_values().filter(|w| w.label().starts_with("aba-")) {
+            nativo::preencher_formularios(&w, preencher);
+        }
+    }
     fachada::LIGADO.store(fachadas != Some(false), Ordering::Relaxed);
     senhas::CONFIRMAR_PREENCHER.store(confirmar_senha, Ordering::Relaxed);
     DORMIR_MIN.store(dormir_min.min(24 * 60), Ordering::Relaxed);
@@ -930,7 +958,12 @@ fn main() {
             janelas::dados_da_janela,
             janelas::sou_principal,
             janelas::destacar_aba,
-            janelas::arrastar_janela
+            janelas::arrastar_janela,
+            downloads::continuar_download,
+            downloads::pausar_download,
+            zoom_exato,
+            janelas::ir_para_aba,
+            janelas::mover_aba
         ])
         .setup(|app| {
             janelas::criar(app.handle(), janelas::PRIMEIRA, None, None)?;

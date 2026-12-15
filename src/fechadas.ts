@@ -13,6 +13,8 @@ export type Fechada = {
   antes?: string;
   /** Posicao quando fechou (se a de antes tambem sumiu) */
   indice: number;
+  /** Quando fechou (ms): o Ctrl+Shift+T compara com as janelas fechadas (janelas.ts) */
+  quando?: number;
 };
 
 export const MAX_FECHADAS = 25;
@@ -20,7 +22,7 @@ export const MAX_FECHADAS = 25;
 type AbaMinima = { id: string; url: string; titulo: string; espaco: string; grupo?: string; anonima?: boolean; fixada?: boolean };
 
 /** Guarda a aba `id` de `abas` no topo da lista (endereco vazio ou about:blank nao vale a pena) */
-export function guardar(lista: Fechada[], abas: AbaMinima[], id: string): Fechada[] {
+export function guardar(lista: Fechada[], abas: AbaMinima[], id: string, quando?: number): Fechada[] {
   const i = abas.findIndex((a) => a.id === id);
   const aba = abas[i];
   if (!aba || !aba.url || aba.url === "about:blank") return lista;
@@ -29,6 +31,7 @@ export function guardar(lista: Fechada[], abas: AbaMinima[], id: string): Fechad
   if (aba.anonima) f.anonima = true;
   if (aba.fixada) f.fixada = true;
   if (i > 0) f.antes = abas[i - 1].id;
+  if (quando !== undefined) f.quando = quando;
   return [f, ...lista].slice(0, MAX_FECHADAS);
 }
 

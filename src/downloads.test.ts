@@ -23,8 +23,11 @@ test("ler: baixando da sessao anterior vira falhou; lixo sai", () => {
   assert.deepEqual(D.ler('{"a":1}'), []);
 });
 
-test("limpar deixa so o que esta baixando", () => {
-  assert.deepEqual(D.limpar([d("a"), d("b", "concluido"), d("c", "cancelado")]).map((x) => x.id), ["a"]);
+test("limpar deixa so o que esta baixando ou pausado", () => {
+  assert.deepEqual(D.limpar([d("a"), d("b", "concluido"), d("c", "cancelado"), d("e", "pausado")]).map((x) => x.id), ["a", "e"]);
+  // Pausado de outra sessao nao continua mais
+  const lido = D.ler(JSON.stringify([{ ...d("p", "pausado"), continua: true }]));
+  assert.deepEqual([lido[0].estado, lido[0].continua], ["falhou", false]);
 });
 
 test("nome, tamanho e progresso", () => {

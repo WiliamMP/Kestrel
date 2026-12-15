@@ -42,3 +42,43 @@ test("aba solta entra no lugar do ponteiro", () => {
   assert.equal(J.abaDepois(meios, 900), null);
   assert.equal(J.abaDepois([], 10), null);
 });
+
+test("outras janelas pelas sessoes gravadas", () => {
+  assert.equal(J.janelaDaChave("sessao"), "main");
+  assert.equal(J.janelaDaChave("sessao:janela-4"), "janela-4");
+  assert.equal(J.janelaDaChave("favoritos"), null);
+  const gravado: Record<string, string> = {
+    sessao: JSON.stringify({ abas: [{ id: "aba-1", url: "https://a.com/", titulo: "A" }], ativa: 0 }),
+    "sessao:janela-2": JSON.stringify({
+      abas: [
+        { id: "aba-j2-1", url: "https://b.com/", titulo: "B" },
+        { url: "https://velha.com/", titulo: "Sem id" },
+        { id: "aba-j2-2", url: "https://c.com/", titulo: "" },
+      ],
+      ativa: 2,
+    }),
+    "sessao:janela-3": "{estragada",
+    "sessao:janela-5": JSON.stringify({ abas: [], ativa: 0 }),
+  };
+  const ler = (c: string) => gravado[c] ?? null;
+  const outras = J.outrasJanelas(Object.keys(gravado), ler, "main");
+  assert.deepEqual(
+    outras.map((o) => [o.janela, o.titulo, o.abas.map((a) => a.id)]),
+    [["janela-2", "https://c.com/", ["aba-j2-1", "aba-j2-2"]]],
+  );
+  assert.deepEqual(J.outrasJanelas(Object.keys(gravado), ler, "janela-2").map((o) => o.janela), ["main"]);
+});
+
+test("ctrl+shift+t volta o que fechou por ultimo", () => {
+  let l = J.lerFechadas(null);
+  assert.deepEqual(l, []);
+  assert.deepEqual(J.lerFechadas("{x"), []);
+  for (let i = 0; i < 12; i++) l = J.guardarFechada(l, { abas: [i] }, 100 + i);
+  assert.equal(l.length, J.MAX_JANELAS_FECHADAS);
+  assert.equal(l[0].quando, 111);
+  assert.deepEqual(J.lerFechadas(JSON.stringify(l)), l);
+  assert.equal(J.reabreJanela(l, undefined), true); // so janela fechada
+  assert.equal(J.reabreJanela(l, 200), false); // a aba fechou depois
+  assert.equal(J.reabreJanela(l, 50), true);
+  assert.equal(J.reabreJanela([], 50), false);
+});

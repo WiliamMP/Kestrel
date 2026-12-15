@@ -20,11 +20,11 @@ test("sites e historico do periodo", () => {
 });
 
 test("pedido e resposta pelo localStorage", () => {
-  const p = { desde: 5, cookies: true, cache: false, origens: ["https://a.com"] };
+  const p = { desde: 5, cookies: true, cache: false, formularios: true, origens: ["https://a.com"] };
   assert.deepEqual(L.lerPedidoLimpeza(L.gravarPedidoLimpeza(p)), p);
   assert.equal(L.lerPedidoLimpeza('{"desde":-1}'), null);
   assert.equal(L.lerPedidoLimpeza("{x"), null);
-  assert.deepEqual(L.lerPedidoLimpeza('{"desde":0,"origens":[1,"x"]}'), { desde: 0, cookies: false, cache: false, origens: ["x"] });
+  assert.deepEqual(L.lerPedidoLimpeza('{"desde":0,"origens":[1,"x"]}'), { desde: 0, cookies: false, cache: false, formularios: false, origens: ["x"] });
   assert.deepEqual(L.lerRespostaLimpeza(L.gravarRespostaLimpeza({ erros: ["e"] })), { erros: ["e"] });
   assert.equal(L.lerRespostaLimpeza(null), null);
 });

@@ -141,11 +141,19 @@ fn seletor_seguro(s: &str) -> bool {
     !s.is_empty() && s.len() < 1000 && !s.contains(['{', '}'])
 }
 
-/// Seletores para esconder no site e se vale pedir os genericos (classes/ids da pagina)
-pub fn do_site(m: &Engine, url: &str) -> (Vec<String>, bool, HashSet<String>) {
+/// Do site: seletores para esconder, regras procedurais (`:has-text`, `:upward`, `:remove()`...,
+/// que o cosmetico.js aplica), se vale pedir os genericos (classes/ids da pagina) e as excecoes
+pub fn do_site(m: &Engine, url: &str) -> (Vec<String>, Vec<serde_json::Value>, bool, HashSet<String>) {
     let r = m.url_cosmetic_resources(url);
     let css = r.hide_selectors.into_iter().filter(|s| seletor_seguro(s)).collect();
-    (css, !r.generichide, r.exceptions)
+    let procedurais = r
+        .procedural_actions
+        .iter()
+        .filter(|p| p.len() < 4000)
+        .filter_map(|p| serde_json::from_str(p).ok())
+        .take(500)
+        .collect();
+    (css, procedurais, !r.generichide, r.exceptions)
 }
 
 /// Seletores genericos que valem para as classes e ids que apareceram na pagina
@@ -177,16 +185,18 @@ pub fn responder(fonte: &str, texto: &str, ligado: bool) -> Option<Option<String
     let (Some(m), true) = (motor(), ligado) else { return Some(None) };
     let Some(h) = host(fonte) else { return Some(None) };
     if p.navegador_cosmetico.is_some() {
-        let (css, generico, excecoes) = do_site(&m, fonte);
+        let (css, procedurais, generico, excecoes) = do_site(&m, fonte);
         let mut mapa = EXCECOES.lock().unwrap();
         if mapa.len() > 200 {
             mapa.clear();
         }
         mapa.insert(h, Arc::new(excecoes));
-        return Some(Some(serde_json::json!({ "navegadorCosmetico": { "css": css, "generico": generico } }).to_string()));
+        return Some(Some(
+            serde_json::json!({ "navegadorCosmetico": { "css": css, "procedurais": procedurais, "generico": generico } }).to_string(),
+        ));
     }
     let excecoes = EXCECOES.lock().unwrap().get(&h).cloned();
-    let excecoes = excecoes.unwrap_or_else(|| Arc::new(do_site(&m, fonte).2));
+    let excecoes = excecoes.unwrap_or_else(|| Arc::new(do_site(&m, fonte).3));
     let (classes, ids) = (p.navegador_classes.unwrap_or_default(), p.navegador_ids.unwrap_or_default());
     // Lote grande demais: pagina estranha, ignora o excesso
     let css = de_classes(&m, &classes[..classes.len().min(5000)], &ids[..ids.len().min(5000)], &excecoes);
@@ -218,9 +228,13 @@ pub fn lista_valida(texto: &str) -> bool {
     (inicio.starts_with("[Adblock") || inicio.starts_with('!')) && texto.lines().count() > 10
 }
 
+/// Versao do motor salvo: a do app (a lista de dominios vem nele) e o jeito de ler as regras
+/// (as procedurais so entram com o css-validation do adblock)
+const VERSAO_MOTOR: &str = concat!(env!("CARGO_PKG_VERSION"), "+procedurais");
+
 /// Motor salvo da mesma versao do app (a lista de dominios vem no app)
 fn carregar_salvo(pasta: &Path) -> Option<Engine> {
-    if fs::read_to_string(pasta.join("motor.versao")).ok()? != env!("CARGO_PKG_VERSION") {
+    if fs::read_to_string(pasta.join("motor.versao")).ok()? != VERSAO_MOTOR {
         return None;
     }
     let bytes = fs::read(pasta.join("motor.dat")).ok()?;
@@ -232,7 +246,7 @@ fn carregar_salvo(pasta: &Path) -> Option<Engine> {
 fn salvar(pasta: &Path, m: &Engine) {
     let temp = pasta.join("motor.dat.novo");
     if fs::write(&temp, m.serialize()).is_ok() && fs::rename(&temp, pasta.join("motor.dat")).is_ok() {
-        let _ = fs::write(pasta.join("motor.versao"), env!("CARGO_PKG_VERSION"));
+        let _ = fs::write(pasta.join("motor.versao"), VERSAO_MOTOR);
     }
 }
 
@@ -371,18 +385,33 @@ mod testes {
     #[test]
     fn esconder() {
         let m = montar(&[REGRAS.to_string()]);
-        let (css, generico, excecoes) = do_site(&m, "https://noticias.example/materia");
+        let (css, _, generico, excecoes) = do_site(&m, "https://noticias.example/materia");
         assert!(css.contains(&".patrocinado".to_string()), "{css:?}");
         assert!(css.iter().any(|s| s.starts_with("a[href^=")), "{css:?}");
         assert!(generico);
         let g = de_classes(&m, &["anuncio-lateral".into(), "texto".into()], &["topo-anuncio".into()], &excecoes);
         assert_eq!(g, vec!["#topo-anuncio".to_string()], "a excecao do site tira .anuncio-lateral");
-        let g = de_classes(&m, &["anuncio-lateral".into()], &[], &do_site(&m, "https://outro.example/").2);
+        let g = de_classes(&m, &["anuncio-lateral".into()], &[], &do_site(&m, "https://outro.example/").3);
         assert_eq!(g, vec![".anuncio-lateral".to_string()]);
         // $generichide: sem genericos
-        assert!(!do_site(&m, "https://limpo.example/").1);
+        assert!(!do_site(&m, "https://limpo.example/").2);
         // Seletor com chave nao entra na folha
         assert!(do_site(&m, "https://bloq.example/").0.iter().all(|s| !s.contains('{')));
+    }
+
+    #[test]
+    fn procedurais() {
+        let regras = "noticias.example##div.bloco:has-text(Patrocinado)\nnoticias.example##.x:upward(2)\nnoticias.example##.chato:remove()\nnoticias.example##.anuncio\n";
+        let m = montar(&[regras.to_string()]);
+        let (css, proc, _, _) = do_site(&m, "https://noticias.example/");
+        assert_eq!(css, vec![".anuncio".to_string()]);
+        let texto = serde_json::to_string(&proc).unwrap();
+        assert_eq!(proc.len(), 3, "{texto}");
+        assert!(texto.contains(r#"{"arg":"Patrocinado","type":"has-text"}"#), "{texto}");
+        assert!(texto.contains(r#"{"arg":"2","type":"upward"}"#), "{texto}");
+        assert!(texto.contains(r#""action":{"type":"remove"}"#), "{texto}");
+        // Outro site nao recebe
+        assert!(do_site(&m, "https://outro.example/").1.is_empty());
     }
 
     #[test]

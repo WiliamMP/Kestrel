@@ -32,3 +32,12 @@ test("a linha final nunca some", () => {
   assert.equal(r.length, 2);
   assert.equal(r[1].tipo, "busca");
 });
+
+test("aba de outra janela vem marcada com a janela", () => {
+  const r = montarPaleta("cozinha", [{ id: "aba-j2-1", titulo: "Receitas da cozinha", url: "https://receitas.exemplo/", janela: "janela-2" }], [], [], 0);
+  assert.equal(r[0].tipo, "aba");
+  assert.equal(r[0].alvo, "aba-j2-1");
+  assert.equal(r[0].janela, "janela-2");
+  const daqui = montarPaleta("", [{ id: "aba-1", titulo: "A", url: "https://a.exemplo/" }], [], [], 0);
+  assert.equal("janela" in daqui[0], false);
+});

@@ -40,3 +40,61 @@ export function foraDaFaixa(vertical: boolean, x: number, y: number, lateral: nu
 export function abaDepois(meios: { id: string; meio: number }[], pos: number): string | null {
   return meios.find((m) => m.meio > pos)?.id ?? null;
 }
+
+/** Janela dona da chave de sessao (o contrario de chaveDaSessao); null se nao for de sessao */
+export function janelaDaChave(chave: string): string | null {
+  const n = numeroDaChave(chave);
+  if (Number.isNaN(n)) return null;
+  return n === 0 ? PRIMEIRA : `janela-${n}`;
+}
+
+/** O que a barra le da sessao de outra janela (a sessao guarda o id de cada aba) */
+export type AbaDeOutra = { id?: string; url: string; titulo: string; favicon?: string };
+export type SessaoDeOutra = { abas: AbaDeOutra[]; ativa: number };
+export type OutraJanela = { janela: string; titulo: string; abas: (AbaDeOutra & { id: string })[] };
+
+/** As outras janelas abertas, pelas sessoes que cada barra grava. `titulo`: o da aba ativa. */
+export function outrasJanelas(chaves: string[], ler: (chave: string) => string | null, minha: string): OutraJanela[] {
+  const r: OutraJanela[] = [];
+  for (const c of chavesDeSessao(chaves)) {
+    const janela = janelaDaChave(c);
+    if (!janela || janela === minha) continue;
+    let s: SessaoDeOutra | null = null;
+    try {
+      s = JSON.parse(ler(c) ?? "null");
+    } catch {
+      /* sessao estragada: fica de fora */
+    }
+    if (!s || !Array.isArray(s.abas) || !s.abas.length) continue;
+    const ativa = s.abas[Math.min(Math.max(s.ativa ?? 0, 0), s.abas.length - 1)];
+    r.push({
+      janela,
+      titulo: ativa.titulo || ativa.url,
+      abas: s.abas.filter((a): a is AbaDeOutra & { id: string } => typeof a.id === "string"),
+    });
+  }
+  return r;
+}
+
+// Janelas fechadas (Ctrl+Shift+T reabre, como no Chrome): a sessao da janela vai para uma lista
+// comum a todas as janelas. Some ao abrir o navegador, como as abas fechadas.
+export const CHAVE_FECHADAS = "janelas-fechadas";
+export const MAX_JANELAS_FECHADAS = 10;
+export type JanelaFechada = { sessao: unknown; quando: number };
+
+export function lerFechadas(texto: string | null): JanelaFechada[] {
+  try {
+    const l = JSON.parse(texto ?? "[]");
+    return Array.isArray(l) ? l.filter((f) => f && typeof f.quando === "number" && f.sessao) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A janela que fechou entra no topo da lista */
+export const guardarFechada = (lista: JanelaFechada[], sessao: unknown, quando: number) =>
+  [{ sessao, quando }, ...lista].slice(0, MAX_JANELAS_FECHADAS);
+
+/** Ctrl+Shift+T: volta o que fechou por ultimo, a aba (`aba`: quando fechou) ou a janela */
+export const reabreJanela = (janelas: JanelaFechada[], aba: number | undefined) =>
+  janelas.length > 0 && (aba === undefined || janelas[0].quando > aba);

@@ -8,151 +8,281 @@
     <link rel="stylesheet" href="/src/controles.css" />
     <link rel="stylesheet" href="/src/pagina-configuracoes.css" />
   </head>
-  <body>
+  <body class="com-secoes">
+    <!-- Como os Ajustes do Mac: busca e secoes na lateral, uma secao por vez a direita.
+         A lista da lateral sai das <section> (pagina-configuracoes.ts). -->
+    <nav class="lateral-config" aria-label="Seções das configurações">
+      <input type="search" id="procurar" placeholder="Procurar" aria-label="Procurar nas configurações" spellcheck="false" autocomplete="off" />
+      <ul id="secoes"></ul>
+    </nav>
+
     <main class="config">
-      <h1>Configurações</h1>
+      <p class="nada" id="nada" role="status" hidden></p>
 
-      <h2>Navegador padrão</h2>
-      <ul class="grupo">
-        <li class="item">
-          <span class="texto" id="padrao-texto">Navegador padrão<small>Verificando…</small></span>
-          <button type="button" class="botao" id="tornar-padrao" hidden>Tornar padrão</button>
-        </li>
-      </ul>
-      <p class="aviso" id="erro-padrao" role="alert" hidden></p>
+      <section class="secao" id="geral" data-nome="Geral" data-cor="#8e8e93">
+        <svg class="icone-secao" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.4" /><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3" /></svg>
+        <h1>Geral</h1>
 
-      <h2 id="secao-sincronia">Sincronização</h2>
-      <ul class="grupo">
-        <li class="item">
-          <span class="texto" id="sincronia-texto">Sincronização<small>Favoritos, histórico, senhas e abas abertas entre os seus computadores, por uma pasta do OneDrive, Google Drive ou Dropbox, cifrados com uma senha sua.</small></span>
-          <button type="button" class="botao" id="sincronia-abrir">Configurar</button>
-        </li>
-      </ul>
+        <div class="bloco">
+          <h2>Navegador padrão</h2>
+          <ul class="grupo">
+            <li class="item">
+              <span class="texto" id="padrao-texto">Navegador padrão<small>Verificando…</small></span>
+              <button type="button" class="botao" id="tornar-padrao" hidden>Tornar padrão</button>
+            </li>
+          </ul>
+          <p class="aviso" id="erro-padrao" role="alert" hidden></p>
+        </div>
 
-      <h2 id="secao-importar">Importar do Chrome ou do Edge</h2>
-      <ul class="grupo">
-        <li class="item">
-          <label for="importar-perfil">Perfil<small>Só lê o outro navegador, sem mudar nada nele. Favoritos e endereços que já existem não se repetem.</small></label>
-          <select id="importar-perfil"><option>Procurando…</option></select>
-        </li>
-        <li class="item">
-          <label for="importar-favoritos">Favoritos</label>
-          <input type="checkbox" id="importar-favoritos" checked />
-        </li>
-        <li class="item">
-          <label for="importar-historico">Histórico<small>Os 3.000 endereços mais recentes</small></label>
-          <input type="checkbox" id="importar-historico" checked />
-        </li>
-        <li class="item">
-          <label for="importar-senhas">Senhas<small id="ajuda-importar-senhas"></small></label>
-          <input type="checkbox" id="importar-senhas" checked />
-        </li>
-        <li class="item">
-          <span class="texto" id="importar-estado" role="status"></span>
-          <button type="button" class="botao" id="importar" disabled>Importar</button>
-        </li>
-      </ul>
+        <div class="bloco" data-busca="iniciar sessão restaurar">
+          <h2>Ao abrir o navegador</h2>
+          <ul class="grupo" role="radiogroup" aria-label="Ao abrir o navegador">
+            <li class="item"><label><input type="radio" name="restaurar" value="1" /> Continuar de onde parei</label></li>
+            <li class="item"><label><input type="radio" name="restaurar" value="0" /> Abrir uma nova aba</label></li>
+          </ul>
+        </div>
 
-      <h2>Pesquisa</h2>
-      <ul class="grupo">
-        <li class="item">
-          <label for="busca">Pesquisar com<small>O que você digita na barra de endereço e não é um site</small></label>
-          <select id="busca"></select>
-        </li>
-      </ul>
+        <div class="bloco" data-busca="google bing duckduckgo buscador mecanismo">
+          <h2>Pesquisa</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="busca">Pesquisar com<small>O que você digita na barra de endereço e não é um site</small></label>
+              <select id="busca"></select>
+            </li>
+          </ul>
+        </div>
 
-      <h2>Ao abrir o navegador</h2>
-      <ul class="grupo" role="radiogroup">
-        <li class="item"><label><input type="radio" name="restaurar" value="1" /> Continuar de onde parei</label></li>
-        <li class="item"><label><input type="radio" name="restaurar" value="0" /> Abrir uma nova aba</label></li>
-      </ul>
+        <div class="bloco">
+          <h2>Atualizações</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="atualizar">Baixar atualizações sozinho<small>Ao abrir o navegador, procura versão nova e já baixa. Ela é instalada quando você clicar no ícone de atualização, ao lado do minimizar.</small></label>
+              <input type="checkbox" role="switch" id="atualizar" />
+            </li>
+          </ul>
+        </div>
+      </section>
 
-      <h2>Aparência</h2>
-      <ul class="grupo">
-        <li class="item">
-          <label for="tema">Tema<small>Vale para a barra, as páginas do Kestrel e os sites que têm versão clara e escura</small></label>
-          <select id="tema"></select>
-        </li>
-        <li class="item">
-          <label for="cor-do-site">Barra com a cor do site<small>A barra pega a cor do topo da página aberta. Desligado, fica sempre na cor do tema.</small></label>
-          <input type="checkbox" role="switch" id="cor-do-site" />
-        </li>
-      </ul>
+      <section class="secao" id="aparencia" data-nome="Aparência" data-cor="#007aff">
+        <svg class="icone-secao" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" /><path d="M8 2.4v11.2A5.6 5.6 0 0 0 8 2.4z" fill="currentColor" /></svg>
+        <h1>Aparência</h1>
 
-      <h2>Abas</h2>
-      <ul class="grupo">
-        <li class="item">
-          <label for="lateral">Abas na lateral<small>Coluna à esquerda em vez da faixa em cima</small></label>
-          <input type="checkbox" role="switch" id="lateral" />
-        </li>
-        <li class="item">
-          <label for="dormir">Abas fora de vista liberam a memória depois de<small>A página fecha e fica uma foto dela: ao voltar, a foto aparece na hora enquanto a página reabre no mesmo ponto. Aba tocando som não fecha; com algo digitado, só dorme.</small></label>
-          <select id="dormir"></select>
-        </li>
-        <li class="item">
-          <label for="fachadas">Vídeos e chats embutidos carregam ao clicar<small>No lugar do vídeo do YouTube dentro de uma página e do chat de atendimento do site fica uma imagem leve; o clique carrega o de verdade. Cada vídeo embutido economiza cerca de 100 MB.</small></label>
-          <input type="checkbox" role="switch" id="fachadas" />
-        </li>
-      </ul>
+        <div class="bloco" data-busca="modo escuro claro noturno dark">
+          <h2>Cores</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="tema">Tema<small>Vale para a barra, as páginas do Kestrel e os sites que têm versão clara e escura</small></label>
+              <select id="tema"></select>
+            </li>
+            <li class="item">
+              <label for="cor-do-site">Barra com a cor do site<small>A barra pega a cor do topo da página aberta. Desligado, fica sempre na cor do tema.</small></label>
+              <input type="checkbox" role="switch" id="cor-do-site" />
+            </li>
+          </ul>
+        </div>
 
-      <h2>Privacidade</h2>
-      <ul class="grupo">
-        <li class="item">
-          <label for="bloquear">Bloquear anúncios e rastreadores<small>Barra os anúncios e esconde o espaço deles na página, com as listas EasyList, EasyPrivacy, EasyList Portuguese e as do uBlock Origin (atualizadas a cada 4 dias). No YouTube, tira também os anúncios dos vídeos, com os scripts do uBlock Origin Lite (atualizados todo dia). Vale para as páginas carregadas depois da mudança.</small></label>
-          <input type="checkbox" role="switch" id="bloquear" />
-        </li>
-        <li class="item">
-          <label for="confirmar-senha">Pedir a senha do Windows para preencher senhas<small>Antes de preencher uma senha salva num site, o Kestrel pede o Windows Hello (PIN ou digital) ou a senha do Windows. Vale por 5 minutos.</small></label>
-          <input type="checkbox" role="switch" id="confirmar-senha" />
-        </li>
-      </ul>
+        <div class="bloco">
+          <h2>Barra de favoritos</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="barra-favoritos">Mostrar a barra de favoritos<small>Os favoritos sem pasta e as pastas numa linha embaixo da barra de endereço (Ctrl+Shift+B)</small></label>
+              <input type="checkbox" role="switch" id="barra-favoritos" />
+            </li>
+          </ul>
+        </div>
 
-      <h2 id="secao-permissoes">Permissões dos sites</h2>
-      <ul class="grupo" id="permissoes">
-        <li class="item"><span class="texto">Carregando…</span></li>
-      </ul>
-      <p class="aviso" id="erro-permissoes" role="alert" hidden></p>
+        <div class="bloco" data-por-item data-busca="ampliar aumentar diminuir tamanho">
+          <h2 id="secao-zoom">Zoom dos sites</h2>
+          <ul class="grupo" id="zooms"></ul>
+        </div>
+      </section>
 
-      <h2 id="secao-limpar">Limpar dados de navegação</h2>
-      <ul class="grupo">
-        <li class="item">
-          <label for="periodo">Período</label>
-          <select id="periodo"></select>
-        </li>
-        <li class="item">
-          <label for="limpar-historico">Histórico<small>Páginas visitadas, que aparecem no histórico e nas sugestões da barra de endereço. Com a sincronização ligada, apaga também nos outros computadores.</small></label>
-          <input type="checkbox" id="limpar-historico" checked />
-        </li>
-        <li class="item">
-          <label for="limpar-cookies">Cookies e dados de sites<small>Sai da maioria dos sites. Vale para todos os espaços; extensões, favoritos e senhas ficam.</small></label>
-          <input type="checkbox" id="limpar-cookies" checked />
-        </li>
-        <li class="item">
-          <label for="limpar-cache">Imagens e arquivos em cache<small>Alguns sites podem carregar mais devagar na próxima visita</small></label>
-          <input type="checkbox" id="limpar-cache" checked />
-        </li>
-        <li class="item">
-          <span class="texto" id="limpar-estado" role="status"></span>
-          <button type="button" class="botao" id="limpar">Limpar dados</button>
-        </li>
-      </ul>
+      <section class="secao" id="abas" data-nome="Abas" data-cor="#ff9500">
+        <svg class="icone-secao" viewBox="0 0 16 16"><rect x="1.8" y="4.6" width="12.4" height="8.6" rx="1.6" /><path d="M1.8 6.2V4.4c0-.9.7-1.6 1.6-1.6h3.4l1 1.8" /></svg>
+        <h1>Abas</h1>
 
-      <h2 id="secao-extensoes">Extensões</h2>
-      <ul class="grupo" id="extensoes">
-        <li class="item">
-          <span class="texto">Adicionar extensão<small>Abra a página da extensão na <a href="https://chromewebstore.google.com/">Chrome Web Store</a> e clique em “Adicionar ao Kestrel”, na barra de endereço. Ou coloque a pasta descompactada de uma extensão (a que tem o manifest.json) na pasta de extensões: ela começa a funcionar na próxima aba aberta.</small></span>
-          <button type="button" class="botao" id="pasta">Abrir pasta</button>
-        </li>
-      </ul>
-      <p class="aviso" id="erro-extensoes" role="alert" hidden></p>
+        <div class="bloco" data-busca="vertical coluna sidebar">
+          <h2>Onde ficam</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="lateral">Abas na lateral<small>Coluna à esquerda em vez da faixa em cima</small></label>
+              <input type="checkbox" role="switch" id="lateral" />
+            </li>
+            <li class="item">
+              <label for="recolhida">Coluna de abas recolhida<small>Só os ícones das abas; parando o mouse numa aba aparece o título. Também no botão no pé da coluna.</small></label>
+              <input type="checkbox" role="switch" id="recolhida" />
+            </li>
+          </ul>
+        </div>
 
-      <h2>Atualizações</h2>
-      <ul class="grupo">
-        <li class="item">
-          <label for="atualizar">Baixar atualizações sozinho<small>Ao abrir o navegador, procura versão nova e já baixa. Ela é instalada quando você clicar no ícone de atualização, ao lado do minimizar.</small></label>
-          <input type="checkbox" role="switch" id="atualizar" />
-        </li>
-      </ul>
+        <div class="bloco" data-busca="ram dormir suspender desempenho">
+          <h2>Memória</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="dormir">Abas fora de vista liberam a memória depois de<small>A página fecha e fica uma foto dela: ao voltar, a foto aparece na hora enquanto a página reabre no mesmo ponto. Aba tocando som não fecha; com algo digitado, só dorme.</small></label>
+              <select id="dormir"></select>
+            </li>
+            <li class="item">
+              <label for="fachadas">Vídeos e chats embutidos carregam ao clicar<small>No lugar do vídeo do YouTube dentro de uma página e do chat de atendimento do site fica uma imagem leve; o clique carrega o de verdade. Cada vídeo embutido economiza cerca de 100 MB.</small></label>
+              <input type="checkbox" role="switch" id="fachadas" />
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="secao" id="privacidade" data-nome="Privacidade e segurança" data-cor="#34c759">
+        <svg class="icone-secao" viewBox="0 0 16 16"><path d="M8 1.8 2.8 3.8v4c0 3.1 2.2 5.4 5.2 6.4 3-1 5.2-3.3 5.2-6.4v-4z" /></svg>
+        <h1>Privacidade e segurança</h1>
+
+        <div class="bloco" data-busca="adblock ublock propagandas">
+          <h2>Bloqueio</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="bloquear">Bloquear anúncios e rastreadores<small>Barra os anúncios e esconde o espaço deles na página, com as listas EasyList, EasyPrivacy, EasyList Portuguese e as do uBlock Origin (atualizadas a cada 4 dias), inclusive as regras que procuram o anúncio pelo texto. No YouTube, tira também os anúncios dos vídeos, com os scripts do uBlock Origin Lite (atualizados todo dia). Vale para as páginas carregadas depois da mudança.</small></label>
+              <input type="checkbox" role="switch" id="bloquear" />
+            </li>
+          </ul>
+        </div>
+
+        <div class="bloco" data-por-item data-busca="câmera microfone localização notificações">
+          <h2 id="secao-permissoes">Permissões dos sites</h2>
+          <ul class="grupo" id="permissoes">
+            <li class="item"><span class="texto">Carregando…</span></li>
+          </ul>
+          <p class="aviso" id="erro-permissoes" role="alert" hidden></p>
+        </div>
+
+        <div class="bloco" data-busca="apagar excluir">
+          <h2 id="secao-limpar">Limpar dados de navegação</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="periodo">Período</label>
+              <select id="periodo"></select>
+            </li>
+            <li class="item">
+              <label for="limpar-historico">Histórico<small>Páginas visitadas, que aparecem no histórico e nas sugestões da barra de endereço. Com a sincronização ligada, apaga também nos outros computadores.</small></label>
+              <input type="checkbox" id="limpar-historico" checked />
+            </li>
+            <li class="item">
+              <label for="limpar-cookies">Cookies e dados de sites<small>Sai da maioria dos sites. Vale para todos os espaços; extensões, favoritos e senhas ficam.</small></label>
+              <input type="checkbox" id="limpar-cookies" checked />
+            </li>
+            <li class="item">
+              <label for="limpar-cache">Imagens e arquivos em cache<small>Alguns sites podem carregar mais devagar na próxima visita</small></label>
+              <input type="checkbox" id="limpar-cache" checked />
+            </li>
+            <li class="item">
+              <label for="limpar-formularios">Dados de formulários<small>Endereços, telefones e e-mails guardados para preencher formulários</small></label>
+              <input type="checkbox" id="limpar-formularios" />
+            </li>
+            <li class="item">
+              <span class="texto" id="limpar-estado" role="status"></span>
+              <button type="button" class="botao" id="limpar">Limpar dados</button>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="secao" id="preenchimento" data-nome="Senhas e formulários" data-cor="#5856d6">
+        <svg class="icone-secao" viewBox="0 0 16 16"><circle cx="5.4" cy="8" r="2.8" /><path d="M8.2 8h6M12.2 8v2.2M14.2 8v1.6" /></svg>
+        <h1>Senhas e formulários</h1>
+
+        <div class="bloco">
+          <h2>Senhas</h2>
+          <ul class="grupo">
+            <li class="item">
+              <span class="texto">Senhas salvas<small>Ver, editar, verificar se vazaram, importar e exportar</small></span>
+              <button type="button" class="botao" id="abrir-senhas">Abrir</button>
+            </li>
+            <li class="item">
+              <label for="confirmar-senha">Pedir a senha do Windows para preencher senhas<small>Antes de preencher uma senha salva num site, o Kestrel pede o Windows Hello (PIN ou digital) ou a senha do Windows. Vale por 5 minutos.</small></label>
+              <input type="checkbox" role="switch" id="confirmar-senha" />
+            </li>
+          </ul>
+        </div>
+
+        <div class="bloco" data-busca="preenchimento automático autofill endereço cep telefone">
+          <h2>Formulários</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="preencher">Preencher endereços e contatos<small>O que você digita em formulários de cadastro e de compra (nome, endereço, CEP, telefone, e-mail) fica guardado em cada espaço e aparece como sugestão nos próximos formulários. Abas anônimas não guardam. Para apagar, use “Dados de formulários” em Limpar dados de navegação.</small></label>
+              <input type="checkbox" role="switch" id="preencher" />
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="secao" id="downloads" data-nome="Downloads" data-cor="#0a84ff">
+        <svg class="icone-secao" viewBox="0 0 16 16"><path d="M8 2.4v7.4M4.9 6.9 8 10l3.1-3.1M3 13.2h10" /></svg>
+        <h1>Downloads</h1>
+
+        <div class="bloco" data-busca="baixar pasta salvar como">
+          <h2>Onde salvar</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="perguntar-download">Perguntar onde salvar cada arquivo<small>Abre o “Salvar como” do Windows a cada download. Desligado, os arquivos vão direto para a pasta Downloads.</small></label>
+              <input type="checkbox" role="switch" id="perguntar-download" />
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="secao" id="sincronia" data-nome="Sincronização e importação" data-cor="#30b0c7">
+        <svg class="icone-secao" viewBox="0 0 16 16"><path d="M13 5.2A5.4 5.4 0 0 0 3.4 4.6M3 10.8a5.4 5.4 0 0 0 9.6.6M3.4 2.2v2.6H6M12.6 13.8v-2.6H10" /></svg>
+        <h1>Sincronização e importação</h1>
+
+        <div class="bloco">
+          <h2 id="secao-sincronia">Sincronização</h2>
+          <ul class="grupo">
+            <li class="item">
+              <span class="texto" id="sincronia-texto">Sincronização<small>Favoritos, histórico, senhas e abas abertas entre os seus computadores, por uma pasta do OneDrive, Google Drive ou Dropbox, cifrados com uma senha sua.</small></span>
+              <button type="button" class="botao" id="sincronia-abrir">Configurar</button>
+            </li>
+          </ul>
+        </div>
+
+        <div class="bloco">
+          <h2 id="secao-importar">Importar do Chrome ou do Edge</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="importar-perfil">Perfil<small>Só lê o outro navegador, sem mudar nada nele. Favoritos e endereços que já existem não se repetem.</small></label>
+              <select id="importar-perfil"><option>Procurando…</option></select>
+            </li>
+            <li class="item">
+              <label for="importar-favoritos">Favoritos</label>
+              <input type="checkbox" id="importar-favoritos" checked />
+            </li>
+            <li class="item">
+              <label for="importar-historico">Histórico<small>Os 3.000 endereços mais recentes</small></label>
+              <input type="checkbox" id="importar-historico" checked />
+            </li>
+            <li class="item">
+              <label for="importar-senhas">Senhas<small id="ajuda-importar-senhas"></small></label>
+              <input type="checkbox" id="importar-senhas" checked />
+            </li>
+            <li class="item">
+              <span class="texto" id="importar-estado" role="status"></span>
+              <button type="button" class="botao" id="importar" disabled>Importar</button>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="secao" id="extensoes-secao" data-nome="Extensões" data-cor="#af52de">
+        <svg class="icone-secao" viewBox="0 0 16 16"><path d="M3 5.4h2.6a1.6 1.6 0 1 1 3.2 0h2.6V8a1.6 1.6 0 1 1 0 3.2v2.4H3z" /></svg>
+        <h1>Extensões</h1>
+
+        <div class="bloco" data-por-item data-busca="complementos plugins">
+          <h2 id="secao-extensoes">Extensões instaladas</h2>
+          <ul class="grupo" id="extensoes">
+            <li class="item">
+              <span class="texto">Adicionar extensão<small>Abra a página da extensão na <a href="https://chromewebstore.google.com/">Chrome Web Store</a> e clique em “Adicionar ao Kestrel”, na barra de endereço. Ou coloque a pasta descompactada de uma extensão (a que tem o manifest.json) na pasta de extensões: ela começa a funcionar na próxima aba aberta.</small></span>
+              <button type="button" class="botao" id="pasta">Abrir pasta</button>
+            </li>
+          </ul>
+          <p class="aviso" id="erro-extensoes" role="alert" hidden></p>
+        </div>
+      </section>
     </main>
     <script type="module" src="/src/pagina-configuracoes.ts"></script>
   </body>

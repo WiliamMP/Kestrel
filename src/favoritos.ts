@@ -234,3 +234,17 @@ export function exportarHtml(lista: Favorito[]): string {
   linhas.push("</DL><p>", "");
   return linhas.join("\n");
 }
+
+/** O que fica direto na pasta (`pasta` "" = sem pasta): as pastas de dentro (caminho inteiro,
+ *  em ordem alfabetica) e os favoritos, na ordem da lista. Serve a barra de favoritos. */
+export function itensDaPasta(lista: Favorito[], pasta: string): { pastas: string[]; favoritos: Favorito[] } {
+  const nivel = pasta ? pasta.split(NIVEL).length : 0;
+  const dentro = pastas(lista).filter((p) => p.split(NIVEL).length === nivel + 1 && (!pasta || p.startsWith(pasta + NIVEL)));
+  return { pastas: dentro, favoritos: lista.filter((f) => f.pasta === pasta) };
+}
+
+/** Ultimo nivel do caminho da pasta ("Trabalho / Clientes" -> "Clientes") */
+export const nomeDaPasta = (pasta: string) => pasta.split(NIVEL).pop() ?? pasta;
+
+/** Pasta de cima ("Trabalho / Clientes" -> "Trabalho"; de cima: "") */
+export const pastaDeCima = (pasta: string) => pasta.split(NIVEL).slice(0, -1).join(NIVEL);

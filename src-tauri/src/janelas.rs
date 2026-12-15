@@ -244,6 +244,17 @@ struct Fechou {
     rotulo: String,
     /// Barra que passa a ser (ou continua) a principal
     principal: String,
+    /// Fechou pela pessoa: a sessao dela vai para a lista do Ctrl+Shift+T. Nao quando fechou
+    /// porque a aba que sobrou foi para outra janela.
+    reabrir: bool,
+}
+
+/// Janelas que fecham porque a ultima aba delas foi para outra janela (nao se reabrem)
+static ESVAZIADAS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn fechar_vazia(janela: &Window) {
+    ESVAZIADAS.lock().unwrap().push(janela.label().into());
+    let _ = janela.close();
 }
 
 fn fechou(app: &AppHandle, rotulo: &str) {
@@ -259,7 +270,13 @@ fn fechou(app: &AppHandle, rotulo: &str) {
         return;
     };
     // A principal esquece a sessao da janela que fechou (a da ultima fica, para reabrir)
-    let aviso = Fechou { rotulo: rotulo.into(), principal: barra(primeira.label()) };
+    let reabrir = {
+        let mut v = ESVAZIADAS.lock().unwrap();
+        let antes = v.len();
+        v.retain(|r| r != rotulo);
+        v.len() == antes
+    };
+    let aviso = Fechou { rotulo: rotulo.into(), principal: barra(primeira.label()), reabrir };
     for j in &restantes {
         let _ = app.emit_to(barra(j.label()).as_str(), "janela-fechou", aviso.clone());
     }
@@ -268,6 +285,19 @@ fn fechou(app: &AppHandle, rotulo: &str) {
 /// Janela nova, do tamanho da que tem o foco, em escada a partir dela (uma janela por degrau,
 /// para as da sessao nao ficarem uma em cima da outra)
 pub fn abrir(app: &AppHandle, dados: Value) -> Result<Window, String> {
+    abrir_como(app, dados, None)
+}
+
+/// `molde`: a janela nova poe as abas em cima ou na lateral como ela (antes da barra avisar)
+fn abrir_como(app: &AppHandle, dados: Value, molde: Option<&Window>) -> Result<Window, String> {
+    let rotulo = novo_rotulo();
+    if let Some(m) = molde {
+        let l = layout(m.label());
+        mudar_layout(&rotulo, |n| {
+            n.topo = l.topo;
+            n.lateral = l.lateral;
+        });
+    }
     let degrau = (janelas(app).len() as i32 - 1).rem_euclid(8) + 1;
     let onde = focada(app).filter(|j| !j.is_maximized().unwrap_or(false) && !j.is_minimized().unwrap_or(false)).and_then(|j| {
         let escala = j.scale_factor().ok()?;
@@ -275,18 +305,22 @@ pub fn abrir(app: &AppHandle, dados: Value) -> Result<Window, String> {
         let passo = (32.0 * escala) as i32 * degrau;
         Some((PhysicalPosition::new(p.x + passo, p.y + passo), j.inner_size().ok()?))
     });
-    criar(app, &novo_rotulo(), onde, Some(dados)).map_err(|e| e.to_string())
+    criar(app, &rotulo, onde, Some(dados)).map_err(|e| e.to_string())
 }
 
 /// Ctrl+N: janela nova com uma nova aba. Da janela anonima (outro processo) abre a normal, como
-/// no Chrome. `sessao`: janela da sessao anterior (a principal reabre as outras ao iniciar).
+/// no Chrome. `sessao`: janela da sessao anterior (a principal reabre as outras ao iniciar) ou
+/// janela fechada que o Ctrl+Shift+T reabre (`focar`: ela vem para a frente).
 #[tauri::command]
-pub async fn nova_janela(app: AppHandle, sessao: Option<Value>) -> Result<(), String> {
+pub async fn nova_janela(app: AppHandle, sessao: Option<Value>, focar: Option<bool>) -> Result<(), String> {
     if crate::eh_anonima() {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         return std::process::Command::new(exe).arg(ARG_NOVA_JANELA).spawn().map(|_| ()).map_err(|e| e.to_string());
     }
     match sessao {
+        Some(s) if focar == Some(true) => {
+            let _ = abrir(&app, json!({ "sessao": s }))?.set_focus();
+        }
         Some(s) => {
             // Reabrindo a sessao: a janela que estava na frente continua na frente
             let antes = focada(&app);
@@ -437,7 +471,55 @@ fn juntar(app: &AppHandle, arrastada: &Window, alvo: &Window, aba: Value, x: f64
     }
     let _ = app.emit_to(barra(alvo.label()).as_str(), "receber-aba", Receber { aba, x, y });
     let _ = alvo.set_focus();
-    let _ = arrastada.close();
+    fechar_vazia(arrastada);
+}
+
+/// Botao direito na aba: "Mover para outra janela" (`destino`) ou para uma janela nova. A
+/// pagina vai aberta. `fechar_origem`: era a unica aba, a janela de onde saiu fecha.
+#[tauri::command]
+pub async fn mover_aba(
+    app: AppHandle,
+    webview: Webview,
+    aba: Value,
+    destino: Option<String>,
+    fechar_origem: bool,
+) -> Result<(), String> {
+    let id = id_da_aba(&aba)?;
+    let origem = webview.window();
+    let alvo = match &destino {
+        Some(r) => app
+            .get_window(r)
+            .filter(|j| eh_janela(j.label()) && j.label() != origem.label())
+            .ok_or_else(|| format!("a janela {r} fechou"))?,
+        None => abrir_como(&app, json!({ "abas": [aba.clone()], "ativa": id }), Some(&origem))?,
+    };
+    if let Some(w) = app.get_webview(&id).filter(|w| w.window().label() == origem.label()) {
+        mudar(&app, &w, &alvo)?;
+    }
+    if destino.is_some() {
+        // No fim da faixa
+        let _ = app.emit_to(barra(alvo.label()).as_str(), "receber-aba", Receber { aba, x: 1e9, y: 1e9 });
+    }
+    if alvo.is_minimized().unwrap_or(false) {
+        let _ = alvo.unminimize();
+    }
+    let _ = alvo.set_focus();
+    if fechar_origem {
+        fechar_vazia(&origem);
+    }
+    Ok(())
+}
+
+/// Paleta (Ctrl+K): aba de outra janela. A janela dela vem para a frente, ja nessa aba.
+#[tauri::command]
+pub async fn ir_para_aba(app: AppHandle, janela: String, id: String) -> Result<(), String> {
+    let j = app.get_window(&janela).filter(|j| eh_janela(j.label())).ok_or_else(|| format!("a janela {janela} fechou"))?;
+    let _ = app.emit_to(barra(&janela).as_str(), "ir-para-aba", id);
+    if j.is_minimized().unwrap_or(false) {
+        let _ = j.unminimize();
+    }
+    let _ = j.set_focus();
+    Ok(())
 }
 
 fn cursor() -> POINT {

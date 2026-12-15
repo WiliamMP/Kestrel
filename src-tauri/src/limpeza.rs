@@ -111,6 +111,7 @@ pub async fn limpar_dados(
     desde_ms: f64,
     cookies: bool,
     cache: bool,
+    formularios: Option<bool>,
     origens: Vec<String>,
 ) -> Result<Vec<String>, String> {
     let mut origens: Vec<String> = origens.iter().filter_map(|o| origem_de_site(o)).collect();
@@ -125,6 +126,9 @@ pub async fn limpar_dados(
     }
     if cache {
         tipos.0 |= COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0;
+    }
+    if formularios == Some(true) {
+        tipos.0 |= COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL.0;
     }
     let por_perfil = usize::from(tipos.0 != 0) + origens.len();
     if por_perfil == 0 {

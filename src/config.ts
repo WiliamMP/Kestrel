@@ -3,6 +3,8 @@
 import { BUSCAS, type Busca } from "./endereco.ts";
 
 export const CHAVE = "config";
+/** Configuracoes pede a janela de senhas (a barra abre) */
+export const PEDIDO_SENHAS = "senhas-abrir";
 /** Minutos ate a aba fora de vista dormir; 0 = nunca */
 export const DORMIR = [5, 15, 30, 60, 0] as const;
 /** Tema da barra, das paginas do app e o que os sites recebem (prefers-color-scheme) */
@@ -25,9 +27,13 @@ export type Config = {
   tema: Tema;
   /** A barra pega a cor do topo da pagina aberta (cor.js) */
   corDoSite: boolean;
+  /** Cada download abre o "Salvar como" do Windows (downloads.rs) */
+  perguntarDownload: boolean;
+  /** O WebView2 guarda e sugere enderecos, telefones e e-mails nos formularios */
+  preencherFormularios: boolean;
 };
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -49,5 +55,7 @@ export function ler(json: string | null): Config {
     fachadas: de("fachadas", (v) => typeof v === "boolean"),
     tema: de("tema", (v) => typeof v === "string" && Object.hasOwn(TEMAS, v)),
     corDoSite: de("corDoSite", (v) => typeof v === "boolean"),
+    perguntarDownload: de("perguntarDownload", (v) => typeof v === "boolean"),
+    preencherFormularios: de("preencherFormularios", (v) => typeof v === "boolean"),
   };
 }

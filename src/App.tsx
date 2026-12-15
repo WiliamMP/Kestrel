@@ -20,6 +20,8 @@ import * as G from "./grupos.ts";
 import { montarPaleta, type ItemPaleta, type TipoItem } from "./paleta.ts";
 import * as H from "./historico.ts";
 import * as J from "./janelas.ts";
+import * as Z from "./zoom.ts";
+import * as Fi from "./favicons.ts";
 import * as LT from "./linha-do-tempo.ts";
 import * as I from "./icones.tsx";
 import { tomDaBarra } from "./tom.ts";
@@ -69,6 +71,8 @@ type Aba = {
   mudo?: boolean;
   /** Idioma de onde o tradutor disse que traduziu */
   idiomaOriginal?: string;
+  /** A pagina caiu ("saiu"), nao responde ("parou") ou caiu o WebView2 do espaco ("navegador") */
+  travou?: "saiu" | "parou" | "navegador";
 };
 type MudancaAba = Partial<Aba> & { id: string };
 type Extensao = X.Extensao;
@@ -83,7 +87,8 @@ type Sessao = {
   grupos?: G.GrupoSalvo[];
 };
 /** Menu do botao direito: de uma aba ou de um grupo (rotulo); ou o de trocar de espaco */
-type Menu = { x: number; y: number; aba?: string; grupo?: string; espacos?: boolean; principal?: boolean; downloads?: boolean };
+/** `pasta`: pasta da barra de favoritos; `favs`: favoritos que nao couberam na barra */
+type Menu = { x: number; y: number; aba?: string; grupo?: string; espacos?: boolean; principal?: boolean; downloads?: boolean; pasta?: string; favs?: boolean };
 type Sugestao = { tipo: "ir" | "busca" | "historico" | "favorito"; url: string; titulo: string; detalhe: string };
 /** O que o usuario digitou na barra (null = lista de sugestoes fechada) */
 type ContaSite = { id: string; origem: string; usuario: string };
@@ -163,7 +168,13 @@ function montarSugestoes(o: Omni): Sugestao[] {
 const ALTURA_BARRA = 82;
 const ALTURA_BARRA_VERTICAL = 44;
 const LARGURA_LATERAL = 240;
+/** Coluna de abas recolhida: so os icones (o titulo aparece na previa da aba) */
+const LARGURA_RECOLHIDA = 52;
+const CHAVE_RECOLHIDA = "lateral-recolhida";
 const CHAVE_VERTICAL = "abas-na-lateral";
+/** Barra de favoritos embaixo das ferramentas (Ctrl+Shift+B): tem de bater com o CSS (.com-favoritos) */
+const ALTURA_FAVORITOS = 30;
+const CHAVE_BARRA_FAVORITOS = "barra-favoritos";
 /** Espaco para a sombra abaixo da lista */
 const SOMBRA_PAINEL = 26;
 /** Largura da previa da aba (styles.css .previa-aba) */
@@ -187,7 +198,7 @@ async function atenderPadrao(p: P.PedidoPadrao | null) {
 async function atenderLimpeza(p: L.PedidoLimpeza | null) {
   if (!p) return;
   const espacos = E.ler(localStorage.getItem(CHAVE_ESPACOS)).map((e) => e.id);
-  const erros = await invoke<string[]>("limpar_dados", { espacos, desdeMs: p.desde, cookies: p.cookies, cache: p.cache, origens: p.origens }).catch((e) => [String(e)]);
+  const erros = await invoke<string[]>("limpar_dados", { espacos, desdeMs: p.desde, cookies: p.cookies, cache: p.cache, formularios: p.formularios, origens: p.origens }).catch((e) => [String(e)]);
   localStorage.setItem(L.RESPOSTA_LIMPEZA, L.gravarRespostaLimpeza({ erros }));
 }
 
@@ -294,6 +305,14 @@ export default function App() {
   const anterior = useRef("");
   /** Abas numa coluna a esquerda em vez da faixa de cima */
   const [vertical, setVertical] = useState(() => localStorage.getItem(CHAVE_VERTICAL) === "1");
+  const [barraFav, setBarraFav] = useState(() => localStorage.getItem(CHAVE_BARRA_FAVORITOS) === "1");
+  const [recolhida, setRecolhida] = useState(() => localStorage.getItem(CHAVE_RECOLHIDA) === "1");
+  /** Altura da barra em cima da pagina (ferramentas, faixa de abas e favoritos) */
+  const topo = (vertical ? ALTURA_BARRA_VERTICAL : ALTURA_BARRA) + (barraFav ? ALTURA_FAVORITOS : 0);
+  const [favicons, setFavicons] = useState(() => Fi.ler(localStorage.getItem(Fi.CHAVE_FAVICONS)));
+  const faixaFav = useRef<HTMLDivElement>(null);
+  /** Quantos itens da barra de favoritos cabem (os outros vao para o menu »") */
+  const [cabem, setCabem] = useState(Infinity);
   const layout = useRef("");
   /** Largura da janela (a barra cobre a janela toda): posiciona a divisoria */
   const [largura, setLargura] = useState(window.innerWidth);
@@ -350,8 +369,10 @@ export default function App() {
         dormirMin: config.dormirMin,
         confirmarSenha: config.confirmarSenha,
         fachadas: config.fachadas,
+        perguntarDownload: config.perguntarDownload,
+        preencherFormularios: config.preencherFormularios,
       }),
-    [config.bloquear, config.dormirMin, config.confirmarSenha, config.fachadas],
+    [config.bloquear, config.dormirMin, config.confirmarSenha, config.fachadas, config.perguntarDownload, config.preencherFormularios],
   );
   useEffect(() => void invoke("definir_tema", { tema: config.tema }), [config.tema]);
   // A foto nunca fica presa: pagina lenta ou que nao termina de carregar
@@ -376,6 +397,64 @@ export default function App() {
   /** A barra mostra so as abas do espaco da aba ativa */
   const espacoAtual = abaAtiva?.espaco ?? E.PADRAO.id;
 
+  // Zoom por site (zoom.ts). Endereco e zoom de cada aba ficam aqui na hora do aviso (o estado
+  // so muda no proximo desenho); `zoomPedido`: zoom que a propria barra aplicou, cujo aviso de
+  // volta nao e escolha da pessoa.
+  const enderecoDaAba = useRef(new Map<string, string>());
+  const zoomDaAba = useRef(new Map<string, number>());
+  const zoomPedido = useRef(new Map<string, number>());
+  const zoomsAnonimos = useRef<Z.Zooms>({});
+  const zoomsDe = (anonima: boolean) => (anonima ? zoomsAnonimos.current : Z.lerZooms(localStorage.getItem(Z.CHAVE_ZOOM)));
+  const zoomAtual = (id: string) => zoomDaAba.current.get(id) ?? estado.current.abas.find((a) => a.id === id)?.zoom ?? 1;
+
+  function aplicarZoom(id: string, zoom: number) {
+    if (Z.mesmoZoom(zoom, zoomAtual(id))) return;
+    zoomPedido.current.set(id, zoom);
+    zoomDaAba.current.set(id, zoom);
+    invoke("zoom_exato", { id, zoom }).catch(() => zoomPedido.current.delete(id));
+  }
+
+  /** A pessoa mudou o zoom: vale para o site e para as outras abas abertas nele */
+  function guardarZoomDoSite(id: string, url: string, zoom: number, anonima: boolean) {
+    const novos = Z.guardarZoom(zoomsDe(anonima), url, zoom);
+    if (anonima) zoomsAnonimos.current = novos;
+    else localStorage.setItem(Z.CHAVE_ZOOM, JSON.stringify(novos));
+    const site = Z.siteDoZoom(url);
+    if (!site) return;
+    for (const a of estado.current.abas)
+      if (a.id !== id && a.criada && (ANONIMA || !!a.anonima) === anonima && Z.siteDoZoom(enderecoDaAba.current.get(a.id) ?? a.url) === site)
+        aplicarZoom(a.id, zoom);
+  }
+
+  /** Aviso da aba: entrou num site (aplica o zoom dele) ou o zoom mudou (guarda para o site) */
+  function zoomNaAba(p: MudancaAba) {
+    const aba = estado.current.abas.find((a) => a.id === p.id);
+    if (!aba) return;
+    const anonima = ANONIMA || !!aba.anonima;
+    if (p.zoom !== undefined) {
+      zoomDaAba.current.set(p.id, p.zoom);
+      const pedido = zoomPedido.current.get(p.id);
+      if (pedido !== undefined && Z.mesmoZoom(pedido, p.zoom)) zoomPedido.current.delete(p.id);
+      else guardarZoomDoSite(p.id, enderecoDaAba.current.get(p.id) ?? aba.url, p.zoom, anonima);
+    }
+    if (p.url !== undefined) {
+      enderecoDaAba.current.set(p.id, p.url);
+      aplicarZoom(p.id, Z.zoomDoSite(zoomsDe(anonima), p.url));
+    }
+  }
+
+  /** Icone que a aba mostrou: fica para o site (barra de favoritos); aba anonima nao guarda */
+  function guardarFavicon(p: MudancaAba) {
+    if (!p.favicon || ANONIMA) return;
+    const aba = estado.current.abas.find((a) => a.id === p.id);
+    if (!aba || aba.anonima) return;
+    const antes = Fi.ler(localStorage.getItem(Fi.CHAVE_FAVICONS));
+    const depois = Fi.guardar(antes, enderecoDaAba.current.get(p.id) ?? aba.url, p.favicon);
+    if (depois === antes) return;
+    localStorage.setItem(Fi.CHAVE_FAVICONS, JSON.stringify(depois));
+    setFavicons(depois);
+  }
+
   function mudar(id: string, mudanca: Partial<Aba>) {
     setAbas((lista) => lista.map((a) => (a.id === id ? { ...a, ...mudanca } : a)));
   }
@@ -389,6 +468,7 @@ export default function App() {
     const aba = estado.current.abas.find((a) => a.id === id);
     if (aba && !aba.criada && !criando.current.has(id)) {
       criando.current.add(id);
+      zoomDaAba.current.delete(id); // a pagina nova nasce em 100%
       mudar(id, { criada: true, dormindo: false, carregando: true });
       await invoke("nova_aba", { id, url: aba.url, espaco: aba.espaco, anonima: aba.anonima });
       if (aba.mudo) invoke("silenciar_aba", { id, mudo: true }); // pagina nova nasce com som
@@ -520,8 +600,24 @@ export default function App() {
     const mudanca = { criada: false, dormindo: true, carregando: false, podeVoltar: false, podeAvancar: false, zoom: 1, traduzida: false };
     estado.current.abas = abas.map((a) => (a.id === id ? { ...a, ...mudanca } : a)); // criar() le daqui
     criando.current.delete(id); // senao criar() acha que ela ja foi criada uma vez e nao recria
+    zoomDaAba.current.delete(id);
     mudar(id, mudanca);
     await invoke("fechar_aba", { id, descartar: true }); // a foto fica para a volta
+  }
+
+  /** "Recarregar" no aviso de pagina caida. Caiu o WebView2 do espaco: a aba nasce de novo. */
+  async function recuperar(id: string) {
+    const aba = estado.current.abas.find((a) => a.id === id);
+    if (!aba) return;
+    if (aba.travou !== "navegador") {
+      mudar(id, { travou: undefined });
+      return void invoke("recarregar", { id });
+    }
+    estado.current.abas = estado.current.abas.map((a) => (a.id === id ? { ...a, criada: false, travou: undefined } : a)); // criar() le daqui
+    criando.current.delete(id);
+    mudar(id, { criada: false, travou: undefined });
+    await invoke("fechar_aba", { id, descartar: true }).catch(() => {});
+    await ativar(id);
   }
 
   /** Espaco da aba ativa: o que a barra esta mostrando (le o estado atual, serve nos listeners) */
@@ -564,7 +660,7 @@ export default function App() {
     const aba = estado.current.abas.find((a) => a.id === id);
     if (!aba) return;
     if (guardar) {
-      fechadas.current = Fe.guardar(fechadas.current, estado.current.abas, id);
+      fechadas.current = Fe.guardar(fechadas.current, estado.current.abas, id, Date.now());
       setQuantasFechadas(fechadas.current.length);
     }
     const resto = await tirar(id);
@@ -601,6 +697,21 @@ export default function App() {
       setAbas(lista);
     }
     return ativar(aba.id);
+  }
+
+  /** Botao direito: a aba vai para outra janela aberta (`destino`) ou para uma nova, com a
+   *  pagina aberta. A unica aba leva a janela a fechar. */
+  async function moverParaJanela(id: string, destino?: string) {
+    const { abas } = estado.current;
+    const aba = abas.find((a) => a.id === id);
+    if (!aba) return;
+    const unica = abas.length === 1;
+    try {
+      await invoke("mover_aba", { aba, destino: destino ?? null, fecharOrigem: unica });
+    } catch (e) {
+      return console.warn("mover aba:", e);
+    }
+    if (!unica) await tirar(id);
   }
 
   /** Sessao guardada volta: so a aba ativa carrega; as outras esperam ser clicadas.
@@ -644,6 +755,14 @@ export default function App() {
     estado.current.abas = abas;
     setAbas(abas);
     return ativar(ativa ?? abas[0].id);
+  }
+
+  /** Ctrl+1 a Ctrl+8: a aba na posicao (contando as do espaco que a barra mostra); Ctrl+9 (Infinity): a ultima */
+  function irParaPosicao(n: number) {
+    const espaco = espacoDaAtiva();
+    const daVez = estado.current.abas.filter((a) => a.espaco === espaco);
+    const alvo = daVez[Math.min(n, daVez.length) - 1];
+    if (alvo && alvo.id !== estado.current.ativa) ativar(alvo.id);
   }
 
   function trocar(passo: number) {
@@ -691,8 +810,18 @@ export default function App() {
     await fechar(id, false);
   }
 
-  /** Ctrl+Shift+T: a ultima aba fechada volta no mesmo lugar, espaco e grupo */
+  /** Janelas fechadas que o Ctrl+Shift+T reabre (lista comum a todas as janelas) */
+  const janelasFechadas = () => (ANONIMA ? [] : J.lerFechadas(localStorage.getItem(J.CHAVE_FECHADAS)));
+
+  /** Ctrl+Shift+T: a ultima aba fechada volta no mesmo lugar, espaco e grupo. Se uma janela
+   *  fechou depois, volta a janela. */
   async function reabrirAba() {
+    const janelas = janelasFechadas();
+    if (J.reabreJanela(janelas, fechadas.current[0]?.quando)) {
+      const [j, ...outras] = janelas;
+      localStorage.setItem(J.CHAVE_FECHADAS, JSON.stringify(outras));
+      return invoke("nova_janela", { sessao: j.sessao, focar: true }).catch((e) => console.warn("reabrir janela:", e));
+    }
     const [f, ...resto] = fechadas.current;
     if (!f) return;
     fechadas.current = resto;
@@ -787,11 +916,20 @@ export default function App() {
   }
 
   function executar(acao: string, id = estado.current.ativa) {
+    if (acao.startsWith("ir-aba-")) return irParaPosicao(Number(acao.slice(7)));
     switch (acao) {
       case "nova-aba": return abrirAba(URL_NOVA_ABA, true);
       case "reabrir-aba": return reabrirAba();
       case "dividir": return dividir();
       case "abas-laterais": return setVertical((v) => (localStorage.setItem(CHAVE_VERTICAL, v ? "0" : "1"), !v));
+      case "barra-favoritos": return setBarraFav((v) => (localStorage.setItem(CHAVE_BARRA_FAVORITOS, v ? "0" : "1"), !v));
+      // Recolher so faz sentido com a coluna: pedir com as abas em cima ja leva para a coluna
+      case "recolher-lateral":
+        if (!estado.current.vertical) {
+          localStorage.setItem(CHAVE_VERTICAL, "1");
+          setVertical(true);
+        }
+        return setRecolhida((r) => (localStorage.setItem(CHAVE_RECOLHIDA, r ? "0" : "1"), !r));
       case "fechar-aba": return estado.current.abas.find((a) => a.id === id)?.fixada ? recusarFechar(id) : fechar(id);
       case "fixar-aba": return fixar(id);
       case "silenciar-aba": return silenciar(id);
@@ -814,6 +952,7 @@ export default function App() {
       case "senhas": return invoke("abrir_senhas");
       case "sincronia": return ANONIMA ? undefined : invoke("abrir_sincronia");
       case "proxima-aba": return trocar(1);
+      case "ir-ultima-aba": return irParaPosicao(Infinity);
       case "aba-anterior": return trocar(-1);
       case "voltar": return invoke("voltar", { id });
       case "avancar": return invoke("avancar", { id });
@@ -902,8 +1041,14 @@ export default function App() {
     const desligar = [
       listen<MudancaAba>("aba", ({ payload }) => {
         gravarHistorico(payload);
+        zoomNaAba(payload);
+        guardarFavicon(payload);
+        const m = { ...payload };
         // Pagina nova: o modo leitura ficou na anterior
-        mudar(payload.id, payload.url !== undefined && payload.lendo === undefined ? { lendo: false, ...payload } : payload);
+        if (m.url !== undefined && m.lendo === undefined) m.lendo = false;
+        // Voltou a carregar: o aviso de pagina caida sai
+        if (m.travou === undefined && (m.carregando || m.url !== undefined)) m.travou = undefined;
+        mudar(payload.id, m);
       }),
       // Tema e letra do modo leitura: valem para a proxima vez (leitura.js)
       listen<Le.PrefLeitura>("leitura-pref", ({ payload }) => {
@@ -918,11 +1063,25 @@ export default function App() {
       // Aba solta nesta janela, vinda de outra
       listen<{ aba: Aba; x: number; y: number }>("receber-aba", ({ payload }) => receber(payload.aba, payload.x, payload.y)),
       // Outra janela fechou: a sessao dela sai (a da ultima fica); a principal pode ter mudado
-      listen<{ rotulo: string; principal: string }>("janela-fechou", ({ payload }) => {
+      // Fechada pela pessoa, vai para a lista do Ctrl+Shift+T
+      listen<{ rotulo: string; principal: string; reabrir: boolean }>("janela-fechou", ({ payload }) => {
         const sou = payload.principal === estaBarra.label;
         setPrincipal(sou);
-        if (sou && !ANONIMA) localStorage.removeItem(J.chaveDaSessao(payload.rotulo));
+        if (!sou || ANONIMA) return;
+        const chave = J.chaveDaSessao(payload.rotulo);
+        const gravada = localStorage.getItem(chave);
+        if (payload.reabrir && gravada) {
+          try {
+            const lista = J.guardarFechada(janelasFechadas(), JSON.parse(gravada), Date.now());
+            localStorage.setItem(J.CHAVE_FECHADAS, JSON.stringify(lista));
+          } catch {
+            /* sessao estragada: nao volta */
+          }
+        }
+        localStorage.removeItem(chave);
       }),
+      // Paleta de outra janela escolheu uma aba desta
+      listen<string>("ir-para-aba", ({ payload: id }) => estado.current.abas.some((a) => a.id === id) && ativar(id)),
       // Aba reaberta carregou e voltou a rolagem: a foto sai
       listen<string>("foto-pronta", ({ payload: id }) => tirarFoto(id)),
       // Lote de textos da pagina (traduzir.js): a barra pede ao tradutor e devolve para a aba
@@ -973,6 +1132,8 @@ export default function App() {
       else if (e.ctrlKey && k === "n") acao = "nova-janela";
       else if (e.ctrlKey && k === "k") acao = "paleta";
       else if (e.ctrlKey && k === "tab") acao = e.shiftKey ? "aba-anterior" : "proxima-aba";
+      else if (e.ctrlKey && !e.shiftKey && /^[1-9]$/.test(k)) acao = k === "9" ? "ir-ultima-aba" : `ir-aba-${k}`;
+      else if (e.ctrlKey && e.shiftKey && k === "b") acao = "barra-favoritos";
       else if (e.ctrlKey && (k === "=" || k === "+")) acao = "zoom+";
       else if (e.ctrlKey && k === "-") acao = "zoom-";
       else if (e.ctrlKey && k === "0") acao = "zoom0";
@@ -1007,6 +1168,16 @@ export default function App() {
       if (e.key === "favoritos") setFavoritos(F.ler());
       else if (e.key === C.CHAVE) setConfig(C.ler(e.newValue));
       else if (e.key === CHAVE_VERTICAL) setVertical(e.newValue === "1");
+      else if (e.key === CHAVE_BARRA_FAVORITOS) setBarraFav(e.newValue === "1");
+      else if (e.key === CHAVE_RECOLHIDA) setRecolhida(e.newValue === "1");
+      else if (e.key === C.PEDIDO_SENHAS && e.newValue && atende) invoke("abrir_senhas");
+      else if (e.key === Fi.CHAVE_FAVICONS) setFavicons(Fi.ler(e.newValue));
+      // Zoom de um site mudou noutra janela: as abas dele aqui acompanham
+      else if (e.key === Z.CHAVE_ZOOM && !ANONIMA) {
+        const zooms = Z.lerZooms(e.newValue);
+        for (const a of estado.current.abas)
+          if (a.criada && !a.anonima) aplicarZoom(a.id, Z.zoomDoSite(zooms, enderecoDaAba.current.get(a.id) ?? a.url));
+      }
       else if (e.key === CHAVE_ESPACOS && !ANONIMA) setEspacos(E.ler(e.newValue));
       // Lista de downloads limpa noutra janela (as outras recebem os mesmos downloads)
       else if (e.key === B.CHAVE && !ANONIMA) {
@@ -1038,6 +1209,7 @@ export default function App() {
         // As chaves das outras saem (cada janela reaberta grava a dela de novo).
         const sessoes = ANONIMA ? [] : lerSessoes();
         if (!ANONIMA) for (const c of J.chavesDeSessao(Object.keys(localStorage))) if (c !== CHAVE_SESSAO) localStorage.removeItem(c);
+        if (!ANONIMA) localStorage.removeItem(J.CHAVE_FECHADAS); // como as abas fechadas, so valem nesta vez
         const [sessao, ...outras] = config.restaurar ? sessoes : [];
         let restaurada: Promise<unknown> = Promise.resolve();
         if (sessao) restaurada = restaurar(sessao, true, outras);
@@ -1164,6 +1336,7 @@ export default function App() {
   const salvos = G.salvar(grupos, guardadas);
   const sessaoJson = JSON.stringify({
     abas: guardadas.map((a, i) => ({
+      id: a.id,
       url: a.url,
       titulo: a.titulo,
       favicon: a.favicon,
@@ -1218,20 +1391,28 @@ export default function App() {
     invoke("responder_permissao", { pedidos: ids, permitir });
   }
 
+  // Abas das outras janelas (pela sessao que cada uma grava), lidas quando a paleta abre
+  const outrasJanelas = useMemo(
+    () => (paleta === null || ANONIMA ? [] : J.outrasJanelas(Object.keys(localStorage), (c) => localStorage.getItem(c), janela.label)),
+    [paleta === null],
+  );
   const itensPaleta = useMemo(
     () =>
       paleta === null
         ? []
         : montarPaleta(
             paleta,
-            abas.filter((a) => a.id !== ativa).map((a) => ({ id: a.id, titulo: a.titulo, url: exibir(a.url) })),
+            [
+              ...abas.filter((a) => a.id !== ativa).map((a) => ({ id: a.id, titulo: a.titulo, url: exibir(a.url) })),
+              ...outrasJanelas.flatMap((o) => o.abas.map((a) => ({ id: a.id, titulo: a.titulo, url: exibir(a.url), janela: o.janela }))),
+            ],
             favoritos,
             H.ler(),
             Date.now(),
             9,
             abasRemotas.flatMap((o) => o.abas.map((a) => ({ ...a, onde: o.nome }))),
           ),
-    [paleta, abas, ativa, favoritos, abasRemotas],
+    [paleta, abas, ativa, favoritos, abasRemotas, outrasJanelas],
   );
 
   function abrirPaleta() {
@@ -1251,7 +1432,8 @@ export default function App() {
   function rodarItem(item: ItemPaleta | undefined) {
     if (!item) return;
     setPaleta(null);
-    if (item.tipo === "aba") ativar(item.alvo);
+    if (item.tipo === "aba" && item.janela) invoke("ir_para_aba", { janela: item.janela, id: item.alvo }).catch((e) => console.warn("ir para aba:", e));
+    else if (item.tipo === "aba") ativar(item.alvo);
     else if (item.tipo === "acao") {
       // Essas acoes ja levam o foco para onde precisa (campo de busca, barra, outra aba)
       if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "favoritos", "capturar", "capturar-inteira", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
@@ -1273,12 +1455,11 @@ export default function App() {
   // lista aberta); o resto da janela e da aba.
   useLayoutEffect(() => {
     const p = painel.current;
-    const topo = vertical ? ALTURA_BARRA_VERTICAL : ALTURA_BARRA;
     // Foto da aba reaberta: a barra cobre a pagina inteira ate a foto sair
     const c = cartao.current;
     const extra = Math.max(
       p ? Math.ceil(p.offsetTop + p.offsetHeight - topo) + SOMBRA_PAINEL : 0,
-      foto ? innerHeight : 0,
+      foto || abaAtiva?.travou ? innerHeight : 0,
       c ? Math.ceil(c.getBoundingClientRect().bottom - topo) + SOMBRA_PAINEL : 0,
     );
     const chave = `${topo}/${lateral}/${extra}`;
@@ -1286,6 +1467,20 @@ export default function App() {
       layout.current = chave;
       invoke("layout_barra", { topo, lateral, extra });
     }
+  });
+
+  // Barra de favoritos: os itens que passam da largura vao para o menu »
+  useLayoutEffect(() => {
+    const faixa = faixaFav.current;
+    if (!faixa) return;
+    const itens = [...faixa.querySelectorAll<HTMLElement>(".item-fav:not(.mais-fav)")];
+    const limite = faixa.clientWidth - 34; // lugar do »
+    const i = itens.findIndex((el) => el.offsetLeft + el.offsetWidth > limite);
+    // Todos cabendo sem o », nao precisa dele
+    const ultimo = itens[itens.length - 1];
+    const todos = !ultimo || ultimo.offsetLeft + ultimo.offsetWidth <= faixa.clientWidth - 6;
+    const n = todos ? Infinity : i < 0 ? itens.length : i;
+    if (n !== cabem) setCabem(n);
   });
 
   // Clique em volta da lista cai na barra, nao na pagina: fecha o que estiver aberto
@@ -1305,6 +1500,23 @@ export default function App() {
     setOmni(null);
     endereco.current?.blur();
     invoke("navegar", { id: ativa, url });
+  }
+
+  /** Aba nova atras da atual, que so carrega quando for aberta (clique do meio, Ctrl+clique) */
+  function abrirAtras(url: string, titulo: string) {
+    const aba = novaAba(url, { titulo, carregando: false, dormindo: true, criada: false, espaco: espacoDaAtiva(), anonima: ANONIMA });
+    const { abas, ativa } = estado.current;
+    const i = abas.findIndex((a) => a.id === ativa);
+    const lista = G.juntar([...abas.slice(0, i + 1), aba, ...abas.slice(i + 1)]);
+    estado.current.abas = lista;
+    setAbas(lista);
+  }
+
+  /** Favorito da barra: abre na aba atual; com Ctrl ou o botao do meio, numa aba atras */
+  function abrirFavorito(f: F.Favorito, e: React.MouseEvent) {
+    setMenu(null);
+    if (e.ctrlKey || e.button === 1) abrirAtras(f.url, f.titulo);
+    else irPara(f.url);
   }
 
   function enviarEndereco(e: React.FormEvent) {
@@ -1354,7 +1566,7 @@ export default function App() {
     invoke("abrir_painel", { url: e.painel, espaco: espacoAtual, direita: r.right, topo: r.bottom + 4, ...pagina }).catch(() => {});
   }
   const dormindo = abas.filter((a) => a.dormindo).length;
-  const lateral = vertical ? LARGURA_LATERAL : 0;
+  const lateral = vertical ? (recolhida ? LARGURA_RECOLHIDA : LARGURA_LATERAL) : 0;
   // As duas abas da tela dividida, quando ela esta aparecendo
   const naTela = divisao && [divisao.esquerda, divisao.direita].includes(ativa) ? [divisao.esquerda, divisao.direita] : [];
 
@@ -1419,6 +1631,14 @@ export default function App() {
       ))}
     </div>
   );
+  // O que o Ctrl+Shift+T traz de volta (le na hora de montar o menu)
+  const reabrir = !menu
+    ? ""
+    : J.reabreJanela(janelasFechadas(), fechadas.current[0]?.quando)
+      ? "Reabrir janela fechada"
+      : quantasFechadas > 0
+        ? "Reabrir aba fechada"
+        : "";
   const fecharMenuE = (f: () => unknown) => () => {
     setMenu(null);
     f();
@@ -1453,7 +1673,14 @@ export default function App() {
             </div>
           ))}
         <div className="linha-menu" />
-        {quantasFechadas > 0 && item("Reabrir aba fechada", fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />)}
+        {abas.length > 1 && item("Mover para nova janela", fecharMenuE(() => moverParaJanela(id)), <I.Janela />)}
+        {(ANONIMA ? [] : J.outrasJanelas(Object.keys(localStorage), (c) => localStorage.getItem(c), janela.label)).map((o) => (
+          <div key={o.janela}>
+            {item(<>Mover para a janela <b>{o.titulo}</b></>, fecharMenuE(() => moverParaJanela(id, o.janela)), <I.Janela />)}
+          </div>
+        ))}
+        <div className="linha-menu" />
+        {reabrir && item(reabrir, fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />)}
         {item("Fechar aba", fecharMenuE(() => fechar(id)), <I.Fechar />)}
       </>
     );
@@ -1522,13 +1749,48 @@ export default function App() {
     );
   }
 
+  const iconeFav = (url: string) => {
+    const icone = Fi.doSite(favicons, url);
+    return icone ? <img src={icone} alt="" width={16} height={16} onError={(e) => (e.currentTarget.style.visibility = "hidden")} /> : <I.Globo />;
+  };
+  const itemFav = (f: F.Favorito) => (
+    <div
+      key={f.url}
+      className="sugestao"
+      title={`${f.titulo}\n${f.url}`}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => abrirFavorito(f, e)}
+      onAuxClick={(e) => e.button === 1 && abrirFavorito(f, e)}
+    >
+      <span className="icone-sugestao">{iconeFav(f.url)}</span>
+      <span className="titulo-sugestao">{f.titulo || H.urlCurta(f.url)}</span>
+    </div>
+  );
+  const itemPasta = (p: string) => (
+    <div key={p}>{item(F.nomeDaPasta(p), () => setMenu((m) => m && { ...m, pasta: p, favs: false }), <I.Pasta />, "›")}</div>
+  );
+
+  /** Pasta da barra de favoritos: as pastas de dentro e os favoritos dela */
+  function menuDaPasta(pasta: string) {
+    const { pastas, favoritos: favs } = F.itensDaPasta(favoritos, pasta);
+    const cima = F.pastaDeCima(pasta);
+    return (
+      <>
+        {cima && item(<>‹ {F.nomeDaPasta(cima)}</>, () => setMenu((m) => m && { ...m, pasta: cima }))}
+        {pastas.map(itemPasta)}
+        {favs.map(itemFav)}
+        {!pastas.length && !favs.length && <p className="vazio-menu">Pasta vazia</p>}
+      </>
+    );
+  }
+
   /** Menu do botao de tres pontos (como no Chrome): o que nao precisa ficar na barra */
   function menuPrincipal() {
     const ligado = (sim: boolean) => (sim ? <I.Marca /> : null);
     return (
       <>
         {item(ANONIMA ? "Nova aba anônima" : "Nova aba", fecharMenuE(() => executar("nova-aba")), <I.Mais />, "Ctrl+T")}
-        {quantasFechadas > 0 && item("Reabrir aba fechada", fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />, "Ctrl+Shift+T")}
+        {reabrir && item(reabrir, fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />, "Ctrl+Shift+T")}
         {!ANONIMA && item("Nova aba anônima", fecharMenuE(() => executar("aba-anonima")), <I.Mascara />)}
         {item("Nova janela", fecharMenuE(() => executar("nova-janela")), <I.Janela />, "Ctrl+N")}
         {item("Nova janela anônima", fecharMenuE(() => executar("janela-anonima")), <I.Mascara />, "Ctrl+Shift+N")}
@@ -1540,6 +1802,8 @@ export default function App() {
         {!ANONIMA && item("Sincronização", fecharMenuE(() => executar("sincronia")), <I.Sincronia />)}
         <div className="linha-menu" />
         {item("Abas na lateral", fecharMenuE(() => executar("abas-laterais")), <I.Lateral />, ligado(vertical))}
+        {vertical && item("Recolher a coluna de abas", fecharMenuE(() => executar("recolher-lateral")), <I.Recolher />, ligado(recolhida))}
+        {item("Barra de favoritos", fecharMenuE(() => executar("barra-favoritos")), <I.Estrela />, barraFav ? <I.Marca /> : "Ctrl+Shift+B")}
         {item("Dividir a tela", fecharMenuE(() => executar("dividir")), <I.Dividir />, ligado(naTela.length > 0))}
         {item("Buscar na página", fecharMenuE(() => executar("buscar")), <I.Lupa />, "Ctrl+F")}
         {paginaDaWeb &&
@@ -1600,7 +1864,8 @@ export default function App() {
   function textoDownload(d: B.Download) {
     if (sumidos.has(d.id)) return "Arquivo apagado ou movido";
     if (d.estado === "cancelado") return "Cancelado";
-    if (d.estado === "falhou") return "Falhou";
+    if (d.estado === "falhou") return d.continua ? "Interrompido" : "Falhou";
+    if (d.estado === "pausado") return `Pausado · ${d.total > 0 ? `${B.tamanho(d.recebidos)} de ${B.tamanho(d.total)}` : B.tamanho(d.recebidos)}`;
     if (d.estado === "concluido") return B.tamanho(d.total > 0 ? d.total : d.recebidos);
     return d.total > 0 ? `${B.tamanho(d.recebidos)} de ${B.tamanho(d.total)}` : B.tamanho(d.recebidos);
   }
@@ -1610,7 +1875,7 @@ export default function App() {
       <>
         <div className="cabeca-downloads">
           <b>Downloads</b>
-          {downloads.some((d) => d.estado !== "baixando") && (
+          {downloads.some((d) => !B.andando(d)) && (
             <button className="link-menu" onClick={() => setDownloads(B.limpar)}>
               Limpar lista
             </button>
@@ -1632,8 +1897,8 @@ export default function App() {
                   {B.nome(d.arquivo)}
                 </button>
                 <span className="detalhe-download">{textoDownload(d)}</span>
-                {d.estado === "baixando" && (
-                  <div className={"barra-download" + (p === null ? " sem-tamanho" : "")}>
+                {B.andando(d) && (
+                  <div className={"barra-download" + (p === null && d.estado === "baixando" ? " sem-tamanho" : "")}>
                     <div style={p === null ? undefined : { width: `${p * 100}%` }} />
                   </div>
                 )}
@@ -1643,7 +1908,22 @@ export default function App() {
                       <I.Pasta />
                     </button>
                   )}
-                  {d.estado === "baixando" ? (
+                  {d.estado === "baixando" && (
+                    <button className="botao pequeno" title="Pausar" aria-label="Pausar download" onClick={() => invoke("pausar_download", { id: d.id })}>
+                      <I.Pausar />
+                    </button>
+                  )}
+                  {(d.estado === "pausado" || (d.estado === "falhou" && d.continua)) && (
+                    <button
+                      className="botao pequeno"
+                      title={d.estado === "pausado" ? "Continuar" : "Tentar de novo, de onde parou"}
+                      aria-label={d.estado === "pausado" ? "Continuar download" : "Tentar o download de novo"}
+                      onClick={() => invoke("continuar_download", { id: d.id })}
+                    >
+                      {d.estado === "pausado" ? <I.Continuar /> : <I.Recarregar />}
+                    </button>
+                  )}
+                  {B.andando(d) || d.continua ? (
                     <button className="botao pequeno" title="Cancelar" aria-label="Cancelar download" onClick={() => invoke("cancelar_download", { id: d.id })}>
                       <I.Fechar />
                     </button>
@@ -1681,6 +1961,11 @@ export default function App() {
         .filter(Boolean)
         .join("\n")
     : "";
+
+  // Barra de favoritos: as pastas de cima, depois os favoritos sem pasta
+  const topoFav = F.itensDaPasta(favoritos, "");
+  const itensBarraFav: (string | F.Favorito)[] = [...topoFav.pastas, ...topoFav.favoritos];
+  const sobrasFav = itensBarraFav.slice(cabem);
 
   // A mesma lista serve em cima (faixa) e na lateral (coluna)
   const grupoDe = (id?: string) => grupos.find((g) => g.id === id);
@@ -1787,7 +2072,9 @@ export default function App() {
           }}
         >
           <span className="icone-aba">
-            {a.carregando ? (
+            {a.travou ? (
+              <I.Travou />
+            ) : a.carregando ? (
               <span className="girando" />
             ) : a.anonima && !ANONIMA ? (
               <I.Mascara />
@@ -1858,7 +2145,7 @@ export default function App() {
 
   return (
     <div
-      className={"barra" + (vertical ? " vertical" : "") + classeTom + (ANONIMA ? " anonima" : "")}
+      className={"barra" + (vertical ? " vertical" : "") + (barraFav ? " com-favoritos" : "") + classeTom + (ANONIMA ? " anonima" : "")}
       style={tom ? ({ "--barra": tom.fundo } as React.CSSProperties) : undefined}
     >
       {/* Bordas de cima para redimensionar: a barra cobre a moldura da janela */}
@@ -1879,13 +2166,37 @@ export default function App() {
           src={foto.imagem}
           alt=""
           style={{
-            top: vertical ? ALTURA_BARRA_VERTICAL : ALTURA_BARRA,
+            top: topo,
             left: lateral,
             width: `calc(100vw - ${lateral}px)`,
-            height: `calc(100vh - ${vertical ? ALTURA_BARRA_VERTICAL : ALTURA_BARRA}px)`,
+            height: `calc(100vh - ${topo}px)`,
           }}
           onPointerDown={() => tirarFoto(foto.id)}
         />
+      )}
+
+      {abaAtiva?.travou && (
+        <div className="aba-travou" style={{ top: topo, left: lateral }}>
+          <div className="cartao-travou" role="alert">
+            <I.Travou tamanho={44} />
+            <h2>{abaAtiva.travou === "parou" ? "A página não está respondendo" : "A página parou de funcionar"}</h2>
+            <p>
+              {abaAtiva.travou === "parou"
+                ? "Você pode esperar ela voltar ou recarregar. Ao recarregar, o que foi digitado nela pode se perder."
+                : "Algo deu errado ao mostrar esta página. Recarregue para tentar de novo."}
+            </p>
+            <div className="botoes-travou">
+              {abaAtiva.travou === "parou" && (
+                <button className="pedido-botao" onClick={() => mudar(abaAtiva.id, { travou: undefined })}>
+                  Esperar
+                </button>
+              )}
+              <button className="pedido-botao principal" onClick={() => recuperar(abaAtiva.id)}>
+                Recarregar
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* "deep": o espaco vazio em qualquer nivel arrasta a janela; aba e botao nao */}
@@ -2151,9 +2462,68 @@ export default function App() {
         {vertical && controles}
       </div>
 
+      {barraFav && (
+        <div className="barra-favoritos" ref={faixaFav}>
+          {itensBarraFav.length === 0 && (
+            <span className="vazio-fav">Para os favoritos aparecerem aqui, clique na estrela da barra de endereço.</span>
+          )}
+          {itensBarraFav.map((x, i) =>
+            typeof x === "string" ? (
+              <button
+                key={"p:" + x}
+                className={"item-fav" + (i >= cabem ? " sobra" : "") + (menu?.pasta === x ? " ligado" : "")}
+                title={x}
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setMenu(menu?.pasta === x ? null : { x: r.left, y: r.bottom, pasta: x });
+                }}
+              >
+                <I.Pasta />
+                <span>{x}</span>
+              </button>
+            ) : (
+              <button
+                key={x.url}
+                className={"item-fav" + (i >= cabem ? " sobra" : "")}
+                title={`${x.titulo}\n${x.url}`}
+                onClick={(e) => abrirFavorito(x, e)}
+                onAuxClick={(e) => e.button === 1 && abrirFavorito(x, e)}
+                onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+              >
+                {iconeFav(x.url)}
+                <span>{x.titulo || H.urlCurta(x.url)}</span>
+              </button>
+            ),
+          )}
+          {cabem < itensBarraFav.length && (
+            <button
+              className={"item-fav mais-fav" + (menu?.favs ? " ligado" : "")}
+              title="Mais favoritos"
+              aria-label="Mais favoritos"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setMenu(menu?.favs ? null : { x: r.right - 240, y: r.bottom, favs: true });
+              }}
+            >
+              »
+            </button>
+          )}
+        </div>
+      )}
+
       {vertical && (
-        <nav className="lateral" data-tauri-drag-region="deep">
+        <nav className={"lateral" + (recolhida ? " recolhida" : "")} style={{ width: lateral }} data-tauri-drag-region="deep">
           {listaAbas}
+          <button
+            className="recolher-lateral"
+            title={recolhida ? "Expandir a coluna de abas" : "Recolher a coluna de abas (só os ícones)"}
+            aria-label={recolhida ? "Expandir a coluna de abas" : "Recolher a coluna de abas"}
+            aria-expanded={!recolhida}
+            onClick={() => executar("recolher-lateral")}
+          >
+            <I.Recolher />
+            {!recolhida && <span>Recolher</span>}
+          </button>
         </nav>
       )}
 
@@ -2190,7 +2560,21 @@ export default function App() {
             style={{ left: Math.max(4, Math.min(menu.x, largura - (menu.downloads ? LARGURA_DOWNLOADS : 240) - 4)), top: menu.y + 2 }}
             onContextMenu={(e) => e.preventDefault()}
           >
-            {menu.aba ? menuDaAba(menu.aba) : menu.grupo ? menuDoGrupo(menu.grupo) : menu.espacos ? menuDosEspacos() : menu.principal ? menuPrincipal() : menu.downloads ? menuDownloads() : null}
+            {menu.aba
+              ? menuDaAba(menu.aba)
+              : menu.grupo
+                ? menuDoGrupo(menu.grupo)
+                : menu.espacos
+                  ? menuDosEspacos()
+                  : menu.principal
+                    ? menuPrincipal()
+                    : menu.downloads
+                      ? menuDownloads()
+                      : menu.pasta
+                        ? menuDaPasta(menu.pasta)
+                        : menu.favs
+                          ? sobrasFav.map((x) => (typeof x === "string" ? itemPasta(x) : itemFav(x)))
+                          : null}
           </div>
         </>
       )}
@@ -2223,10 +2607,15 @@ export default function App() {
           {itensPaleta.length > 0 && (
             <div className="lista-paleta">
               {itensPaleta.map((item, i) => {
-                const favicon = item.tipo === "aba" ? abas.find((a) => a.id === item.alvo)?.favicon : undefined;
+                const favicon =
+                  item.tipo !== "aba"
+                    ? undefined
+                    : item.janela
+                      ? outrasJanelas.find((o) => o.janela === item.janela)?.abas.find((a) => a.id === item.alvo)?.favicon
+                      : abas.find((a) => a.id === item.alvo)?.favicon;
                 return (
                   <div
-                    key={item.tipo + item.alvo}
+                    key={item.tipo + item.alvo + (item.janela ?? "")}
                     className={"sugestao" + (i === selPaleta ? " selecionada" : "")}
                     onMouseDown={(e) => e.preventDefault()}
                     onMouseEnter={() => setSelPaleta(i)}
@@ -2235,7 +2624,7 @@ export default function App() {
                     <span className="icone-sugestao">{favicon ? <img src={favicon} alt="" width={16} height={16} /> : ICONE_PALETA[item.tipo]}</span>
                     <span className="titulo-sugestao">{item.titulo}</span>
                     <span className="detalhe-sugestao">{item.detalhe}</span>
-                    {item.tipo === "aba" && <span className="tipo-item">Aba aberta</span>}
+                    {item.tipo === "aba" && <span className="tipo-item">{item.janela ? "Outra janela" : "Aba aberta"}</span>}
                   </div>
                 );
               })}

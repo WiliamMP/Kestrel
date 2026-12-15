@@ -205,3 +205,27 @@ export const Captura = () => (
 export const Sincronia = () => (
   <svg {...svg}><path d="M2.8 7a5.3 5.3 0 0 1 9.4-2.6M13.2 9a5.3 5.3 0 0 1-9.4 2.6" /><path d="M12.6 1.8v2.9H9.7M3.4 14.2v-2.9h2.9" /></svg>
 );
+/** Pagina que caiu ou travou (aviso por cima da aba) */
+export const Travou = ({ tamanho = 16 }: { tamanho?: number }) => (
+  <svg {...svg} width={tamanho} height={tamanho} strokeWidth={1.4}>
+    <rect x="1.8" y="2.3" width="12.4" height="11.4" rx="2.2" />
+    <path d="m5 6 1.6 1.6M6.6 6 5 7.6M9.4 6l1.6 1.6M11 6 9.4 7.6M5.4 11.3c1.6-1.2 3.6-1.2 5.2 0" />
+  </svg>
+);
+/** Recolher/expandir a coluna de abas: coluna com seta (o CSS vira a seta) */
+export const Recolher = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.4}>
+    <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" />
+    <path d="M5.8 2.8v10.4M10.6 6.3 9 8l1.6 1.7" />
+  </svg>
+);
+export const Pausar = () => (
+  <svg {...svg} width={14} height={14}>
+    <path d="M5.5 3.5v9M10.5 3.5v9" />
+  </svg>
+);
+export const Continuar = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.4}>
+    <path d="M5 3.2v9.6L12.6 8z" />
+  </svg>
+);

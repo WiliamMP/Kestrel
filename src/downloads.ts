@@ -1,14 +1,28 @@
 // Lista de downloads da barra (botao de download e Ctrl+J). O Rust avisa cada mudanca;
 // a lista fica no localStorage para continuar ali depois de reabrir o navegador.
-export type Estado = "baixando" | "concluido" | "cancelado" | "falhou";
-/** anonima: de aba anonima, aparece na lista mas nao e guardado */
-export type Download = { id: string; url: string; arquivo: string; recebidos: number; total: number; estado: Estado; anonima?: boolean };
+export type Estado = "baixando" | "pausado" | "concluido" | "cancelado" | "falhou";
+/** anonima: de aba anonima, aparece na lista mas nao e guardado. continua: pausado ou
+ *  interrompido que da para continuar de onde parou. */
+export type Download = {
+  id: string;
+  url: string;
+  arquivo: string;
+  recebidos: number;
+  total: number;
+  estado: Estado;
+  anonima?: boolean;
+  continua?: boolean;
+};
 
 export const CHAVE = "downloads";
 export const LIMITE = 50;
-const ESTADOS: Estado[] = ["baixando", "concluido", "cancelado", "falhou"];
+const ESTADOS: Estado[] = ["baixando", "pausado", "concluido", "cancelado", "falhou"];
 
-/** Le a lista gravada. Baixando na sessao anterior = o navegador fechou no meio: falhou. */
+/** Ainda nao terminou: baixando ou pausado */
+export const andando = (d: Download) => d.estado === "baixando" || d.estado === "pausado";
+
+/** Le a lista gravada. Baixando ou pausado na sessao anterior = o navegador fechou no meio:
+ *  falhou (o WebView2 nao continua download de outra sessao). */
 export function ler(json: string | null): Download[] {
   let v: unknown;
   try {
@@ -23,7 +37,7 @@ export function ler(json: string | null): Download[] {
         d && typeof d.id === "string" && typeof d.arquivo === "string" && typeof d.url === "string" &&
         typeof d.recebidos === "number" && typeof d.total === "number" && ESTADOS.includes(d.estado),
     )
-    .map((d) => (d.estado === "baixando" ? { ...d, estado: "falhou" as const } : d))
+    .map((d) => (andando(d) ? { ...d, estado: "falhou" as const, continua: false } : d))
     .slice(0, LIMITE);
 }
 
@@ -37,8 +51,8 @@ export function atualizar(lista: Download[], d: Download): Download[] {
 /** O que vai para o localStorage: download de aba anonima nao fica registrado */
 export const guardar = (lista: Download[]) => lista.filter((d) => !d.anonima);
 
-/** Tira da lista o que ja terminou (o que esta baixando fica) */
-export const limpar = (lista: Download[]) => lista.filter((d) => d.estado === "baixando");
+/** Tira da lista o que ja terminou (o que esta baixando ou pausado fica) */
+export const limpar = (lista: Download[]) => lista.filter(andando);
 
 export const nome = (caminho: string) => caminho.split(/[\\/]/).pop() || caminho;
 

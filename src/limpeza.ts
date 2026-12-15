@@ -33,7 +33,8 @@ export function origensDoPeriodo(lista: Entrada[], inicio: number): string[] {
   return [...origens];
 }
 
-export type PedidoLimpeza = { desde: number; cookies: boolean; cache: boolean; origens: string[] };
+/** formularios: enderecos, telefones e e-mails que o WebView2 guardou dos formularios */
+export type PedidoLimpeza = { desde: number; cookies: boolean; cache: boolean; formularios: boolean; origens: string[] };
 export type RespostaLimpeza = { erros: string[] };
 
 export const PEDIDO_LIMPEZA = "limpeza-pedido";
@@ -56,7 +57,7 @@ export const gravarRespostaLimpeza = (r: RespostaLimpeza) => JSON.stringify({ ..
 export function lerPedidoLimpeza(texto: string | null): PedidoLimpeza | null {
   const v = objeto(texto);
   if (!v || typeof v.desde !== "number" || !(v.desde >= 0)) return null;
-  return { desde: v.desde, cookies: v.cookies === true, cache: v.cache === true, origens: textos(v.origens) };
+  return { desde: v.desde, cookies: v.cookies === true, cache: v.cache === true, formularios: v.formularios === true, origens: textos(v.origens) };
 }
 
 export function lerRespostaLimpeza(texto: string | null): RespostaLimpeza | null {

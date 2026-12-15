@@ -10,7 +10,7 @@ use webview2_com::{
     take_pwstr, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FocusChangedEventHandler,
     FaviconChangedEventHandler, FindActiveMatchIndexChangedEventHandler, FindMatchCountChangedEventHandler,
     FindStartCompletedHandler, HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
-    DOMContentLoadedEventHandler, NavigationStartingEventHandler, SourceChangedEventHandler, WebMessageReceivedEventHandler, TrySuspendCompletedHandler,
+    DOMContentLoadedEventHandler, NavigationStartingEventHandler, ProcessFailedEventHandler, SourceChangedEventHandler, WebMessageReceivedEventHandler, TrySuspendCompletedHandler,
     WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler,
 };
 use windows::{
@@ -60,11 +60,45 @@ pub fn acao_do_atalho(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> 
         0x4E if shift => Some("janela-anonima"), // Shift+N
         0x4E => Some("nova-janela"),             // N
         0x4F if shift => Some("favoritos"),      // Shift+O, como no Chrome
+        0x42 if shift => Some("barra-favoritos"), // Shift+B, como no Chrome
         0x53 if shift => Some("capturar"),       // Shift+S, como a captura do Edge (Ctrl+S fica com a pagina)
         0x49 if shift => Some("devtools"),       // Shift+I
         v if v == VK_TAB.0 as u32 => Some(if shift { "aba-anterior" } else { "proxima-aba" }),
+        // Ctrl+1 a Ctrl+8: a aba nessa posicao; Ctrl+9: a ultima (numeros de cima ou do teclado
+        // numerico, como no Chrome)
+        v @ (0x31..=0x39 | 0x61..=0x69) if !shift => Some(IR_PARA_ABA[((v - 0x31) % 0x30) as usize]),
         _ => None,
     }
+}
+
+const IR_PARA_ABA: [&str; 9] =
+    ["ir-aba-1", "ir-aba-2", "ir-aba-3", "ir-aba-4", "ir-aba-5", "ir-aba-6", "ir-aba-7", "ir-aba-8", "ir-ultima-aba"];
+
+/// O que a barra mostra quando um processo do WebView2 cai. Iframe, GPU e os auxiliares nao
+/// derrubam a pagina (o WebView2 se recupera sozinho).
+fn tipo_de_queda(tipo: COREWEBVIEW2_PROCESS_FAILED_KIND) -> Option<&'static str> {
+    match tipo {
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => Some("saiu"),
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => Some("parou"),
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => Some("navegador"),
+        _ => None,
+    }
+}
+
+/// Liga ou desliga o preenchimento automatico de formularios na aba (Configuracoes)
+pub fn preencher_formularios(webview: &Webview, ligado: bool) {
+    let _ = webview.with_webview(move |pw| unsafe {
+        let Ok(core) = pw.controller().CoreWebView2() else { return };
+        // Aba anonima (InPrivate) segue sem
+        let mut privada = BOOL::default();
+        let anonima = core
+            .cast::<ICoreWebView2_13>()
+            .and_then(|c| c.Profile())
+            .is_ok_and(|p| p.IsInPrivateModeEnabled(&mut privada).is_ok() && privada.as_bool());
+        if let Ok(a4) = core.Settings().and_then(|s| s.cast::<ICoreWebView2Settings4>()) {
+            let _ = a4.SetIsGeneralAutofillEnabled(ligado && !anonima);
+        }
+    });
 }
 
 /// Proximo nivel de zoom como no Chrome; passo 0 volta a 100%.
@@ -195,12 +229,17 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
             }
         }
 
-        crate::downloads::ligar(&app, &core, privada);
+        crate::downloads::ligar(&app, &controller, &core, privada);
         crate::permissoes::ligar(&app, &core, &id);
 
         // F12 e "Inspecionar" no botao direito (o Tauri desliga fora do build de teste)
         if let Ok(ajustes) = core.Settings() {
             let _ = ajustes.SetAreDevToolsEnabled(true);
+            // Enderecos e contatos dos formularios: o WebView2 guarda e sugere (no perfil do
+            // espaco); aba anonima nao guarda nada
+            if let Ok(a4) = ajustes.cast::<ICoreWebView2Settings4>() {
+                let _ = a4.SetIsGeneralAutofillEnabled(!anonima && crate::PREENCHER.load(Ordering::Relaxed));
+            }
         }
 
         let (a, i) = (app.clone(), id.clone());
@@ -453,6 +492,24 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                 senhas::esconder_popup(&a);
                 crate::traducao::pagina_nova(&a, &i);
                 emitir_parcial(&a, &i, |e| e.bloqueados = Some(0));
+                Ok(())
+            })),
+            &mut token,
+        );
+
+        // Pagina que caiu ou travou: a barra mostra o aviso com "Recarregar" (sem isso fica em branco)
+        let (a, i) = (app.clone(), id.clone());
+        let _ = core.add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut tipo = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                args.ProcessFailedKind(&mut tipo)?;
+                if let Some(t) = tipo_de_queda(tipo) {
+                    emitir_parcial(&a, &i, |e| {
+                        e.travou = Some(t);
+                        e.carregando = Some(false);
+                    });
+                }
                 Ok(())
             })),
             &mut token,
@@ -726,6 +783,16 @@ pub fn buscar_proximo(webview: &Webview, anterior: bool) {
     });
 }
 
+pub fn zoom_exato(app: &AppHandle, webview: &Webview, zoom: f64) {
+    let novo = zoom.clamp(NIVEIS_ZOOM[0], NIVEIS_ZOOM[14]);
+    let (a, id) = (app.clone(), webview.label().to_string());
+    let _ = webview.with_webview(move |pw| unsafe {
+        if pw.controller().SetZoomFactor(novo).is_ok() {
+            emitir_parcial(&a, &id, |e| e.zoom = Some(novo));
+        }
+    });
+}
+
 pub fn zoom(app: &AppHandle, webview: &Webview, passo: i32) {
     let (a, id) = (app.clone(), webview.label().to_string());
     let _ = webview.with_webview(move |pw| unsafe {
@@ -792,6 +859,14 @@ mod testes {
         assert_eq!(acao_do_atalho(0x54, false, false), None);
         assert_eq!(acao_do_atalho(0x46, true, false), Some("buscar"));
         assert_eq!(acao_do_atalho(0x4E, true, false), Some("nova-janela"));
+        assert_eq!(acao_do_atalho(0x31, true, false), Some("ir-aba-1"));
+        assert_eq!(acao_do_atalho(0x38, true, false), Some("ir-aba-8"));
+        assert_eq!(acao_do_atalho(0x39, true, false), Some("ir-ultima-aba"));
+        assert_eq!(acao_do_atalho(0x63, true, false), Some("ir-aba-3")); // teclado numerico
+        assert_eq!(acao_do_atalho(0x30, true, false), None); // Ctrl+0 e o zoom
+        assert_eq!(acao_do_atalho(0x31, false, false), None);
+        assert_eq!(acao_do_atalho(0x42, true, true), Some("barra-favoritos"));
+        assert_eq!(acao_do_atalho(0x42, true, false), None);
         assert_eq!(acao_do_atalho(0x4E, true, true), Some("janela-anonima"));
         assert_eq!(acao_do_atalho(0x09, true, false), Some("proxima-aba"));
         assert_eq!(acao_do_atalho(0x09, true, true), Some("aba-anterior"));

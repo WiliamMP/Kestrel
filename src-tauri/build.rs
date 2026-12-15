@@ -32,7 +32,7 @@ fn main() {
             "popup_contas",
             "sair_da_lista",
             "excluir_espaco",
-            "configurar", "nova_janela", "dados_da_janela", "sou_principal", "destacar_aba", "arrastar_janela", "definir_tema",
+            "configurar", "continuar_download", "pausar_download", "zoom_exato", "ir_para_aba", "mover_aba", "nova_janela", "dados_da_janela", "sou_principal", "destacar_aba", "arrastar_janela", "definir_tema",
             "janela_anonima",
             "cancelar_download",
             "abrir_download",
