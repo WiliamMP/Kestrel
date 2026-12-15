@@ -200,9 +200,7 @@ button:focus-visible {
   transform: translateY(-50%);
 }
 
-.vazio,
-.dica,
-#aviso {
+.vazio {
   color: var(--texto-2);
 }
 /* O aviso fica dentro da grade: ocupa a linha toda, nao uma celula de 88px */
@@ -211,31 +209,14 @@ button:focus-visible {
   margin: 0;
 }
 
-footer {
-  margin-top: 48px;
-  padding-top: 16px;
-  border-top: 1px solid var(--linha);
+/* "Organizar" ao lado do titulo Favoritos: abre a pagina Favoritos */
+.organizar {
+  margin-left: 10px;
   font-size: 13px;
-}
-.importar {
+  font-weight: 400;
   color: var(--acento);
-  cursor: pointer;
+  text-decoration: none;
 }
-.importar input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-.importar:focus-within {
-  outline: 2px solid var(--acento);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-#aviso {
-  margin-left: 12px;
-}
-.dica {
-  margin: 6px 0 0;
-  font-size: 12px;
+.organizar:hover {
+  text-decoration: underline;
 }

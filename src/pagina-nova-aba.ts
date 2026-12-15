@@ -6,38 +6,17 @@ import * as C from "./config.ts";
 import { resolverEndereco, usarBusca } from "./endereco.ts";
 import * as F from "./favoritos.ts";
 import * as H from "./historico.ts";
+import { monograma, site } from "./monograma.ts";
 
 const grade = document.getElementById("favoritos")!;
 const pastas = document.getElementById("pastas")!;
 const visitados = document.getElementById("visitados")!;
-const arquivo = document.getElementById("arquivo") as HTMLInputElement;
-const aviso = document.getElementById("aviso")!;
-
-const CORES = ["#007aff", "#5856d6", "#af52de", "#ff2d55", "#ff9500", "#34c759", "#30b0c7", "#8e8e93"];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, classe: string, texto = "") {
   const e = document.createElement(tag);
   e.className = classe;
   e.textContent = texto;
   return e;
-}
-
-function site(url: string) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
-
-/** Quadrado com a inicial do site, cor fixa por site (sem buscar favicon fora). */
-function monograma(url: string) {
-  const s = site(url);
-  let h = 0;
-  for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const m = el("span", "monograma", (s.match(/[a-z0-9]/i)?.[0] ?? "?").toUpperCase());
-  m.style.background = CORES[h % CORES.length];
-  return m;
 }
 
 function tirar(f: F.Favorito) {
@@ -67,7 +46,8 @@ function desenhar() {
   const favs = F.ler();
   const soltos = favs.filter((f) => !f.pasta);
   grade.replaceChildren(...soltos.map((f) => bloco(f.url, f.titulo, f)));
-  if (!favs.length) grade.append(el("p", "vazio", "Nenhum favorito ainda. Clique na estrela da barra de endereço para guardar o site aberto."));
+  if (!favs.length)
+    grade.append(el("p", "vazio", "Nenhum favorito ainda. Clique na estrela da barra de endereço para guardar o site aberto, ou importe em Organizar."));
 
   const porPasta = new Map<string, F.Favorito[]>();
   for (const f of favs) if (f.pasta) porPasta.set(f.pasta, [...(porPasta.get(f.pasta) ?? []), f]);
@@ -96,18 +76,6 @@ function desenhar() {
   visitados.replaceChildren(...top.map((e) => bloco(e.url, e.titulo)));
   document.getElementById("secao-visitados")!.hidden = !top.length;
 }
-
-arquivo.onchange = async () => {
-  const f = arquivo.files?.[0];
-  if (!f) return;
-  const lidos = F.lerHtmlChrome(await f.text());
-  const entraram = F.importar(lidos);
-  aviso.textContent = lidos.length
-    ? `${entraram} favorito(s) importado(s)${lidos.length > entraram ? `, ${lidos.length - entraram} já existia(m)` : ""}.`
-    : "Esse arquivo não tem favoritos do Chrome.";
-  arquivo.value = "";
-  desenhar();
-};
 
 // Campo "Para onde vamos?": endereco ou pesquisa (no mecanismo das Configuracoes). Quem abre
 // e a barra, como nos links (links-do-app.ts); Ctrl+Enter abre numa aba nova.

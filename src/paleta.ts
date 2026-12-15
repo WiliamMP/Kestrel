@@ -27,6 +27,7 @@ export const ACOES = [
   { alvo: "imprimir", titulo: "Imprimir", detalhe: "Ctrl+P (também salva em PDF)" },
   { alvo: "salvar-pagina", titulo: "Salvar página como", detalhe: "Ctrl+S" },
   { alvo: "historico", titulo: "Histórico", detalhe: "Ctrl+H" },
+  { alvo: "favoritos", titulo: "Favoritos", detalhe: "Organizar: editar, pastas, importar e exportar (Ctrl+Shift+O)" },
   { alvo: "downloads", titulo: "Downloads", detalhe: "Ctrl+J" },
   { alvo: "senhas", titulo: "Senhas", detalhe: "Gerenciar senhas salvas" },
   { alvo: "zoom+", titulo: "Aumentar o zoom", detalhe: "Ctrl +" },

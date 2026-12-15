@@ -44,7 +44,8 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 - **Nova aba**: logo, campo "Para onde vamos?", favoritos e mais visitados. (`novaaba.html`, `pagina-nova-aba.ts`)
 - **Histórico (Ctrl+H)**: busca, apagar item e apagar tudo. Guarda só a última visita de cada endereço. (`historico.ts`, `pagina-historico.ts`)
-- **Favoritos**: estrela na barra, lista na nova aba e importação do arquivo HTML exportado do Chrome. (`favoritos.ts`)
+- **Favoritos**: estrela na barra e lista na nova aba (blocos sem pasta, depois as pastas). (`favoritos.ts`)
+- **Organizar favoritos (Ctrl+Shift+O, menu ⋮, paleta, "Organizar" na nova aba)**: pastas ao lado (com pastas dentro de pastas), editar nome, endereço e pasta, arrastar para reordenar ou para outra pasta, pesquisar, renomear e excluir pasta (com Desfazer), importar o HTML do Chrome, Edge ou Firefox e exportar no mesmo formato (vai para Downloads). Pasta nova: digitar o nome ao editar (`/` para subpasta). (`favoritos.html`, `pagina-favoritos.ts`)
 - **Importar do Chrome ou do Edge** (Configurações): favoritos e histórico (3.000 endereços mais recentes) direto do perfil escolhido, sem repetir o que já existe; senhas só do Edge, direto para o cofre. As senhas do Chrome novo (v20) são presas a ele: para elas, o CSV. Lê o SQLite pela `winsqlite3.dll` do Windows. (`importar.rs`, `importar.ts`)
 - **Downloads (Ctrl+J)**: lista na barra com progresso, cancelar, abrir e mostrar na pasta. (`downloads.rs`, `downloads.ts`)
 - **Configurações**: navegador padrão, mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para dormir, bloqueio de anúncios, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)

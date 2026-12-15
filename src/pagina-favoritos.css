@@ -1,0 +1,277 @@
+/* Pagina Favoritos: por cima de pagina-historico.css (cores, cartao .grupo, .item, .link).
+   Pastas numa coluna ao lado da lista, como no gerenciador de favoritos do Chrome. */
+.favoritos {
+  max-width: 1040px;
+}
+
+.botao-texto {
+  position: relative;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--destaque);
+  font: inherit;
+  cursor: pointer;
+}
+.botao-texto:hover {
+  background: var(--destaque-fraco);
+}
+.botao-texto.perigo {
+  color: var(--erro-borda);
+}
+.botao-texto.perigo:hover {
+  background: var(--erro);
+}
+/* O input de arquivo fica dentro do rotulo "Importar", invisivel */
+.botao-texto input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+#aviso {
+  min-height: 20px;
+  margin: 0 0 6px;
+  color: var(--texto-fraco);
+}
+.link-botao {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--destaque);
+  font: inherit;
+  cursor: pointer;
+}
+.link-botao:hover {
+  text-decoration: underline;
+}
+
+.corpo {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+/* Coluna de pastas: fica parada ao rolar a lista */
+#pastas {
+  position: sticky;
+  top: 68px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pasta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pasta:hover {
+  background: var(--hover);
+}
+.pasta.atual {
+  background: var(--destaque-fraco);
+}
+.nome-pasta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.quantos {
+  color: var(--texto-fraco);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+/* Arrastando um favorito por cima: onde ele vai parar */
+.pasta.soltar,
+.cabecalho-pasta.soltar {
+  box-shadow: inset 0 0 0 2px var(--destaque);
+}
+.item.soltar {
+  box-shadow: inset 0 2px 0 var(--destaque);
+}
+.item.arrastando {
+  opacity: 0.4;
+}
+
+.cabecalho-pasta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  margin-bottom: 8px;
+  padding: 0 4px 0 16px;
+  border-radius: 10px;
+}
+.cabecalho-pasta h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.item {
+  cursor: grab;
+}
+.item .monograma {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+/* A linha fina entre itens comeca depois do monograma */
+.item + .item::before {
+  left: 60px;
+}
+.pasta-do-item {
+  max-width: 180px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--texto-fraco);
+  font-size: 12px;
+}
+
+.acao {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--texto-fraco);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  visibility: hidden;
+}
+.acao.remover {
+  font-size: 18px;
+}
+.item:hover .acao,
+.acao:focus-visible {
+  visibility: visible;
+}
+.acao:hover {
+  background: var(--campo);
+  color: var(--texto);
+}
+
+/* Edicao no lugar do item */
+.item.editando {
+  cursor: auto;
+  padding: 12px 16px;
+}
+.item.editando:hover {
+  background: none;
+}
+.edicao {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr;
+  gap: 10px;
+}
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.rotulo {
+  font-size: 12px;
+  color: var(--texto-fraco);
+}
+.edicao input,
+.renomear input {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  outline: none;
+}
+.edicao input:focus,
+.renomear input:focus {
+  box-shadow: 0 0 0 1px var(--destaque), 0 0 0 4px var(--destaque-fraco);
+}
+.botoes {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.botoes .erro {
+  flex: 1;
+  margin: 0;
+  color: var(--erro-borda);
+}
+.renomear {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+}
+.renomear input {
+  flex: 1;
+  min-width: 0;
+}
+.edicao button,
+.renomear button {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  cursor: pointer;
+}
+.edicao button.primario,
+.renomear button.primario {
+  background: var(--destaque);
+  color: #fff;
+}
+
+.dica {
+  margin: 14px 0 0;
+  color: var(--texto-fraco);
+  font-size: 12.5px;
+}
+.corpo + .dica {
+  margin-top: 32px;
+}
+.dica a {
+  color: var(--destaque);
+}
+.vazio {
+  margin-top: 16px;
+}
+/* O campo ja tem o anel de foco: o rotulo em volta nao ganha outro (pagina-historico.css) */
+.campo:focus-within {
+  outline: none;
+}

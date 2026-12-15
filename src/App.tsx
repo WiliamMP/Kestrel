@@ -92,6 +92,7 @@ const CHAVE_ESPACOS = "espacos";
 const URL_HISTORICO = new URL("historico.html", location.href).href;
 const URL_NOVA_ABA = new URL("novaaba.html", location.href).href;
 const URL_CONFIG = new URL("configuracoes.html", location.href).href;
+const URL_FAVORITOS = new URL("favoritos.html", location.href).href;
 const LARGURA_DOWNLOADS = 340;
 /** Janela anonima (outro processo, aberto com --anonima): toda aba e anonima e nada fica guardado */
 const ANONIMA = !!(window as unknown as { navegadorAnonima?: boolean }).navegadorAnonima;
@@ -547,6 +548,12 @@ export default function App() {
     if (focarPagina) mostrar(id, true);
   }
 
+  /** Pagina Favoritos (organizar): ja aberta, so troca para ela */
+  function abrirFavoritos() {
+    const ja = estado.current.abas.find((a) => a.url.split(/[?#]/)[0] === URL_FAVORITOS);
+    return ja ? ativar(ja.id) : abrirAba(URL_FAVORITOS);
+  }
+
   /** Como no Chrome: ja aberta, so troca para ela (e vai para a secao, se pedida) */
   function abrirConfiguracoes(secao?: string) {
     const url = secao ? `${URL_CONFIG}#${secao}` : URL_CONFIG;
@@ -569,6 +576,7 @@ export default function App() {
       case "endereco": return focarBarra();
       case "buscar": return abrirBusca();
       case "historico": return abrirAba(URL_HISTORICO);
+      case "favoritos": return abrirFavoritos();
       case "downloads": return abrirDownloads();
       case "aba-anonima": return abrirAba(URL_NOVA_ABA, true, undefined, undefined, true);
       case "janela-anonima": return invoke("janela_anonima");
@@ -722,6 +730,7 @@ export default function App() {
       else if (e.ctrlKey && k === "l") acao = "endereco";
       else if (e.ctrlKey && k === "f") acao = "buscar";
       else if (e.ctrlKey && k === "h") acao = "historico";
+      else if (e.ctrlKey && e.shiftKey && k === "o") acao = "favoritos";
       else if (e.ctrlKey && k === "j") acao = "downloads";
       else if (e.ctrlKey && e.shiftKey && k === "n") acao = "janela-anonima";
       else if (e.ctrlKey && k === "k") acao = "paleta";
@@ -922,7 +931,7 @@ export default function App() {
     if (item.tipo === "aba") ativar(item.alvo);
     else if (item.tipo === "acao") {
       // Essas acoes ja levam o foco para onde precisa (campo de busca, barra, outra aba)
-      if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
+      if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "favoritos", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
         mostrar(estado.current.ativa, true);
       executar(item.alvo);
     } else abrirAba(item.alvo);
@@ -1169,6 +1178,7 @@ export default function App() {
         {item("Nova janela anônima", fecharMenuE(() => executar("janela-anonima")), <I.Mascara />, "Ctrl+Shift+N")}
         <div className="linha-menu" />
         {item("Histórico", fecharMenuE(() => executar("historico")), <I.Relogio />, "Ctrl+H")}
+        {item("Favoritos", fecharMenuE(() => executar("favoritos")), <I.Estrela />, "Ctrl+Shift+O")}
         {item("Downloads", () => abrirDownloads(), <I.Baixar />, "Ctrl+J")}
         {item("Senhas", fecharMenuE(() => executar("senhas")), <I.Chave />)}
         <div className="linha-menu" />

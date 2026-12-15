@@ -58,6 +58,7 @@ pub fn acao_do_atalho(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> 
         0x4B => Some("paleta"),     // K
         0x4A => Some("downloads"),  // J
         0x4E if shift => Some("janela-anonima"), // Shift+N
+        0x4F if shift => Some("favoritos"),      // Shift+O, como no Chrome
         0x49 if shift => Some("devtools"),       // Shift+I
         v if v == VK_TAB.0 as u32 => Some(if shift { "aba-anterior" } else { "proxima-aba" }),
         _ => None,
@@ -605,6 +606,8 @@ mod testes {
         assert_eq!(acao_do_atalho(0x09, true, false), Some("proxima-aba"));
         assert_eq!(acao_do_atalho(0x09, true, true), Some("aba-anterior"));
         assert_eq!(acao_do_atalho(0x48, true, false), Some("historico"));
+        assert_eq!(acao_do_atalho(0x4F, true, true), Some("favoritos"));
+        assert_eq!(acao_do_atalho(0x4F, true, false), None);
         assert_eq!(acao_do_atalho(0x4B, true, false), Some("paleta"));
         assert_eq!(acao_do_atalho(0x41, true, false), None);
         assert_eq!(acao_do_atalho(0x4E, true, true), Some("janela-anonima"));

@@ -1,6 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { juntar, lerHtmlChrome, sugerir } from "./favoritos.ts";
+import {
+  editar,
+  enderecoValido,
+  exportarHtml,
+  juntar,
+  lerHtmlChrome,
+  mover,
+  normalizarPasta,
+  pastas,
+  removerPasta,
+  renomearPasta,
+  sugerir,
+  type Favorito,
+} from "./favoritos.ts";
 
 // Trecho no formato que o Chrome exporta
 const EXPORTADO = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
@@ -46,4 +59,60 @@ test("sugerir exige todos os termos", () => {
   ];
   assert.deepEqual(sugerir("git app", lista).map((f) => f.titulo), ["meu-app"]);
   assert.deepEqual(sugerir("  ", lista), []);
+});
+
+const fav = (url: string, pasta = "", titulo = url): Favorito => ({ url: `https://${url}/`, titulo, pasta });
+const urls = (l: Favorito[]) => l.map((f) => f.url.slice(8, -1) + (f.pasta ? `@${f.pasta}` : "")).join(" ");
+
+test("pastas: arvore com as de cima, pai antes dos filhos", () => {
+  const l = [fav("a", "Trabalho / Clientes"), fav("b", "casa"), fav("c"), fav("d", "Trabalho"), fav("e", "Trabalho 2")];
+  assert.deepEqual(pastas(l), ["casa", "Trabalho", "Trabalho / Clientes", "Trabalho 2"]);
+  assert.equal(normalizarPasta(" a/ b //c "), "a / b / c");
+  assert.equal(normalizarPasta(" / "), "");
+});
+
+test("editar: no mesmo lugar, endereco so http(s) e sem repetir", () => {
+  const l = [fav("a"), fav("b"), fav("c")];
+  const r = editar(l, "https://b/", { url: "exemplo.com/x", titulo: " Novo ", pasta: "p/q" });
+  assert.ok("lista" in r);
+  assert.deepEqual(r.lista[1], { url: "https://exemplo.com/x", titulo: "Novo", pasta: "p / q" });
+  assert.equal(urls(r.lista).split(" ")[0], "a");
+  assert.ok("erro" in editar(l, "https://b/", { url: "https://c/", titulo: "", pasta: "" }));
+  assert.ok("erro" in editar(l, "https://b/", { url: "javascript:alert(1)", titulo: "", pasta: "" }));
+  assert.ok("erro" in editar(l, "https://zz/", { url: "https://zz/", titulo: "", pasta: "" }));
+  // Endereco que ja era dele (mesmo fora do padrao) fica
+  assert.ok("lista" in editar([{ url: "http://intranet:8080/", titulo: "", pasta: "" }], "http://intranet:8080/", { url: "http://intranet:8080/", titulo: "x", pasta: "" }));
+  assert.equal(enderecoValido("ftp://x"), null);
+  assert.equal(enderecoValido("localhost:3000"), null); // "localhost:" parece esquema: nao vira https
+  assert.equal(enderecoValido("http://localhost:3000"), "http://localhost:3000/");
+});
+
+test("mover: antes de outro (pega a pasta dele) ou no fim da pasta", () => {
+  const l = [fav("a"), fav("b", "P"), fav("c", "P"), fav("d")];
+  assert.equal(urls(mover(l, "https://d/", { antesDe: "https://c/" })), "a b@P d@P c@P");
+  assert.equal(urls(mover(l, "https://a/", { pasta: "P" })), "b@P c@P a@P d");
+  assert.equal(urls(mover(l, "https://b/", { pasta: "" })), "a c@P d b");
+  assert.equal(urls(mover(l, "https://a/", { pasta: "Nova" })), "b@P c@P d a@Nova");
+  assert.equal(mover(l, "https://a/", { antesDe: "https://a/" }), l);
+  assert.equal(mover(l, "https://zz/", { pasta: "" }), l);
+});
+
+test("renomear e remover pasta levam as de dentro", () => {
+  const l = [fav("a", "T"), fav("b", "T / C"), fav("c", "Tx"), fav("d")];
+  assert.equal(urls(renomearPasta(l, "T", "Trabalho")), "a@Trabalho b@Trabalho / C c@Tx d");
+  assert.equal(renomearPasta(l, "T", " / "), l);
+  assert.equal(urls(removerPasta(l, "T")), "c@Tx d");
+});
+
+test("exportar: o Chrome le de volta igual (pastas, acentos e caracteres especiais)", () => {
+  const l = [
+    fav("solto", "", "Sem pasta & cia"),
+    { url: "https://exemplo.com/?a=1&b=<2>", titulo: 'Título "com" <tags>', pasta: "Trabalho" },
+    fav("sub", "Trabalho / Clientes", "Cliente"),
+    fav("casa", "Casa", "Casa"),
+  ];
+  const html = exportarHtml(l);
+  assert.match(html, /^<!DOCTYPE NETSCAPE-Bookmark-file-1>/);
+  assert.deepEqual(lerHtmlChrome(html), l);
+  assert.deepEqual(lerHtmlChrome(exportarHtml([])), []);
 });

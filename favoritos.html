@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Favoritos</title>
+    <link rel="icon" href="/kestrel.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/pagina-historico.css" />
+    <link rel="stylesheet" href="/src/pagina-favoritos.css" />
+  </head>
+  <body>
+    <main class="historico favoritos">
+      <header>
+        <h1>Favoritos</h1>
+        <input id="filtro" type="search" placeholder="Pesquisar nos favoritos" aria-label="Pesquisar nos favoritos" autofocus spellcheck="false" />
+        <label class="botao-texto" title="Arquivo HTML exportado do Chrome, do Edge ou do Firefox">
+          Importar
+          <input id="arquivo" type="file" accept=".html,.htm" />
+        </label>
+        <button id="exportar" class="botao-texto" type="button" title="Arquivo HTML que o Chrome, o Edge e o Firefox importam">Exportar</button>
+      </header>
+      <p id="aviso" role="status"></p>
+      <div class="corpo">
+        <nav id="pastas" aria-label="Pastas"></nav>
+        <section id="conteudo"></section>
+      </div>
+      <p class="dica">
+        Arraste um favorito para mudar a ordem, ou solte numa pasta ao lado para mover. Pasta nova: edite o favorito e digite o nome
+        (use / para uma pasta dentro de outra).
+      </p>
+      <p class="dica">
+        Para trazer do Chrome: em chrome://bookmarks, clique em ⋮ e em Exportar favoritos, e use Importar aqui. Ou importe direto do
+        Chrome e do Edge nas <a href="configuracoes.html#secao-importar">Configurações</a>.
+      </p>
+      <datalist id="lista-pastas"></datalist>
+    </main>
+    <script type="module" src="/src/pagina-favoritos.ts"></script>
+  </body>
+</html>
