@@ -6,6 +6,9 @@
 
 mod bloqueio;
 mod downloads;
+mod fachada;
+mod foto;
+mod pressao;
 mod extensoes;
 mod importar;
 mod leitura;
@@ -107,6 +110,15 @@ pub fn raiz_extensoes(app: &AppHandle) -> Option<PathBuf> {
         None => app.path().app_local_data_dir().ok()?,
     };
     Some(base.join("extensoes"))
+}
+
+/// Fotos das abas guardadas para a proxima vez (foto.rs)
+fn pasta_fotos(app: &AppHandle) -> Option<PathBuf> {
+    let base = match perfil_de_teste() {
+        Some(p) => p,
+        None => app.path().app_local_data_dir().ok()?,
+    };
+    Some(base.join("fotos"))
 }
 
 /// Listas de bloqueio baixadas e o motor montado (bloqueio.rs)
@@ -400,6 +412,7 @@ async fn nova_aba(app: AppHandle, id: String, url: String, espaco: Option<String
     if !id.starts_with("aba-") {
         return Err("id de aba invalido".into());
     }
+    foto::reabrindo(&app, &id, &url);
     criar_aba(&app, &id, &url, espaco.as_deref().unwrap_or(ESPACO_PADRAO), anonima.unwrap_or(false)).map(|_| ())
 }
 
@@ -432,15 +445,17 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
         .initialization_script(leitura::SCRIPT_LEGIVEL) // a barra oferece o modo leitura
         .initialization_script(pip::SCRIPT_VIDEO) // a barra oferece o picture-in-picture
         .initialization_script(include_str!("cosmetico.js")) // esconde os espacos de anuncio (bloqueio.rs)
+        .initialization_script(foto::SCRIPT) // aba com texto digitado nao fecha para liberar memoria
+        .initialization_script(fachada::SCRIPT) // video do YouTube e chat do site so carregam ao clicar
         .on_document_title_changed(|w, titulo| {
             emitir(w.app_handle(), EstadoAba { id: w.label().into(), titulo: Some(titulo), ..Default::default() });
         })
         .on_page_load(|w, carga| {
-            emitir(w.app_handle(), EstadoAba {
-                id: w.label().into(),
-                carregando: Some(matches!(carga.event(), PageLoadEvent::Started)),
-                ..Default::default()
-            });
+            let terminou = matches!(carga.event(), PageLoadEvent::Finished);
+            emitir(w.app_handle(), EstadoAba { id: w.label().into(), carregando: Some(!terminou), ..Default::default() });
+            if terminou {
+                foto::carregou(w.app_handle(), &w); // aba reaberta da foto: rolagem de volta
+            }
         })
         .on_new_window(move |url, features| janela_nova(&app_popup, url, features, pasta_popup.clone(), privada, anonima));
     // Rede de seguranca: hospede saindo para um site por outro caminho que nao navegar_aba
@@ -477,6 +492,7 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
         nativo::com_core(&webview, move |core| extensoes::sincronizar(&core, p, true));
     }
     nativo::ligar_eventos(&webview, privada, anonima, hospede);
+    foto::anonima(app, id, anonima);
     // A barra cobre a janela inteira (recortada): fica sempre por cima das abas
     if let Some(ui) = app.get_webview(UI) {
         nativo::trazer_para_frente(&ui);
@@ -565,9 +581,13 @@ async fn ativar_aba(app: AppHandle, id: String, focar: bool, divisao: Option<Div
     Ok(())
 }
 
+/// `descartar`: so a pagina fecha (para liberar memoria); a aba continua na barra, com a foto
 #[tauri::command]
-async fn fechar_aba(app: AppHandle, id: String) -> Result<(), String> {
+async fn fechar_aba(app: AppHandle, id: String, descartar: Option<bool>) -> Result<(), String> {
     aba(&app, &id)?.close().map_err(|e| e.to_string())?;
+    if descartar != Some(true) {
+        foto::esquecer(&app, &id);
+    }
     let estado = app.state::<Estado>();
     estado.escondidas.lock().unwrap().remove(&id);
     estado.bloqueados.lock().unwrap().remove(&id);
@@ -719,8 +739,9 @@ fn janela_anonima() -> Result<(), String> {
 }
 
 #[tauri::command]
-fn configurar(bloquear: bool, dormir_min: u32, confirmar_senha: bool) {
+fn configurar(bloquear: bool, dormir_min: u32, confirmar_senha: bool, fachadas: Option<bool>) {
     BLOQUEAR.store(bloquear, Ordering::Relaxed);
+    fachada::LIGADO.store(fachadas != Some(false), Ordering::Relaxed);
     senhas::CONFIRMAR_PREENCHER.store(confirmar_senha, Ordering::Relaxed);
     DORMIR_MIN.store(dormir_min.min(24 * 60), Ordering::Relaxed);
 }
@@ -783,8 +804,9 @@ fn main() {
         .manage(senhas::Cofre::default())
         .manage(traducao::Traducoes::default())
         .manage(painel::Painel::default())
+        .manage(foto::Fotos::default())
         .invoke_handler(tauri::generate_handler![
-            nova_aba, fechar_aba, ativar_aba, navegar, voltar, avancar, parar, recarregar, zoom, buscar,
+            nova_aba, fechar_aba, ativar_aba, foto::foto_da_aba, foto::fotos_da_sessao, navegar, voltar, avancar, parar, recarregar, zoom, buscar,
             buscar_proximo, memoria, layout_barra, ajustar_divisao, senhas::contas_do_site, senhas::preencher,
             senhas::salvar_pendente, senhas::descartar_pendente, senhas::abrir_senhas, senhas::listar_senhas,
             senhas::revelar_senha, senhas::salvar_conta, senhas::excluir_conta, senhas::importar_csv,
@@ -852,6 +874,12 @@ fn main() {
             // Bloqueio: motor do Brave com as listas (a janela anonima so usa o que a normal baixou)
             if let Some(p) = pasta_bloqueio(app.handle()) {
                 bloqueio::iniciar(p, !std::env::args().any(|a| a == ARG_ANONIMA));
+            }
+            // Memoria apertada no Windows: as abas escondidas liberam a memoria na hora
+            pressao::vigiar(app.handle().clone());
+            // Fotos das abas para a proxima vez (a janela anonima nao guarda)
+            if let (false, Some(p)) = (std::env::args().any(|a| a == ARG_ANONIMA), pasta_fotos(app.handle())) {
+                foto::iniciar(app.handle(), p);
             }
             // Extensoes da Chrome Web Store: versao nova sozinha (a janela anonima deixa para a normal)
             if !std::env::args().any(|a| a == ARG_ANONIMA) {

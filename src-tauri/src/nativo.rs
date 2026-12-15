@@ -10,7 +10,7 @@ use webview2_com::{
     take_pwstr, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FocusChangedEventHandler,
     FaviconChangedEventHandler, FindActiveMatchIndexChangedEventHandler, FindMatchCountChangedEventHandler,
     FindStartCompletedHandler, HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
-    NavigationStartingEventHandler, SourceChangedEventHandler, WebMessageReceivedEventHandler, TrySuspendCompletedHandler,
+    DOMContentLoadedEventHandler, NavigationStartingEventHandler, SourceChangedEventHandler, WebMessageReceivedEventHandler, TrySuspendCompletedHandler,
     WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler,
 };
 use windows::{
@@ -257,6 +257,13 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                             }
                             return Ok(());
                         }
+                        // Video e chat ao clicar (fachada.js)
+                        if let Some(resposta) = crate::fachada::responder(&fonte, &texto) {
+                            if let (Some(wv), false) = (wv, crate::pagina_do_app(&fonte)) {
+                                wv.PostWebMessageAsJson(&HSTRING::from(resposta))?;
+                            }
+                            return Ok(());
+                        }
                         // Esconder anuncios (cosmetico.js): a resposta volta como mensagem para a pagina
                         if let Some(resposta) = bloqueio::responder(&fonte, &texto, crate::BLOQUEAR.load(Ordering::Relaxed)) {
                             if let (Some(wv), Some(json), false) = (wv, resposta, crate::pagina_do_app(&fonte)) {
@@ -369,6 +376,20 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                     let resposta = ambiente.CreateWebResourceResponse(None::<&IStream>, 403, w!("Fora do espaco"), w!(""))?;
                     return args.SetResponse(&resposta);
                 }
+                // Chat de atendimento: so carrega quando a pessoa clicar no botao (fachada.js)
+                if let (true, Some(wv)) = (crate::fachada::chat(&uri), &wv) {
+                    let mut contexto = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+                    args.ResourceContext(&mut contexto)?;
+                    let mut fonte = PWSTR::null();
+                    wv.Source(&mut fonte)?;
+                    if contexto == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT && crate::fachada::segurar_chat(&take_pwstr(fonte)) {
+                        let resposta =
+                            ambiente.CreateWebResourceResponse(None::<&IStream>, 403, w!("Chat ao clicar"), w!(""))?;
+                        args.SetResponse(&resposta)?;
+                        let aviso = serde_json::json!({ "navegadorChat": uri }).to_string();
+                        return wv.PostWebMessageAsJson(&HSTRING::from(aviso));
+                    }
+                }
                 if crate::BLOQUEAR.load(Ordering::Relaxed) && pedido_bloqueado(wv, &args, &uri, &nav)? {
                     let resposta =
                         ambiente.CreateWebResourceResponse(None::<&IStream>, 403, w!("Bloqueado"), w!(""))?;
@@ -386,6 +407,20 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
             })),
             &mut token,
         );
+
+        // Aba reaberta da foto: a rolagem volta assim que a estrutura da pagina chega
+        if let Ok(core2) = core.cast::<ICoreWebView2_2>() {
+            let (a, i) = (app.clone(), id.clone());
+            let _ = core2.add_DOMContentLoaded(
+                &DOMContentLoadedEventHandler::create(Box::new(move |_, _| {
+                    if let Some(w) = a.get_webview(&i) {
+                        crate::foto::estrutura_pronta(&a, &w);
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
+        }
 
         // Pagina nova zera o contador de bloqueados
         let (a, i) = (app.clone(), id.clone());
@@ -466,19 +501,51 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
     });
 }
 
-/// Aba saiu de vista: pede pouca memoria e agenda a suspensao.
+/// Tempo ate liberar a memoria da aba escondida (Configuracoes). So no build de teste:
+/// NAVEGADOR_DORMIR_SEG troca por segundos (para medir sem esperar minutos).
+fn espera_liberar(minutos: u32) -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(s) = std::env::var("NAVEGADOR_DORMIR_SEG").ok().and_then(|s| s.parse().ok()) {
+        return Duration::from_secs(s);
+    }
+    Duration::from_secs(u64::from(minutos) * 60)
+}
+
+/// A aba segue escondida desde aquele momento (nao voltou a tela nem fechou)
+fn continua_escondida(app: &AppHandle, id: &str, desde: Instant) -> bool {
+    app.state::<Estado>().escondidas.lock().unwrap().get(id) == Some(&desde)
+}
+
+/// Aba saiu de vista: tira a foto (foto.rs), esconde, pede pouca memoria e agenda liberar a
+/// memoria: com foto e nada digitado, a pagina fecha (a volta e imediata pela foto); sem foto,
+/// dorme e so fecha bem depois.
 pub fn esconder(app: &AppHandle, webview: &Webview) {
-    let _ = webview.hide();
-    nivel_memoria(webview, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
     let id = webview.label().to_string();
     let desde = Instant::now();
+    let estava_na_tela = crate::foto::saiu(app, &id);
     {
         let estado = app.state::<Estado>();
         let mut escondidas = estado.escondidas.lock().unwrap();
         if escondidas.contains_key(&id) {
+            let _ = webview.hide();
             return; // ja estava escondida e com suspensao agendada
         }
         escondidas.insert(id.clone(), desde);
+    }
+    if estava_na_tela {
+        // Escondida o WebView2 nao desenha: a foto sai com ela ainda na tela, por baixo da
+        // aba nova (mostrar a pos por cima)
+        let (a, w, i) = (app.clone(), webview.clone(), id.clone());
+        tauri::async_runtime::spawn(async move {
+            crate::foto::tirar(&a, &w).await;
+            if continua_escondida(&a, &i, desde) {
+                let _ = w.hide();
+                nivel_memoria(&w, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+            }
+        });
+    } else {
+        let _ = webview.hide();
+        nivel_memoria(webview, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
     }
     let minutos = crate::DORMIR_MIN.load(Ordering::Relaxed);
     if minutos == 0 {
@@ -486,17 +553,25 @@ pub fn esconder(app: &AppHandle, webview: &Webview) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        // So age se continua escondida desde aquele momento
-        let escondida = || app.state::<Estado>().escondidas.lock().unwrap().get(&id) == Some(&desde);
-        tokio::time::sleep(Duration::from_secs(u64::from(minutos) * 60)).await;
-        if !escondida() {
+        tokio::time::sleep(espera_liberar(minutos)).await;
+        if !continua_escondida(&app, &id, desde) {
             return;
+        }
+        if crate::foto::pode_fechar(&app, &id) == Some(true) {
+            if let Some(w) = app.get_webview(&id) {
+                descartar(&app, &w);
+            }
+            // A barra fecha a pagina (fechar_aba tira das escondidas); tocando som, segue aqui
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            if !continua_escondida(&app, &id, desde) {
+                return;
+            }
         }
         if let Some(w) = app.get_webview(&id) {
             dormir(&app, &w);
         }
         tokio::time::sleep(DESCARTAR_APOS).await;
-        if !escondida() {
+        if !continua_escondida(&app, &id, desde) {
             return;
         }
         if let Some(w) = app.get_webview(&id) {
@@ -505,8 +580,38 @@ pub fn esconder(app: &AppHandle, webview: &Webview) {
     });
 }
 
+/// Memoria apertada no Windows (pressao.rs): a aba escondida ha pelo menos 30 s libera a
+/// memoria ja; com foto e nada digitado, a pagina fecha (volta pela foto), senao dorme.
+/// "Nunca" nas Configuracoes: nao mexe.
+pub fn aliviar(app: &AppHandle) {
+    if crate::DORMIR_MIN.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    let ids: Vec<String> = app
+        .state::<Estado>()
+        .escondidas
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, desde)| desde.elapsed() >= Duration::from_secs(30))
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in ids {
+        let Some(w) = app.get_webview(&id) else { continue };
+        if crate::foto::pode_fechar(app, &id) == Some(true) {
+            descartar(app, &w);
+        } else {
+            dormir(app, &w);
+        }
+    }
+}
+
 /// Pede a barra para fechar a pagina da aba (a barra confere se ela segue fora da tela).
+/// Com algo digitado pela pessoa (foto.js), nao fecha: o texto se perderia.
 fn descartar(app: &AppHandle, webview: &Webview) {
+    if crate::foto::pode_fechar(app, webview.label()) == Some(false) {
+        return;
+    }
     let (a, id) = (app.clone(), webview.label().to_string());
     com_core(webview, move |c| {
         if !tocando_audio(&c) {
@@ -521,10 +626,20 @@ fn tocando_audio(c: &ICoreWebView2) -> bool {
     unsafe { c.cast::<ICoreWebView2_8>().is_ok_and(|c8| c8.IsDocumentPlayingAudio(&mut tocando).is_ok()) && tocando.as_bool() }
 }
 
-/// Aba voltou a vista: memoria normal e acorda se estava suspensa.
+/// Aba voltou a vista: memoria normal e acorda se estava suspensa. Fica por cima das outras
+/// abas (a que sai ainda aparece por baixo enquanto a foto dela sai); a barra segue no topo.
 pub fn mostrar(app: &AppHandle, webview: &Webview) {
     app.state::<Estado>().escondidas.lock().unwrap().remove(webview.label());
+    crate::foto::apareceu(app, webview.label());
     let _ = webview.show();
+    trazer_para_frente(webview);
+    // A barra e o que abre por cima dela (painel de extensao, lista de senhas) seguem no topo
+    if let Some(janela) = app.get_window(JANELA) {
+        let outras: Vec<_> = janela.webviews().into_iter().filter(|w| !w.label().starts_with("aba-")).collect();
+        for w in outras.iter().filter(|w| w.label() == UI).chain(outras.iter().filter(|w| w.label() != UI)) {
+            trazer_para_frente(w);
+        }
+    }
     nivel_memoria(webview, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
     com_core(webview, |c| unsafe {
         if let Ok(c3) = c.cast::<ICoreWebView2_3>() {
@@ -549,6 +664,10 @@ fn dormir(app: &AppHandle, webview: &Webview) {
             return;
         }
         if let Ok(c3) = c.cast::<ICoreWebView2_3>() {
+            let mut dormindo = BOOL::default();
+            if c3.IsSuspended(&mut dormindo).is_ok() && dormindo.as_bool() {
+                return; // ja dorme (memoria apertada pede de novo a cada volta)
+            }
             let _ = c3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(move |_, ok| {
                 if ok {
                     emitir_parcial(&a, &id, |e| e.dormindo = Some(true));

@@ -17,9 +17,11 @@ export type Config = {
   atualizarSozinho: boolean;
   /** Preencher senha salva pede o Windows Hello ou a senha do Windows */
   confirmarSenha: boolean;
+  /** Video do YouTube embutido e chat de atendimento so carregam ao clicar (fachada.rs) */
+  fachadas: boolean;
 };
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -38,5 +40,6 @@ export function ler(json: string | null): Config {
     restaurar: de("restaurar", (v) => typeof v === "boolean"),
     atualizarSozinho: de("atualizarSozinho", (v) => typeof v === "boolean"),
     confirmarSenha: de("confirmarSenha", (v) => typeof v === "boolean"),
+    fachadas: de("fachadas", (v) => typeof v === "boolean"),
   };
 }

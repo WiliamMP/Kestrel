@@ -116,6 +116,9 @@ pub async fn limpar_dados(
     let mut origens: Vec<String> = origens.iter().filter_map(|o| origem_de_site(o)).collect();
     origens.sort();
     origens.dedup();
+    if cache {
+        crate::foto::apagar_guardadas(&app); // fotos das abas guardadas para a proxima vez
+    }
     let mut tipos = COREWEBVIEW2_BROWSING_DATA_KINDS(0);
     if cookies {
         tipos.0 |= COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0;

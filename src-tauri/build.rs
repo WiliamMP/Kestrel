@@ -5,6 +5,8 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "nova_aba",
             "fechar_aba",
+            "foto_da_aba",
+            "fotos_da_sessao",
             "ativar_aba",
             "navegar",
             "voltar",

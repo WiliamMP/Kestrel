@@ -155,6 +155,8 @@ const LARGURA_LATERAL = 240;
 const CHAVE_VERTICAL = "abas-na-lateral";
 /** Espaco para a sombra abaixo da lista */
 const SOMBRA_PAINEL = 26;
+/** Largura da previa da aba (styles.css .previa-aba) */
+const LARGURA_PREVIA = 260;
 
 const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela /> };
 const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio /> };
@@ -246,6 +248,14 @@ export default function App() {
   const [contas, setContas] = useState<ContaSite[]>([]);
   const [menuSenhas, setMenuSenhas] = useState(false);
   const [pedido, setPedido] = useState<PedidoSalvar | null>(null);
+  /** Aba reaberta: a foto dela cobre a pagina ate a pagina carregar e rolar (foto.rs) */
+  const [foto, setFoto] = useState<{ id: string; imagem: string; saindo: boolean } | null>(null);
+  /** Previa da aba sob o mouse: titulo, endereco e a foto dela */
+  const [previa, setPrevia] = useState<{ id: string; x: number; y: number; imagem?: string } | null>(null);
+  const previaTempo = useRef(0);
+  const previaVez = useRef(0);
+  const previaFechou = useRef(0);
+  const cartao = useRef<HTMLDivElement>(null);
   // Sites pedindo camera, localizacao etc. (permissoes.rs), na ordem em que pediram
   const [permissoes, setPermissoes] = useState<Pm.PedidoPermissao[]>([]);
   const [favoritos, setFavoritos] = useState(F.ler);
@@ -312,9 +322,21 @@ export default function App() {
   const botaoDownloads = useRef<HTMLButtonElement>(null);
   usarBusca(config.busca);
   useEffect(
-    () => void invoke("configurar", { bloquear: config.bloquear, dormirMin: config.dormirMin, confirmarSenha: config.confirmarSenha }),
-    [config.bloquear, config.dormirMin, config.confirmarSenha],
+    () =>
+      void invoke("configurar", {
+        bloquear: config.bloquear,
+        dormirMin: config.dormirMin,
+        confirmarSenha: config.confirmarSenha,
+        fachadas: config.fachadas,
+      }),
+    [config.bloquear, config.dormirMin, config.confirmarSenha, config.fachadas],
   );
+  // A foto nunca fica presa: pagina lenta ou que nao termina de carregar
+  useEffect(() => {
+    if (!foto || foto.saindo) return;
+    const t = setTimeout(() => tirarFoto(foto.id), 6000);
+    return () => clearTimeout(t);
+  }, [foto]);
   /** Espaco -> ultima aba ativa nele */
   const ultimaDoEspaco = useRef(new Map<string, string>());
   /** Excluir espaco: o primeiro clique so pede confirmacao */
@@ -350,20 +372,73 @@ export default function App() {
     }
   }
 
+  const fotoDaAba = (id: string) => invoke<{ imagem: string; url: string } | null>("foto_da_aba", { id }).catch(() => null);
+
+  /** Previa ao parar o mouse numa aba: espera um pouco; com uma previa aberta (ou que acabou de
+   *  fechar), a da aba vizinha aparece na hora */
+  function previaEntrar(a: Aba, el: HTMLElement) {
+    clearTimeout(previaTempo.current);
+    if (arrasto.current) return;
+    const r = el.getBoundingClientRect();
+    const pos = vertical ? { x: r.right + 8, y: r.top } : { x: r.left, y: r.bottom + 6 };
+    const quente = previa !== null || Date.now() - previaFechou.current < 400;
+    const vez = ++previaVez.current;
+    previaTempo.current = window.setTimeout(async () => {
+      // A aba na tela nao precisa de foto
+      const { ativa: atual, divisao: d } = estado.current;
+      const naTelaAgora = a.id === atual || (d && [d.esquerda, d.direita].includes(atual) && [d.esquerda, d.direita].includes(a.id));
+      const f = naTelaAgora ? null : await fotoDaAba(a.id);
+      if (vez !== previaVez.current) return;
+      const url = estado.current.abas.find((x) => x.id === a.id)?.url;
+      setPrevia({ id: a.id, ...pos, imagem: f && f.url === url ? f.imagem : undefined });
+    }, quente ? 0 : 450);
+  }
+
+  function previaSair() {
+    clearTimeout(previaTempo.current);
+    previaVez.current++;
+    previaTempo.current = window.setTimeout(() => {
+      setPrevia(null);
+      previaFechou.current = Date.now();
+    }, 80);
+  }
+
+  /** Clique, arrasto ou menu: a previa sai e a proxima espera de novo */
+  function previaFechar() {
+    clearTimeout(previaTempo.current);
+    previaVez.current++;
+    previaFechou.current = 0;
+    setPrevia(null);
+  }
+
+  /** A foto sai devagar (a pagina ja esta por baixo) */
+  function tirarFoto(id: string) {
+    setFoto((f) => (f?.id === id ? { ...f, saindo: true } : f));
+    setTimeout(() => setFoto((f) => (f?.id === id ? null : f)), 200);
+  }
+
   async function ativar(id: string, focarPagina = true) {
     if (estado.current.busca.aberta) fecharBusca(false);
     if (id !== estado.current.ativa) anterior.current = estado.current.ativa;
     estado.current.ativa = id;
     setAtiva(id);
     setEditando(false);
+    setFoto((f) => (f && f.id !== id ? null : f));
     const alvo = estado.current.abas.find((a) => a.id === id);
     if (alvo) ultimaDoEspaco.current.set(alvo.espaco, id); // voltar ao espaco reabre nela
     // Aba de grupo recolhido (Ctrl+Tab, Ctrl+K): o grupo abre
     const g = alvo?.grupo;
     if (g) setGrupos((gs) => (gs.some((x) => x.id === g && x.recolhido) ? gs.map((x) => (x.id === g ? { ...x, recolhido: false } : x)) : gs));
-    await criar(id);
     const d = estado.current.divisao;
-    if (d && (d.esquerda === id || d.direita === id)) await criar(d.esquerda === id ? d.direita : d.esquerda);
+    const dividida = d && (d.esquerda === id || d.direita === id);
+    // Pagina fechada para liberar memoria: a foto aparece na hora, a pagina reabre por baixo
+    // (no maximo 300 ms: com o app ocupado, a pagina abre sem a foto)
+    if (alvo && !alvo.criada && !dividida && !criando.current.has(id)) {
+      const f = await Promise.race([fotoDaAba(id), new Promise<null>((r) => setTimeout(() => r(null), 300))]);
+      if (f && f.url === alvo.url && estado.current.ativa === id) setFoto({ id, imagem: f.imagem, saindo: false });
+    }
+    await criar(id);
+    if (dividida) await criar(d.esquerda === id ? d.direita : d.esquerda);
     await mostrar(id, focarPagina);
   }
 
@@ -423,7 +498,7 @@ export default function App() {
     estado.current.abas = abas.map((a) => (a.id === id ? { ...a, ...mudanca } : a)); // criar() le daqui
     criando.current.delete(id); // senao criar() acha que ela ja foi criada uma vez e nao recria
     mudar(id, mudanca);
-    await invoke("fechar_aba", { id });
+    await invoke("fechar_aba", { id, descartar: true }); // a foto fica para a volta
   }
 
   /** Espaco da aba ativa: o que a barra esta mostrando (le o estado atual, serve nos listeners) */
@@ -445,6 +520,7 @@ export default function App() {
     const { abas, ativa } = estado.current;
     const i = abas.findIndex((a) => a.id === id);
     if (i < 0) return;
+    setFoto((f) => (f?.id === id ? null : f));
     if (guardar) {
       fechadas.current = Fe.guardar(fechadas.current, abas, id);
       setQuantasFechadas(fechadas.current.length);
@@ -737,6 +813,8 @@ export default function App() {
       ),
       listen<B.Download>("download", ({ payload }) => setDownloads((l) => B.atualizar(l, payload))),
       listen<Atalho>("atalho", ({ payload }) => executar(payload.acao, payload.id)),
+      // Aba reaberta carregou e voltou a rolagem: a foto sai
+      listen<string>("foto-pronta", ({ payload: id }) => tirarFoto(id)),
       // Lote de textos da pagina (traduzir.js): a barra pede ao tradutor e devolve para a aba
       listen<{ id: string; lote: number; textos: string[] }>("traduzir", async ({ payload: { id, lote, textos } }) => {
         const r = await vezDoTradutor(() => T.traduzirTextos(textos, IDIOMA));
@@ -827,6 +905,7 @@ export default function App() {
 
     // Restaura a sessao: so a aba ativa carrega; as outras esperam ser clicadas
     const sessao = config.restaurar && !ANONIMA ? lerSessao() : null;
+    let restaurada: Promise<unknown> = Promise.resolve();
     if (sessao) {
       const grupos = G.restaurar(sessao.grupos, () => `grupo-${proximoId++}`);
       const lista = G.juntar(
@@ -851,11 +930,19 @@ export default function App() {
         estado.current.divisao = d;
         setDivisao(d);
       }
-      ativar(lista[Math.min(Math.max(sessao.ativa, 0), lista.length - 1)].id);
+      // Fotos guardadas da ultima vez (foto.rs): cada aba aparece na hora quando for aberta
+      const primeira = lista[Math.min(Math.max(sessao.ativa, 0), lista.length - 1)].id;
+      restaurada = invoke("fotos_da_sessao", { abas: lista.map((a) => ({ id: a.id, url: a.url })) })
+        .catch(() => {})
+        .then(() => ativar(primeira));
+    } else if (!ANONIMA) {
+      void invoke("fotos_da_sessao", { abas: [] }).catch(() => {}); // sem sessao: nenhuma foto serve
     }
     // Link de outro programa ou arquivo .html que abriu o navegador (padrao.rs): vira aba
     // nova; sem sessao e sem link, uma nova aba
+    // (depois da sessao: o link fica na frente)
     (ANONIMA ? Promise.resolve([]) : invoke<string[]>("enderecos_pendentes").catch(() => [])).then(async (urls) => {
+      await restaurada;
       if (!sessao && !urls.length) return abrirAba(URL_NOVA_ABA);
       for (const u of urls) await abrirAba(u);
     });
@@ -1001,7 +1088,13 @@ export default function App() {
   useLayoutEffect(() => {
     const p = painel.current;
     const topo = vertical ? ALTURA_BARRA_VERTICAL : ALTURA_BARRA;
-    const extra = p ? Math.ceil(p.offsetTop + p.offsetHeight - topo) + SOMBRA_PAINEL : 0;
+    // Foto da aba reaberta: a barra cobre a pagina inteira ate a foto sair
+    const c = cartao.current;
+    const extra = Math.max(
+      p ? Math.ceil(p.offsetTop + p.offsetHeight - topo) + SOMBRA_PAINEL : 0,
+      foto ? innerHeight : 0,
+      c ? Math.ceil(c.getBoundingClientRect().bottom - topo) + SOMBRA_PAINEL : 0,
+    );
     const chave = `${topo}/${lateral}/${extra}`;
     if (chave !== layout.current) {
       layout.current = chave;
@@ -1079,14 +1172,40 @@ export default function App() {
   // As duas abas da tela dividida, quando ela esta aparecendo
   const naTela = divisao && [divisao.esquerda, divisao.direita].includes(ativa) ? [divisao.esquerda, divisao.direita] : [];
 
-  function dicaAba(a: Aba) {
-    const linhas = [a.titulo || a.url];
-    if (a.fixada) linhas.push("Aba fixada: o Ctrl+W não fecha (feche pelo botão direito)");
-    if (a.mudo) linhas.push("Som desligado");
-    if (!a.criada) linhas.push("Pagina fechada para liberar memoria: recarrega quando voce voltar nela");
-    else if (a.dormindo) linhas.push("Dormindo: libera memoria ate voce voltar nela");
-    else if (memoria?.abas[a.id]) linhas.push(`Memoria: ${mb(memoria.abas[a.id])}`);
-    return linhas.join("\n");
+  /** Linha de baixo da previa da aba */
+  function estadoDaAba(a: Aba) {
+    const partes: string[] = [];
+    if (a.fixada) partes.push("Fixada (o Ctrl+W não fecha)");
+    if (a.mudo) partes.push("Som desligado");
+    if (!a.criada) partes.push("Memória liberada: volta na hora, pela foto");
+    else if (a.dormindo) partes.push("Dormindo");
+    else if (memoria?.abas[a.id]) partes.push(`Memória: ${mb(memoria.abas[a.id])}`);
+    return partes.join(" · ");
+  }
+
+  /** Previa da aba sob o mouse (previaEntrar) */
+  function cartaoDaAba() {
+    const a = previa && abas.find((x) => x.id === previa.id);
+    if (!previa || !a) return null;
+    let endereco = a.url;
+    try {
+      const u = new URL(a.url);
+      endereco = u.origin === location.origin ? "Kestrel" : u.host;
+    } catch {
+      /* fica o texto */
+    }
+    const estadoTexto = estadoDaAba(a);
+    // Nao passa da janela (a altura vem do CSS: com foto, ~240 px)
+    const x = Math.max(8, Math.min(previa.x, innerWidth - LARGURA_PREVIA - 8));
+    const y = Math.max(8, Math.min(previa.y, innerHeight - (previa.imagem ? 250 : 90)));
+    return (
+      <div className="previa-aba" ref={cartao} style={{ left: x, top: y }} aria-hidden="true">
+        <div className="previa-titulo">{a.titulo || a.url}</div>
+        <div className="previa-endereco">{endereco}</div>
+        {previa.imagem && <img src={previa.imagem} alt="" />}
+        {estadoTexto && <div className="previa-estado">{estadoTexto}</div>}
+      </div>
+    );
   }
 
   const item = (rotulo: React.ReactNode, acao: () => void, icone?: React.ReactNode, fim?: React.ReactNode) => (
@@ -1440,8 +1559,11 @@ export default function App() {
             (a.id === recusada ? " recusada" : "")
           }
           data-tauri-drag-region="false"
-          title={dicaAba(a)}
+          aria-label={a.titulo || a.url}
+          onPointerEnter={(e) => previaEntrar(a, e.currentTarget)}
+          onPointerLeave={previaSair}
           onPointerDown={(e) => {
+            previaFechar();
             if (e.button !== 0) return;
             if (e.shiftKey && a.id !== ativa) return void dividir(a.id); // Shift+clique: lado a lado
             if (a.id !== ativa) ativar(a.id);
@@ -1463,6 +1585,7 @@ export default function App() {
           onAuxClick={(e) => e.button === 1 && fechar(a.id)}
           onContextMenu={(e) => {
             e.preventDefault();
+            previaFechar();
             setMenu({ x: e.clientX, y: e.clientY, aba: a.id });
           }}
         >
@@ -1548,6 +1671,23 @@ export default function App() {
           <div className="borda borda-ne" onMouseDown={() => janela.startResizeDragging("NorthEast")} />
           {vertical && <div className="borda borda-w" onMouseDown={() => janela.startResizeDragging("West")} />}
         </>
+      )}
+
+      {cartaoDaAba()}
+
+      {foto && (
+        <img
+          className={"foto-aba" + (foto.saindo ? " saindo" : "")}
+          src={foto.imagem}
+          alt=""
+          style={{
+            top: vertical ? ALTURA_BARRA_VERTICAL : ALTURA_BARRA,
+            left: lateral,
+            width: `calc(100vw - ${lateral}px)`,
+            height: `calc(100vh - ${vertical ? ALTURA_BARRA_VERTICAL : ALTURA_BARRA}px)`,
+          }}
+          onPointerDown={() => tirarFoto(foto.id)}
+        />
       )}
 
       {/* "deep": o espaco vazio em qualquer nivel arrasta a janela; aba e botao nao */}

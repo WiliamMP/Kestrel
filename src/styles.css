@@ -955,6 +955,66 @@ button.selo:hover {
   inset: var(--altura-barra) 0 0 0;
 }
 
+/* Previa da aba sob o mouse: titulo, endereco e a foto dela (foto.rs). Fica embaixo da aba
+   (ou ao lado, com as abas na lateral), por cima da pagina. */
+.previa-aba {
+  position: fixed;
+  z-index: 6;
+  width: 260px;
+  padding: 10px 10px 9px;
+  border-radius: 12px;
+  background: var(--lista);
+  color: var(--texto);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22), 0 0 0 0.5px var(--linha);
+  pointer-events: none;
+  animation: abrir 0.12s ease-out;
+}
+.previa-titulo {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.previa-endereco {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--texto-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.previa-aba img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-top: 8px;
+  border-radius: 7px;
+  object-fit: cover;
+  object-position: left top;
+  background: var(--pagina);
+  box-shadow: 0 0 0 0.5px var(--linha);
+}
+.previa-estado {
+  margin-top: 7px;
+  color: var(--texto-2);
+  font-size: 11.5px;
+}
+
+/* Abas em foto: a foto da aba reaberta cobre a pagina ate ela carregar (foto.rs). Fica
+   embaixo das listas e menus da barra. */
+.foto-aba {
+  position: fixed;
+  z-index: 1;
+  object-fit: cover;
+  object-position: left top;
+  transition: opacity 0.18s ease;
+}
+.foto-aba.saindo {
+  opacity: 0;
+}
+
 .sugestoes {
   position: absolute;
   top: calc(var(--altura-barra) + 6px);
@@ -972,7 +1032,8 @@ button.selo:hover {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sugestoes {
+  .sugestoes,
+  .previa-aba {
     animation: none;
   }
 }
