@@ -138,6 +138,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
         }
 
         crate::downloads::ligar(&app, &core, privada);
+        crate::permissoes::ligar(&app, &core, &id);
 
         // F12 e "Inspecionar" no botao direito (o Tauri desliga fora do build de teste)
         if let Ok(ajustes) = core.Settings() {

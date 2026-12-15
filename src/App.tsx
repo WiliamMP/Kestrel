@@ -7,6 +7,7 @@ import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
 import * as L from "./limpeza.ts";
+import * as Pm from "./permissoes.ts";
 import * as B from "./downloads.ts";
 import * as F from "./favoritos.ts";
 import * as Fe from "./fechadas.ts";
@@ -153,6 +154,17 @@ async function atenderLimpeza(p: L.PedidoLimpeza | null) {
   localStorage.setItem(L.RESPOSTA_LIMPEZA, L.gravarRespostaLimpeza({ erros }));
 }
 
+/** Pedido da pagina de Configuracoes (permissoes.ts): lista o que cada espaco guardou e redefine */
+async function atenderPermissoes(p: Pm.PedidoLista | null) {
+  if (!p) return;
+  const espacos = E.ler(localStorage.getItem(CHAVE_ESPACOS)).map((e) => e.id);
+  let erro: string | undefined;
+  if (p.acao === "redefinir")
+    await invoke("redefinir_permissao", { espaco: p.espaco, origem: p.origem, tipo: p.tipo }).catch((e) => (erro = String(e)));
+  const lista = await invoke<Pm.Guardada[]>("permissoes", { espacos }).catch((e) => ((erro ??= String(e)), []));
+  localStorage.setItem(Pm.LISTA_PERMISSOES, Pm.gravarRespostaLista({ lista, erro }));
+}
+
 /** Pedido da pagina de Configuracoes (extensoes.ts): faz e grava a lista de volta */
 async function atenderExtensoes(p: X.Pedido | null): Promise<Extensao[]> {
   let erro: string | undefined;
@@ -182,6 +194,8 @@ export default function App() {
   const [contas, setContas] = useState<ContaSite[]>([]);
   const [menuSenhas, setMenuSenhas] = useState(false);
   const [pedido, setPedido] = useState<PedidoSalvar | null>(null);
+  // Sites pedindo camera, localizacao etc. (permissoes.rs), na ordem em que pediram
+  const [permissoes, setPermissoes] = useState<Pm.PedidoPermissao[]>([]);
   const [favoritos, setFavoritos] = useState(F.ler);
   /** Texto da paleta do Ctrl+K (null = fechada) */
   const [paleta, setPaleta] = useState<string | null>(null);
@@ -606,6 +620,9 @@ export default function App() {
           setBusca((b) => ({ ...b, atual: payload.atual, total: payload.total }));
       }),
       listen<PedidoSalvar>("senha-capturada", ({ payload }) => setPedido(payload)),
+      listen<Pm.PedidoPermissao>("permissao", ({ payload }) => {
+        if (Pm.ehTipo(payload.tipo)) setPermissoes((l) => [...l, payload]);
+      }),
       janela.onResized(async () => setMaximizada(await janela.isMaximized())),
     ];
     janela.isMaximized().then(setMaximizada);
@@ -656,6 +673,7 @@ export default function App() {
       else if (e.key === X.PEDIDO && !ANONIMA) atenderExtensoes(X.lerPedido(e.newValue)).then(setExtensoes);
       else if (e.key === P.PEDIDO_PADRAO && !ANONIMA) atenderPadrao(P.lerPedidoPadrao(e.newValue));
       else if (e.key === L.PEDIDO_LIMPEZA && !ANONIMA) atenderLimpeza(L.lerPedidoLimpeza(e.newValue));
+      else if (e.key === Pm.PEDIDO_PERMISSOES && !ANONIMA) atenderPermissoes(Pm.lerPedidoLista(e.newValue));
     };
     window.addEventListener("storage", mudouGravado);
 
@@ -759,8 +777,25 @@ export default function App() {
   }
   useEffect(lerContas, [ativa, urlDaAba, carregandoAba]);
 
-  // So um painel por vez abaixo da barra: paleta > sugestoes > menu de senhas > "Salvar senha?"
-  const mostrarPedido = !!pedido && pedido.id === ativa && !sugestoes.length && !menuSenhas && paleta === null;
+  // Aba fechou ou saiu do site que pediu: o pedido vence (bloqueia so desta vez)
+  useEffect(() => {
+    const velhos = Pm.vencidos(permissoes, abas);
+    if (!velhos.length) return;
+    invoke("responder_permissao", { pedidos: velhos.map((p) => p.pedido), permitir: null });
+    setPermissoes((l) => l.filter((p) => !velhos.includes(p)));
+  }, [abas, permissoes]);
+
+  // So um painel por vez abaixo da barra: paleta > sugestoes > menu de senhas > permissao > "Salvar senha?"
+  const permissaoDaVez = Pm.daVez(permissoes, ativa);
+  const mostrarPermissao = permissaoDaVez.length > 0 && !sugestoes.length && !menuSenhas && paleta === null;
+  const mostrarPedido = !!pedido && pedido.id === ativa && !sugestoes.length && !menuSenhas && paleta === null && !mostrarPermissao;
+
+  /** Permitir e bloquear ficam guardados no espaco; null fecha sem guardar */
+  function responderPermissao(permitir: boolean | null) {
+    const ids = permissaoDaVez.map((p) => p.pedido);
+    setPermissoes((l) => l.filter((p) => !ids.includes(p.pedido)));
+    invoke("responder_permissao", { pedidos: ids, permitir });
+  }
 
   const itensPaleta = useMemo(
     () =>
@@ -1690,6 +1725,26 @@ export default function App() {
               <span className="icone-sugestao" />
               <span className="titulo-sugestao">Gerenciar senhas…</span>
             </div>
+          </div>
+        </div>
+      )}
+
+      {mostrarPermissao && (
+        <div className="sugestoes" ref={painel} style={posicaoPainel}>
+          <div className="pedido-senha">
+            <I.Escudo />
+            <span className="texto-pedido">
+              <b>{H.urlCurta(permissaoDaVez[0].origem)}</b> quer {Pm.frase(permissaoDaVez.map((p) => p.tipo))}
+            </span>
+            <button className="pedido-botao principal" onClick={() => responderPermissao(true)}>
+              Permitir
+            </button>
+            <button className="pedido-botao" onClick={() => responderPermissao(false)}>
+              Bloquear
+            </button>
+            <button className="pedido-botao" title="Fechar (bloqueia só desta vez)" aria-label="Fechar" onClick={() => responderPermissao(null)}>
+              <I.Fechar />
+            </button>
           </div>
         </div>
       )}

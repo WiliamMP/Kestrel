@@ -11,6 +11,7 @@ mod limpeza;
 mod loja;
 mod padrao;
 mod painel;
+mod permissoes;
 mod memoria;
 mod nativo;
 mod senhas;
@@ -734,6 +735,9 @@ fn main() {
             loja::instalar_da_loja,
             painel::abrir_painel,
             limpeza::limpar_dados,
+            permissoes::responder_permissao,
+            permissoes::permissoes,
+            permissoes::redefinir_permissao,
             padrao::estado_padrao,
             padrao::tornar_padrao,
             enderecos_pendentes,

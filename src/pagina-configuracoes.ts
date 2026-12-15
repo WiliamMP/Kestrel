@@ -7,6 +7,8 @@ import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
 import * as L from "./limpeza.ts";
 import * as H from "./historico.ts";
+import * as Pm from "./permissoes.ts";
+import * as E from "./espacos.ts";
 import "./links-do-app.ts";
 
 const CHAVE_VERTICAL = "abas-na-lateral";
@@ -131,6 +133,54 @@ botaoPadrao.onclick = () => {
 };
 window.addEventListener("focus", () => pedirPadrao({ acao: "ver" }));
 
+// Permissoes dos sites: o que cada espaco guardou (a barra le do WebView2); Redefinir volta a perguntar
+const listaPermissoes = $<HTMLUListElement>("permissoes");
+const erroPermissoes = $<HTMLParagraphElement>("erro-permissoes");
+const pedirPermissoes = (p: Pm.PedidoLista) => localStorage.setItem(Pm.PEDIDO_PERMISSOES, Pm.gravarPedidoLista(p));
+
+function mostrarPermissoes(texto: string | null) {
+  const r = Pm.lerRespostaLista(texto);
+  if (!r) return;
+  erroPermissoes.hidden = !r.erro;
+  erroPermissoes.textContent = r.erro ? `Não deu certo: ${r.erro}` : "";
+  const espacos = E.ler(localStorage.getItem("espacos"));
+  const varios = new Set(r.lista.map((g) => g.espaco)).size > 1 || espacos.length > 1;
+  const itens = r.lista.map((g) => {
+    const li = document.createElement("li");
+    li.className = "item";
+    const texto = document.createElement("span");
+    texto.className = "texto";
+    const detalhe = document.createElement("small");
+    const espaco = espacos.find((e) => e.id === g.espaco)?.nome ?? "espaço apagado";
+    detalhe.textContent = `${Pm.TIPOS[g.tipo].nome}: ${g.permitido ? "permitido" : "bloqueado"}${varios ? ` · ${espaco}` : ""}`;
+    texto.append(H.urlCurta(g.origem), detalhe);
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.textContent = "Redefinir";
+    botao.title = "Volta a perguntar na próxima vez";
+    botao.onclick = () => {
+      botao.disabled = true;
+      pedirPermissoes({ acao: "redefinir", espaco: g.espaco, origem: g.origem, tipo: g.tipo });
+    };
+    li.append(texto, botao);
+    return li;
+  });
+  if (!itens.length) {
+    const li = document.createElement("li");
+    li.className = "item";
+    const texto = document.createElement("span");
+    texto.className = "texto";
+    const detalhe = document.createElement("small");
+    detalhe.textContent = "Quando um site pedir câmera, microfone, localização ou notificações, o Kestrel pergunta embaixo da barra de endereço. O que você permitir ou bloquear aparece aqui.";
+    texto.append("Nenhum site com permissão guardada", detalhe);
+    li.append(texto);
+    itens.push(li);
+  }
+  listaPermissoes.replaceChildren(...itens);
+}
+pedirPermissoes({ acao: "listar" });
+window.addEventListener("focus", () => pedirPermissoes({ acao: "listar" }));
+
 // Limpar dados: o historico sai aqui mesmo (mesmo localStorage da barra); o resto a barra faz
 const periodo = $<HTMLSelectElement>("periodo");
 const limparHistorico = $<HTMLInputElement>("limpar-historico");
@@ -173,6 +223,7 @@ botaoLimpar.onclick = () => {
 window.addEventListener("storage", (e) => {
   if (e.key === X.LISTA) mostrarExtensoes(e.newValue);
   else if (e.key === P.ESTADO_PADRAO) mostrarPadrao(e.newValue);
+  else if (e.key === Pm.LISTA_PERMISSOES) mostrarPermissoes(e.newValue);
   else if (e.key === L.RESPOSTA_LIMPEZA) {
     const r = L.lerRespostaLimpeza(e.newValue);
     if (r) terminouLimpeza(r.erros);

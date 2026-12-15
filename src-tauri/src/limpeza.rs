@@ -89,7 +89,7 @@ fn limpar_perfil(core: ICoreWebView2, tipos: COREWEBVIEW2_BROWSING_DATA_KINDS, d
 }
 
 /// Webview escondida no espaco, so para chegar no perfil dele (o espaco pode estar sem abas)
-fn webview_do_espaco(app: &AppHandle, espaco: &str) -> Result<Webview, String> {
+pub fn webview_do_espaco(app: &AppHandle, espaco: &str) -> Result<Webview, String> {
     let janela = app.get_window(JANELA).ok_or("janela principal nao existe")?;
     let label = format!("limpeza-{}", CONTADOR.fetch_add(1, Ordering::Relaxed));
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External("about:blank".parse().unwrap()))
