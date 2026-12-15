@@ -1,14 +1,18 @@
 // Lista de contas embaixo do campo de login. E uma webview do navegador por cima da aba,
 // entao o site nao ve quais contas existem. Escolher uma preenche (o Rust confere o site de novo).
+// No campo de senha de cadastro, a lista oferece uma senha forte: o site so ve a senha se a
+// pessoa usar.
 // Teclado: seta para baixo no campo traz o foco para ca; setas escolhem, Enter preenche,
 // Esc ou Tab voltam para o campo.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-type Estado = { aba: string; contas: { id: string; usuario: string }[] };
+type Estado = { aba: string; contas: { id: string; usuario: string }[]; sugestao?: string | null };
 
 const lista = document.getElementById("contas")!;
 let estado: Estado = { aba: "", contas: [] };
+/** Itens da lista: a senha sugerida (cadastro) ou as contas */
+const itens = () => (estado.sugestao ? 1 : estado.contas.length);
 let selecionada = -1;
 /** O foco veio para a lista (seta no campo); so assim perder o foco fecha a lista */
 let comTeclado = false;
@@ -20,31 +24,39 @@ function marcar(i: number) {
 }
 
 function preencher(i: number) {
-  invoke("preencher", { id: estado.aba, conta: estado.contas[i].id });
+  if (estado.sugestao) invoke("usar_senha_forte", { id: estado.aba });
+  else invoke("preencher", { id: estado.aba, conta: estado.contas[i].id });
+}
+
+function linha(titulo: string, detalhe: string, classe = "") {
+  const li = document.createElement("li");
+  li.className = classe;
+  const t = document.createElement("span");
+  t.className = "usuario";
+  t.textContent = titulo;
+  const d = document.createElement("span");
+  d.className = "pontos";
+  d.textContent = detalhe;
+  li.append(t, d);
+  return li;
 }
 
 function desenhar(e: Estado) {
   estado = e;
   selecionada = -1;
   comTeclado = false;
-  lista.replaceChildren(
-    ...e.contas.map((c, i) => {
-      const li = document.createElement("li");
-      const usuario = document.createElement("span");
-      usuario.className = "usuario";
-      usuario.textContent = c.usuario || "(sem usuário)";
-      const pontos = document.createElement("span");
-      pontos.className = "pontos";
-      pontos.textContent = "••••••••";
-      li.append(usuario, pontos);
-      // pointerdown e nao click: ao apertar, o campo da pagina perde o foco e a lista some
-      li.onpointerdown = (ev) => {
-        ev.preventDefault();
-        preencher(i);
-      };
-      return li;
-    }),
-  );
+  const linhas = e.sugestao
+    ? [linha("Usar senha forte", e.sugestao, "sugestao")]
+    : e.contas.map((c) => linha(c.usuario || "(sem usuário)", "••••••••"));
+  if (e.sugestao) linhas[0].title = "O Kestrel salva a senha nas Senhas";
+  linhas.forEach((li, i) => {
+    // pointerdown e nao click: ao apertar, o campo da pagina perde o foco e a lista some
+    li.onpointerdown = (ev) => {
+      ev.preventDefault();
+      preencher(i);
+    };
+  });
+  lista.replaceChildren(...linhas);
 }
 
 document.getElementById("gerenciar")!.onpointerdown = (ev) => {
@@ -53,7 +65,7 @@ document.getElementById("gerenciar")!.onpointerdown = (ev) => {
 };
 
 addEventListener("keydown", (e) => {
-  const n = estado.contas.length;
+  const n = itens();
   if (e.key === "ArrowDown") marcar(Math.min(selecionada + 1, n - 1));
   else if (e.key === "ArrowUp") marcar(Math.max(selecionada - 1, 0));
   else if (e.key === "Enter" && selecionada >= 0) preencher(selecionada);

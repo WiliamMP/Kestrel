@@ -1,5 +1,7 @@
 // Favoritos: no localStorage da origem do app, como o historico. A barra (estrela), a nova aba
 // (lista) e a pagina Favoritos (organizar, importar, exportar) leem e gravam o mesmo lugar.
+// Cada gravacao marca o que mudou e o que saiu (marcas.ts), para a sincronizacao.
+import * as M from "./marcas.ts";
 
 /** `pasta`: caminho com " / " entre os niveis ("Trabalho / Clientes"); "" = sem pasta */
 export type Favorito = { url: string; titulo: string; pasta: string };
@@ -14,8 +16,11 @@ export function ler(): Favorito[] {
   }
 }
 
-export function gravar(lista: Favorito[]) {
+/** `marcas`: as da sincronizacao, ja juntas (sem marcar de novo com a hora de agora) */
+export function gravar(lista: Favorito[], marcas?: M.MarcasFavoritos) {
+  const m = marcas ?? M.marcarFavoritos(M.lerFavoritos(), ler(), lista, Date.now());
   localStorage.setItem(CHAVE, JSON.stringify(lista));
+  M.gravarFavoritos(m);
 }
 
 /** Estrela: marca ou desmarca a URL. Devolve a lista nova. */

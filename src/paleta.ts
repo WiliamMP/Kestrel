@@ -4,10 +4,12 @@ import { busca, pareceEndereco, resolverEndereco } from "./endereco.ts";
 import * as F from "./favoritos.ts";
 import * as H from "./historico.ts";
 
-export type TipoItem = "aba" | "acao" | "favorito" | "historico" | "ir" | "busca";
+export type TipoItem = "aba" | "acao" | "favorito" | "historico" | "remota" | "ir" | "busca";
 /** alvo: id da aba (aba), nome da acao (acao) ou URL (o resto) */
 export type ItemPaleta = { tipo: TipoItem; titulo: string; detalhe: string; alvo: string };
 export type AbaPaleta = { id: string; titulo: string; url: string };
+/** Aba aberta em outro computador (sincronizacao): `onde` = nome do computador */
+export type AbaRemota = { titulo: string; url: string; onde: string };
 
 export const ACOES = [
   { alvo: "nova-aba", titulo: "Nova aba", detalhe: "Ctrl+T" },
@@ -31,7 +33,8 @@ export const ACOES = [
   { alvo: "historico", titulo: "Histórico", detalhe: "Ctrl+H" },
   { alvo: "favoritos", titulo: "Favoritos", detalhe: "Organizar: editar, pastas, importar e exportar (Ctrl+Shift+O)" },
   { alvo: "downloads", titulo: "Downloads", detalhe: "Ctrl+J" },
-  { alvo: "senhas", titulo: "Senhas", detalhe: "Gerenciar senhas salvas" },
+  { alvo: "senhas", titulo: "Senhas", detalhe: "Gerenciar senhas salvas, verificar e exportar" },
+  { alvo: "sincronia", titulo: "Sincronização", detalhe: "Favoritos, histórico, senhas e abas entre os seus computadores" },
   { alvo: "zoom+", titulo: "Aumentar o zoom", detalhe: "Ctrl +" },
   { alvo: "zoom-", titulo: "Diminuir o zoom", detalhe: "Ctrl -" },
   { alvo: "zoom0", titulo: "Zoom em 100%", detalhe: "Ctrl+0" },
@@ -52,6 +55,7 @@ export function montarPaleta(
   historico: H.Entrada[],
   agora: number,
   limite = 9,
+  remotas: AbaRemota[] = [],
 ): ItemPaleta[] {
   const t = texto.trim();
   const termos = normal(t).split(/\s+/).filter(Boolean);
@@ -66,6 +70,8 @@ export function montarPaleta(
     itens.push({ tipo: "favorito", titulo: f.titulo || H.urlCurta(f.url), detalhe: H.urlCurta(f.url), alvo: f.url });
   for (const e of H.sugerir(t, historico, agora, 4))
     itens.push({ tipo: "historico", titulo: e.titulo || H.urlCurta(e.url), detalhe: H.urlCurta(e.url), alvo: e.url });
+  for (const a of remotas.filter((a) => tem(a.titulo + " " + a.url + " " + a.onde, termos)).slice(0, 3))
+    itens.push({ tipo: "remota", titulo: a.titulo || H.urlCurta(a.url), detalhe: `Aberta no ${a.onde} · ${H.urlCurta(a.url)}`, alvo: a.url });
 
   // Mesma URL por dois caminhos (favorito e historico): fica a primeira
   const vistas = new Set<string>();

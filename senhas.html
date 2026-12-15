@@ -16,12 +16,24 @@
           Importar do Chrome
           <input id="arquivo" type="file" accept=".csv,text/csv" hidden />
         </label>
+        <button id="exportar" class="acao" type="button" title="Salva um CSV nos Downloads para levar as senhas a outro navegador">Exportar</button>
       </header>
       <p class="dica">
         Para trazer do Chrome: abra <b>chrome://password-manager/settings</b>, clique em <b>Exportar senhas</b> e
         escolha o arquivo aqui. Depois apague o arquivo exportado: ele guarda as senhas sem proteção.
       </p>
       <p id="aviso" class="aviso" hidden></p>
+      <section id="saude" class="saude" hidden>
+        <div class="saude-topo">
+          <span id="saude-texto" class="saude-texto"></span>
+          <button id="verificar" class="acao" type="button">Procurar em vazamentos</button>
+        </div>
+        <div id="filtros" class="filtros" role="group" aria-label="Mostrar"></div>
+        <p class="dica pequena">
+          Procurar em vazamentos usa o <b>Have I Been Pwned</b>: vai só o começo do resumo (hash) de cada senha, a senha
+          nunca sai do computador.
+        </p>
+      </section>
       <div id="lista"></div>
     </main>
     <script type="module" src="/src/pagina-senhas.ts"></script>

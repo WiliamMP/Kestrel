@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "popup-senha",
-  "description": "Lista de contas embaixo do campo de login: so le as contas do site e preenche.",
+  "description": "Lista de contas embaixo do campo de login: so le as contas do site, preenche e usa a senha forte sugerida.",
   "webviews": ["senha-popup"],
-  "permissions": ["core:event:default", "allow-popup-contas", "allow-preencher", "allow-abrir-senhas", "allow-sair-da-lista"]
+  "permissions": ["core:event:default", "allow-popup-contas", "allow-preencher", "allow-abrir-senhas", "allow-sair-da-lista", "allow-usar-senha-forte"]
 }

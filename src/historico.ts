@@ -1,6 +1,8 @@
 // Historico, resumo por endereco: uma entrada por URL (ultima visita + contagem), no localStorage
 // da origem do app. Serve as sugestoes da barra, a paleta, os mais visitados e a importacao.
 // Cada visita, para a pagina Historico, fica na linha do tempo (linha-do-tempo.ts, IndexedDB).
+// Apagar marca o que saiu (marcas.ts), para a sincronizacao apagar nos outros computadores.
+import * as M from "./marcas.ts";
 
 export type Entrada = { url: string; titulo: string; visitas: number; ultima: number };
 
@@ -17,6 +19,11 @@ export function ler(): Entrada[] {
 
 function gravar(lista: Entrada[]) {
   localStorage.setItem(CHAVE, JSON.stringify(lista));
+}
+
+/** A lista inteira, ja junta com a de outro computador (sincronia.ts): sem marcar nada */
+export function substituir(lista: Entrada[]) {
+  gravar(lista.slice(0, LIMITE));
 }
 
 /** So paginas da web entram (nada de about:, data:, nem as paginas do proprio navegador). */
@@ -52,6 +59,7 @@ export function atualizarTitulo(url: string, titulo: string) {
 
 export function remover(url: string) {
   gravar(ler().filter((e) => e.url !== url));
+  M.apagouEndereco(url);
 }
 
 /**
@@ -87,10 +95,12 @@ export function importar(novos: Entrada[]): number {
 /** Apaga as visitas a partir de `inicio` (ms; 0 = tudo) */
 export function apagarDesde(inicio: number) {
   gravar(ler().filter((e) => e.ultima < inicio));
+  M.limpouHistorico(inicio);
 }
 
 export function limpar() {
   gravar([]);
+  M.limpouHistorico(0);
 }
 
 /** "https://www.github.com/x/" -> "github.com/x" */

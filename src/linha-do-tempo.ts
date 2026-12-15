@@ -3,8 +3,10 @@
 // apaga; as Configuracoes apagam por periodo. O resumo por endereco (historico.ts: sugestoes,
 // mais visitados, importar) continua no localStorage. Guarda 90 dias, como o Chrome.
 import { guardavel, type Entrada } from "./historico.ts";
+import * as M from "./marcas.ts";
 
-export type Visita = { id: number; url: string; titulo: string; quando: number };
+/** `de`: id do computador de onde a visita veio pela sincronizacao (sem = deste computador) */
+export type Visita = { id: number; url: string; titulo: string; quando: number; de?: string };
 type NovaVisita = Omit<Visita, "id">;
 
 export const DIAS = 90;
@@ -154,6 +156,7 @@ export function buscar(termos: string[], limite = 500): Promise<Visita[]> {
 
 /** Apaga a visita; devolve quantas visitas do mesmo endereco sobraram */
 export function removerVisita(v: Visita): Promise<number> {
+  M.apagouVisita(v.url, v.quando);
   return transacao<number>("readwrite", (loja, resultado) => {
     loja.delete(v.id);
     const r = loja.index("url").count(IDBKeyRange.only(v.url));
@@ -214,4 +217,83 @@ export async function importar(entradas: Entrada[], agora = Date.now()): Promise
     });
   });
   return adicionar(visitasDoResumo(entradas, agora, existentes));
+}
+
+// --- Sincronizacao (sincronia.ts): sem marcar nada, o que chega ja vem marcado ---
+
+/** Visita no arquivo de sincronizacao: [endereco, titulo, quando] */
+export type VisitaCurta = [string, string, number];
+
+/** As visitas feitas neste computador (as que vieram dos outros ficam de fora), da mais nova para tras */
+export function proprias(agora = Date.now(), limite = 20000): Promise<VisitaCurta[]> {
+  return transacao<VisitaCurta[]>("readonly", (loja, resultado) => {
+    const saida: VisitaCurta[] = [];
+    resultado(saida);
+    percorrer(loja.index("quando"), IDBKeyRange.lowerBound(corte(agora)), "prev", (c) => {
+      const v = c.value as Visita;
+      if (!v.de) saida.push([v.url, v.titulo, v.quando]);
+      return saida.length < limite;
+    });
+  });
+}
+
+/**
+ * Visitas de outro computador entram marcadas com o id dele, sem repetir (mesmo endereco e hora)
+ * e sem as que `apagada` diz que foram apagadas. Devolve quantas entraram.
+ */
+export async function importarDe(de: string, visitas: VisitaCurta[], apagada: (url: string, quando: number) => boolean, agora = Date.now()): Promise<number> {
+  const novas = visitas.filter(([url, , quando]) => guardavel(url) && quando >= corte(agora) && quando <= agora + DIA_MS && !apagada(url, quando));
+  if (!novas.length) return 0;
+  return transacao<number>("readwrite", (loja, resultado) => {
+    const existentes = new Set<string>();
+    resultado(0);
+    // Ler e gravar na mesma transacao: duas rodadas juntas nao repetem visita. Grava so quando o
+    // cursor chega ao fim (antes disso a lista das que ja existem esta incompleta).
+    const r = loja.index("quando").openCursor(IDBKeyRange.lowerBound(corte(agora)));
+    r.onsuccess = () => {
+      const c = r.result;
+      if (c) {
+        const v = c.value as Visita;
+        existentes.add(M.chaveVisita(v.url, v.quando));
+        c.continue();
+        return;
+      }
+      let n = 0;
+      for (const [url, titulo, quando] of novas)
+        if (!existentes.has(M.chaveVisita(url, quando))) {
+          existentes.add(M.chaveVisita(url, quando));
+          loja.add({ url, titulo, quando, de } satisfies Omit<Visita, "id">);
+          n++;
+        }
+      resultado(n);
+    };
+  });
+}
+
+/** Apaga as visitas apagadas em outro computador ("url quando") */
+export function apagarVisitas(chaves: string[]): Promise<void> {
+  const porUrl = new Map<string, Set<number>>();
+  for (const k of chaves) {
+    const i = k.lastIndexOf(" ");
+    if (i < 0) continue;
+    const url = k.slice(0, i);
+    if (!porUrl.has(url)) porUrl.set(url, new Set());
+    porUrl.get(url)!.add(Number(k.slice(i + 1)));
+  }
+  if (!porUrl.size) return Promise.resolve();
+  return transacao<void>("readwrite", (loja) => {
+    for (const [url, quandos] of porUrl)
+      percorrer(loja.index("url"), IDBKeyRange.only(url), "next", (c) => {
+        if (quandos.has((c.value as Visita).quando)) c.delete();
+        return true;
+      });
+  });
+}
+
+/** Apaga as visitas de um periodo apagado em outro computador */
+export function apagarEntre(desde: number, ate: number): Promise<void> {
+  if (!(ate >= desde)) return Promise.resolve();
+  return transacao<void>("readwrite", (loja) =>
+    percorrer(loja.index("quando"), IDBKeyRange.bound(desde, ate), "next", (c) => (c.delete(), true)),
+  );
 }

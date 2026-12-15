@@ -26,7 +26,7 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 - **Endereço ou busca**: domínio vira https; IP e localhost viram http; o resto é busca no mecanismo escolhido nas Configurações. (`endereco.ts`)
 - **Sugestões** do histórico e dos favoritos enquanto digita, com autocompletar.
-- **Paleta de comandos (Ctrl+K)**: trocar de aba, rodar ações do navegador ou abrir favorito, histórico, endereço ou busca. (`paleta.ts`)
+- **Paleta de comandos (Ctrl+K)**: trocar de aba, rodar ações do navegador ou abrir favorito, histórico, aba aberta em outro computador (sincronização), endereço ou busca. (`paleta.ts`)
 - **Selos na barra**: cadeado (https), zoom fora de 100%, chave (há senha salva para o site), estrela (favorito), traduzir, escudo (quantos anúncios foram bloqueados) e "Adicionar ao Kestrel" na Chrome Web Store.
 - **Cor da página**: a barra adapta a cor à página aberta, sobre o Mica do Windows 11. (`cor.js`, `tom.ts`)
 - **Atualização do navegador**: ícone ao lado do minimizar quando há versão nova; pode baixar sozinho ao abrir (Configurações). (`atualizacao.ts`, release no GitHub Actions)
@@ -45,13 +45,13 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 ## Páginas do navegador
 
-- **Nova aba**: logo, campo "Para onde vamos?", favoritos e mais visitados. (`novaaba.html`, `pagina-nova-aba.ts`)
+- **Nova aba**: logo, campo "Para onde vamos?", favoritos, mais visitados e as abas abertas nos outros computadores (sincronização). (`novaaba.html`, `pagina-nova-aba.ts`)
 - **Histórico (Ctrl+H)**: linha do tempo com cada visita dos últimos 90 dias, por dia e hora ("Mostrar mais" para trás), busca, apagar uma visita e apagar tudo. As visitas ficam no IndexedDB do app (`linha-do-tempo.ts`); o resumo por endereço (última visita e contagem), que alimenta sugestões, paleta e mais visitados, segue no localStorage (`historico.ts`). Na primeira vez, o histórico de antes entra na linha do tempo. (`pagina-historico.ts`)
 - **Favoritos**: estrela na barra e lista na nova aba (blocos sem pasta, depois as pastas). (`favoritos.ts`)
 - **Organizar favoritos (Ctrl+Shift+O, menu ⋮, paleta, "Organizar" na nova aba)**: pastas ao lado (com pastas dentro de pastas), editar nome, endereço e pasta, arrastar para reordenar ou para outra pasta, pesquisar, renomear e excluir pasta (com Desfazer), importar o HTML do Chrome, Edge ou Firefox e exportar no mesmo formato (vai para Downloads). Pasta nova: digitar o nome ao editar (`/` para subpasta). (`favoritos.html`, `pagina-favoritos.ts`)
 - **Importar do Chrome ou do Edge** (Configurações): favoritos e histórico (3.000 endereços mais recentes) direto do perfil escolhido, sem repetir o que já existe; senhas só do Edge, direto para o cofre. As senhas do Chrome novo (v20) são presas a ele: para elas, o CSV. Lê o SQLite pela `winsqlite3.dll` do Windows. (`importar.rs`, `importar.ts`)
 - **Downloads (Ctrl+J)**: lista na barra com progresso, cancelar, abrir e mostrar na pasta. (`downloads.rs`, `downloads.ts`)
-- **Configurações**: navegador padrão, mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para liberar a memória das abas, vídeos e chats ao clicar, bloqueio de anúncios, senha do Windows para preencher, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)
+- **Configurações**: sincronização, navegador padrão, mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para liberar a memória das abas, vídeos e chats ao clicar, bloqueio de anúncios, senha do Windows para preencher, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)
 
 ## Senhas
 
@@ -59,6 +59,15 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 - **Salvar ao fazer login**: a barra pergunta se quer salvar ou atualizar.
 - **Preencher**: lista de contas embaixo do campo de login, numa webview à parte, então o site não vê quais contas existem. Antes de preencher, pede o Windows Hello (PIN ou digital) ou a senha do Windows; vale por 5 minutos (junto com mostrar/copiar) e dá para desligar nas Configurações. Se a aba mudar de site enquanto a janela do Windows está aberta, não preenche. (`popup-senha.ts`, `senhas.rs`)
 - **Importar CSV** do Chrome e de outros gerenciadores.
+- **Senha forte no cadastro**: clicando no campo de senha de um cadastro ou de troca de senha (autocomplete new-password, senha + confirmar, ou nome/endereço com cadastro, registro, signup...), a lista embaixo do campo oferece "Usar senha forte" (16 caracteres: minúsculas, maiúsculas, dígitos e um símbolo, sem letras parecidas; respeita o maxlength). Usar preenche a senha e o "confirmar senha" e já salva a conta, com o e-mail que estiver no formulário; ao enviar o cadastro, o usuário é acertado. Se o site já tem essa conta salva (troca de senha), só salva depois que o site aceitar, pelo "Atualizar a senha?". O site só vê a senha se a pessoa usar. (`senhas.rs`: `SCRIPT_CAPTURA`, `usar_senha_forte`; `popup-senha.ts`)
+- **Verificar senhas** (janela Senhas): marca as fracas (curtas, de um tipo de caractere só, sequências, senhas comuns) e as repetidas em outros sites, com filtros. "Procurar em vazamentos" consulta o Have I Been Pwned por k-anonimato: vai só o começo (5 caracteres) do SHA-1 de cada senha, com enchimento na resposta; a comparação é feita no computador. (`senhas.rs`: `fraca`, `repetidas`, `verificar_vazamentos`; `pagina-senhas.ts`)
+- **Exportar senhas** (janela Senhas): pede o Windows Hello e grava um CSV no formato do Chrome nos Downloads ("Senhas do Kestrel AAAA-MM-DD.csv"), que Chrome, Edge, Firefox e Bitwarden importam. (`senhas.rs`: `exportar_senhas`)
+
+## Sincronização
+
+- **Entre os computadores da pessoa** (menu ⋮, paleta, Configurações): favoritos (com pastas e ordem), histórico (resumo e linha do tempo de 90 dias), senhas e abas abertas, por uma pasta que ela já sincroniza (OneDrive, Google Drive, Dropbox, pasta da rede). Sem servidor: cada computador grava só o próprio arquivo (`<id>.kestrel`) e lê os dos outros. Os arquivos vão comprimidos e cifrados com AES-256-GCM, com a chave tirada da senha de sincronização (PBKDF2-SHA256, 600 mil voltas); o `chave.kestrel` da pasta guarda o sal e uma prova para conferir a senha no segundo computador. A chave fica neste computador cifrada com DPAPI. Ligar com senhas pede o Windows Hello. (`sincronia.rs`, `sincronia.ts`, `pagina-sincronia.ts`)
+- **Junção item a item**: vale a mudança mais nova entre o item e a exclusão dele. Favoritos, histórico e visitas guardam quando mudaram e o que foi apagado (`marcas.ts`); as senhas guardam as contas apagadas no cofre (`apagadas`). Apagar num computador apaga nos outros; "Limpar dados" do histórico também. Visitas que vieram de outro computador ficam marcadas com o id dele e não voltam no arquivo deste.
+- **Quando roda**: ao abrir, a cada 2 minutos, 5 s depois de mudar um favorito ou uma senha e no "Sincronizar agora". O arquivo só é gravado quando o conteúdo muda. Desligar tira o arquivo deste computador da pasta; o que já veio dos outros fica.
 
 ## Privacidade
 
@@ -79,4 +88,6 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 ## Ainda não tem
 
-A lista combinada (reabrir aba, navegador padrão, limpar dados, permissões, importar do Chrome e do Edge, imprimir e salvar, modo leitura e picture-in-picture) está feita. Próximos itens entram aqui quando forem combinados.
+As listas combinadas estão feitas: reabrir aba, navegador padrão, limpar dados, permissões, importar do Chrome e do Edge, imprimir e salvar, modo leitura, picture-in-picture; depois sincronização, senha forte no cadastro, verificar senhas e exportar senhas.
+
+- **Anúncios do YouTube**: a decidir. Precisa dos scriptlets do uBlock (lista "uBlock filters" e os recursos do Brave), injetados antes dos scripts da página.

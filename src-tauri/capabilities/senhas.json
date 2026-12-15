@@ -1,13 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "senhas",
-  "description": "Janela Senhas: so ela lista, mostra, edita e importa senhas.",
+  "description": "Janela Senhas: so ela lista, mostra, edita, importa, exporta e verifica senhas.",
   "webviews": ["senhas"],
   "permissions": [
     "allow-listar-senhas",
     "allow-revelar-senha",
     "allow-salvar-conta",
     "allow-excluir-conta",
-    "allow-importar-csv"
+    "allow-importar-csv",
+    "allow-saude-das-senhas",
+    "allow-verificar-vazamentos",
+    "allow-exportar-senhas",
+    "allow-mostrar-download"
   ]
 }

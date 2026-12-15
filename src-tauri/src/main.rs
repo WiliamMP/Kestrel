@@ -23,6 +23,7 @@ mod som;
 mod memoria;
 mod nativo;
 mod senhas;
+mod sincronia;
 mod traducao;
 
 use std::{
@@ -805,6 +806,7 @@ fn main() {
         .manage(traducao::Traducoes::default())
         .manage(painel::Painel::default())
         .manage(foto::Fotos::default())
+        .manage(sincronia::Sincronia::default())
         .invoke_handler(tauri::generate_handler![
             nova_aba, fechar_aba, ativar_aba, foto::foto_da_aba, foto::fotos_da_sessao, navegar, voltar, avancar, parar, recarregar, zoom, buscar,
             buscar_proximo, memoria, layout_barra, ajustar_divisao, senhas::contas_do_site, senhas::preencher,
@@ -840,7 +842,22 @@ fn main() {
             traducao::traducao,
             downloads::cancelar_download,
             downloads::abrir_download,
-            downloads::mostrar_download
+            downloads::mostrar_download,
+            senhas::usar_senha_forte,
+            senhas::saude_das_senhas,
+            senhas::verificar_vazamentos,
+            senhas::exportar_senhas,
+            sincronia::sincronizar,
+            sincronia::sincronia_estado,
+            sincronia::sincronia_pastas,
+            sincronia::sincronia_pasta_usada,
+            sincronia::sincronia_escolher,
+            sincronia::sincronia_ligar,
+            sincronia::sincronia_tipos,
+            sincronia::sincronia_desligar,
+            sincronia::sincronia_agora,
+            sincronia::sincronia_abrir_pasta,
+            sincronia::abrir_sincronia
         ])
         .setup(|app| {
             let janela = WindowBuilder::new(app, JANELA)

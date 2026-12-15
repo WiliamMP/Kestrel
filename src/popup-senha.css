@@ -95,3 +95,10 @@ body {
   text-align: left;
   padding: 0 14px;
 }
+
+/* Senha forte sugerida no cadastro: a senha aparece inteira, em letra de largura fixa */
+#contas li.sugestao .pontos {
+  font: 12px Consolas, "Cascadia Mono", monospace;
+  letter-spacing: 0.5px;
+  user-select: text;
+}

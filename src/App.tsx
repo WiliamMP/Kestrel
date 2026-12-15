@@ -22,6 +22,7 @@ import * as LT from "./linha-do-tempo.ts";
 import * as I from "./icones.tsx";
 import { tomDaBarra } from "./tom.ts";
 import * as T from "./traducao.ts";
+import * as S from "./sincronia.ts";
 import { descrever as descreverAtualizacao, useAtualizacao } from "./atualizacao.ts";
 
 type Aba = {
@@ -84,7 +85,8 @@ type Menu = { x: number; y: number; aba?: string; grupo?: string; espacos?: bool
 type Sugestao = { tipo: "ir" | "busca" | "historico" | "favorito"; url: string; titulo: string; detalhe: string };
 /** O que o usuario digitou na barra (null = lista de sugestoes fechada) */
 type ContaSite = { id: string; origem: string; usuario: string };
-type PedidoSalvar = { id: string; origem: string; usuario: string; atualizar: boolean };
+/** `salva`: senha forte usada no cadastro, ja salva (a barra so avisa) */
+type PedidoSalvar = { id: string; origem: string; usuario: string; atualizar: boolean; salva?: boolean };
 /** Resposta do capturar_pagina (captura.rs) */
 type Captura = { caminho: string; largura: number; altura: number; cortada: boolean; copiada: boolean };
 type Omni = { digitado: string; hist: H.Entrada[]; fav: F.Favorito[]; completar: { exibir: string; url: string } | null };
@@ -159,7 +161,10 @@ const SOMBRA_PAINEL = 26;
 const LARGURA_PREVIA = 260;
 
 const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela /> };
-const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio /> };
+const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio />, remota: <I.Sincronia /> };
+/** Uma rodada de sincronizacao a cada (ms); mudou um favorito: logo depois */
+const SINCRONIA_A_CADA = 2 * 60_000;
+const SINCRONIA_DEPOIS_DE_MUDAR = 5_000;
 
 /** Pedido da pagina de Configuracoes (padrao.ts): navegador padrao do Windows */
 async function atenderPadrao(p: P.PedidoPadrao | null) {
@@ -248,6 +253,9 @@ export default function App() {
   const [contas, setContas] = useState<ContaSite[]>([]);
   const [menuSenhas, setMenuSenhas] = useState(false);
   const [pedido, setPedido] = useState<PedidoSalvar | null>(null);
+  const [abasRemotas, setAbasRemotas] = useState<S.AbasDeOutro[]>([]);
+  /** Pede uma rodada de sincronizacao logo (a barra mudou os favoritos ela mesma) */
+  const sincronizarEmBreve = useRef<() => void>(() => {});
   /** Aba reaberta: a foto dela cobre a pagina ate a pagina carregar e rolar (foto.rs) */
   const [foto, setFoto] = useState<{ id: string; imagem: string; saindo: boolean } | null>(null);
   /** Previa da aba sob o mouse: titulo, endereco e a foto dela */
@@ -711,6 +719,7 @@ export default function App() {
       case "limpar-dados": return ANONIMA ? undefined : abrirConfiguracoes("secao-limpar");
       case "paleta": return abrirPaleta();
       case "senhas": return invoke("abrir_senhas");
+      case "sincronia": return ANONIMA ? undefined : invoke("abrir_sincronia");
       case "proxima-aba": return trocar(1);
       case "aba-anterior": return trocar(-1);
       case "voltar": return invoke("voltar", { id });
@@ -969,6 +978,71 @@ export default function App() {
     };
   }, []);
 
+  // Sincronizacao entre computadores (sincronia.ts e sincronia.rs): uma rodada ao abrir, a cada
+  // 2 minutos, logo depois de mudar um favorito e quando a janela Sincronizacao pede
+  useEffect(() => {
+    if (ANONIMA) return;
+    let ligada = false;
+    let logo = 0;
+    const rodada = async () => {
+      if (!ligada) return;
+      try {
+        const r = await S.rodar(S.abasParaSincronia(estado.current.abas));
+        ligada = r.ligada;
+        if (r.favoritos) setFavoritos(F.ler());
+        setAbasRemotas(r.abas);
+      } catch (e) {
+        console.warn("sincronização:", e);
+      }
+    };
+    const emBreve = () => {
+      clearTimeout(logo);
+      logo = window.setTimeout(rodada, SINCRONIA_DEPOIS_DE_MUDAR);
+    };
+    sincronizarEmBreve.current = emBreve;
+    const guardarEstado = (e: S.Estado) => {
+      ligada = e.ligada;
+      localStorage.setItem(S.CHAVE_ESTADO, JSON.stringify(e));
+      if (!e.ligada) {
+        S.esquecer();
+        setAbasRemotas([]);
+      }
+    };
+    invoke<S.Estado>("sincronia_estado")
+      .then((e) => {
+        guardarEstado(e);
+        if (e.ligada) {
+          setAbasRemotas(S.lerAbasDeOutros());
+          window.setTimeout(rodada, 3000);
+        }
+      })
+      .catch(() => {});
+    const relogio = window.setInterval(rodada, SINCRONIA_A_CADA);
+    // Paginas do app: favoritos mudaram (nova aba, Favoritos) ou Configuracoes pediu a janela
+    const mudouGravado = (e: StorageEvent) => {
+      if (e.key === "favoritos") emBreve();
+      else if (e.key === S.PEDIDO_ABRIR && e.newValue) invoke("abrir_sincronia");
+    };
+    window.addEventListener("storage", mudouGravado);
+    const desligar = [
+      listen("sincronia-agora", () => {
+        ligada = true;
+        rodada();
+      }),
+      listen<S.Estado>("sincronia-estado", ({ payload }) => guardarEstado(payload)),
+      // Senha salva ou apagada: logo
+      listen("sincronia-mudou", emBreve),
+    ];
+    return () => {
+      clearTimeout(logo);
+      clearInterval(relogio);
+      window.removeEventListener("storage", mudouGravado);
+      desligar.forEach((p) => p.then((f) => f()));
+    };
+  }, []);
+
+  useEffect(() => sincronizarEmBreve.current(), [favoritos]);
+
   useEffect(() => {
     const nome = ANONIMA ? "Kestrel (anônima)" : "Kestrel";
     janela.setTitle(abaAtiva?.titulo ? `${abaAtiva.titulo} - ${nome}` : nome);
@@ -1044,8 +1118,10 @@ export default function App() {
             favoritos,
             H.ler(),
             Date.now(),
+            9,
+            abasRemotas.flatMap((o) => o.abas.map((a) => ({ ...a, onde: o.nome }))),
           ),
-    [paleta, abas, ativa, favoritos],
+    [paleta, abas, ativa, favoritos, abasRemotas],
   );
 
   function abrirPaleta() {
@@ -1077,7 +1153,7 @@ export default function App() {
   async function responderPedido(salvar: boolean) {
     if (!pedido) return;
     setPedido(null);
-    await invoke(salvar ? "salvar_pendente" : "descartar_pendente", { id: pedido.id });
+    if (!pedido.salva) await invoke(salvar ? "salvar_pendente" : "descartar_pendente", { id: pedido.id });
     lerContas();
   }
 
@@ -1350,6 +1426,7 @@ export default function App() {
         {item("Favoritos", fecharMenuE(() => executar("favoritos")), <I.Estrela />, "Ctrl+Shift+O")}
         {item("Downloads", () => abrirDownloads(), <I.Baixar />, "Ctrl+J")}
         {item("Senhas", fecharMenuE(() => executar("senhas")), <I.Chave />)}
+        {!ANONIMA && item("Sincronização", fecharMenuE(() => executar("sincronia")), <I.Sincronia />)}
         <div className="linha-menu" />
         {item("Abas na lateral", fecharMenuE(() => executar("abas-laterais")), <I.Lateral />, ligado(vertical))}
         {item("Dividir a tela", fecharMenuE(() => executar("dividir")), <I.Dividir />, ligado(naTela.length > 0))}
@@ -2102,19 +2179,40 @@ export default function App() {
 
       {mostrarPedido && (
         <div className="sugestoes" ref={painel} style={posicaoPainel}>
-          <div className="pedido-senha">
-            <I.Chave />
-            <span className="texto-pedido">
-              {pedido.atualizar ? "Atualizar a senha" : "Salvar a senha"}
-              {pedido.usuario ? ` de ${pedido.usuario}` : ""} em <b>{H.urlCurta(pedido.origem)}</b>?
-            </span>
-            <button className="pedido-botao principal" onClick={() => responderPedido(true)}>
-              {pedido.atualizar ? "Atualizar" : "Salvar"}
-            </button>
-            <button className="pedido-botao" onClick={() => responderPedido(false)}>
-              Agora não
-            </button>
-          </div>
+          {pedido.salva ? (
+            <div className="pedido-senha">
+              <I.Chave />
+              <span className="texto-pedido">
+                Senha forte salva{pedido.usuario ? ` para ${pedido.usuario}` : ""} em <b>{H.urlCurta(pedido.origem)}</b>. Ela fica nas Senhas.
+              </span>
+              <button className="pedido-botao principal" onClick={() => responderPedido(false)}>
+                OK
+              </button>
+              <button
+                className="pedido-botao"
+                onClick={() => {
+                  responderPedido(false);
+                  executar("senhas");
+                }}
+              >
+                Ver senhas
+              </button>
+            </div>
+          ) : (
+            <div className="pedido-senha">
+              <I.Chave />
+              <span className="texto-pedido">
+                {pedido.atualizar ? "Atualizar a senha" : "Salvar a senha"}
+                {pedido.usuario ? ` de ${pedido.usuario}` : ""} em <b>{H.urlCurta(pedido.origem)}</b>?
+              </span>
+              <button className="pedido-botao principal" onClick={() => responderPedido(true)}>
+                {pedido.atualizar ? "Atualizar" : "Salvar"}
+              </button>
+              <button className="pedido-botao" onClick={() => responderPedido(false)}>
+                Agora não
+              </button>
+            </div>
+          )}
         </div>
       )}
 

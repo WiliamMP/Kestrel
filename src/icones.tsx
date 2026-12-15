@@ -195,3 +195,6 @@ export const Alfinete = () => (
 export const Captura = () => (
   <svg {...svg}><path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" /><rect x="5.5" y="5.5" width="5" height="5" rx="1" /></svg>
 );
+export const Sincronia = () => (
+  <svg {...svg}><path d="M2.8 7a5.3 5.3 0 0 1 9.4-2.6M13.2 9a5.3 5.3 0 0 1-9.4 2.6" /><path d="M12.6 1.8v2.9H9.7M3.4 14.2v-2.9h2.9" /></svg>
+);

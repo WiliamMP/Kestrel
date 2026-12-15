@@ -1,0 +1,75 @@
+/* Janela Sincronizacao: por cima de pagina-historico.css e pagina-configuracoes.css */
+.intro,
+.dica-baixo {
+  margin: 0 16px;
+  color: var(--texto-fraco);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dica-baixo {
+  margin-top: 20px;
+}
+.config .item.coluna {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.linha-campo {
+  display: flex;
+  gap: 8px;
+}
+.config input[type="text"],
+.config input[type="password"] {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  outline: none;
+}
+.config input[type="text"]:focus,
+.config input[type="password"]:focus {
+  box-shadow: 0 0 0 1px var(--destaque), 0 0 0 4px var(--destaque-fraco);
+}
+.config input[hidden] {
+  display: none;
+}
+/* Um campo embaixo do outro: a altura e a do campo, nao a sobra da coluna */
+.config .item.coluna > input {
+  flex: none;
+}
+.sugestoes-pasta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sugestoes-pasta:empty {
+  display: none;
+}
+.config button.chip {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.acoes {
+  display: flex;
+  justify-content: flex-end;
+  margin: 16px 0 0;
+}
+.config button.principal {
+  background: var(--destaque);
+  color: #fff;
+}
+.config button.principal:hover {
+  filter: brightness(1.08);
+  background: var(--destaque);
+}
+.erro-texto {
+  color: var(--erro-borda);
+}

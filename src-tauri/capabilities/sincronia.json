@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "sincronia",
+  "description": "Janela Sincronizacao: liga, desliga e mostra a sincronizacao entre computadores.",
+  "webviews": ["sincronia"],
+  "permissions": [
+    "core:event:default",
+    "allow-sincronia-estado",
+    "allow-sincronia-pastas",
+    "allow-sincronia-pasta-usada",
+    "allow-sincronia-escolher",
+    "allow-sincronia-ligar",
+    "allow-sincronia-tipos",
+    "allow-sincronia-desligar",
+    "allow-sincronia-agora",
+    "allow-sincronia-abrir-pasta"
+  ]
+}

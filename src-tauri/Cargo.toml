@@ -25,6 +25,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 ring = "0.17"
 # Captura da pagina: o PNG vira bitmap para a area de transferencia (captura.rs); ja vinha pelo tauri-codegen
 png = "0.17"
+# Sincronizacao: o arquivo de cada computador vai comprimido antes de cifrar; ja vinha pelo zip
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tokio = { version = "1", features = ["sync", "time"] }
 # Bloqueio de anuncios: motor do Brave (listas EasyList etc., bloqueio.rs). Sem "single-thread":

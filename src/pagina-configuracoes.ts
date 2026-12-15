@@ -11,6 +11,7 @@ import * as LT from "./linha-do-tempo.ts";
 import * as Pm from "./permissoes.ts";
 import * as E from "./espacos.ts";
 import * as Im from "./importar.ts";
+import * as S from "./sincronia.ts";
 import "./links-do-app.ts";
 
 const CHAVE_VERTICAL = "abas-na-lateral";
@@ -52,6 +53,35 @@ fachadas.onchange = () => gravar({ fachadas: fachadas.checked });
 atualizar.onchange = () => gravar({ atualizarSozinho: atualizar.checked });
 for (const r of restaurar) r.onchange = () => gravar({ restaurar: r.value === "1" });
 lateral.onchange = () => localStorage.setItem(CHAVE_VERTICAL, lateral.checked ? "1" : "0");
+
+// Sincronizacao: a janela propria cuida de tudo (a senha nao passa pelo localStorage); aqui so o
+// estado, que a barra espelha
+const textoSincroniaDesligada = [...$<HTMLSpanElement>("sincronia-texto").childNodes];
+function mostrarSincronia() {
+  let e: S.Estado | null = null;
+  try {
+    e = JSON.parse(localStorage.getItem(S.CHAVE_ESTADO) ?? "null") as S.Estado | null;
+  } catch {
+    /* sem estado ainda */
+  }
+  const texto = $<HTMLSpanElement>("sincronia-texto");
+  if (!e?.ligada) {
+    texto.replaceChildren(...textoSincroniaDesligada);
+    $<HTMLButtonElement>("sincronia-abrir").textContent = "Configurar";
+    return;
+  }
+  const outros = e.outros.map((o) => o.nome).join(", ");
+  texto.replaceChildren(
+    "Sincronização ligada",
+    Object.assign(document.createElement("small"), {
+      textContent: (outros ? `Com ${outros}. ` : "Nenhum outro computador ainda. ") + `Pasta: ${e.pasta}`,
+    }),
+  );
+  $<HTMLButtonElement>("sincronia-abrir").textContent = "Abrir";
+}
+$<HTMLButtonElement>("sincronia-abrir").onclick = () => localStorage.setItem(S.PEDIDO_ABRIR, String(Date.now()));
+window.addEventListener("storage", (e) => e.key === S.CHAVE_ESTADO && mostrarSincronia());
+mostrarSincronia();
 // Extensoes: a lista vem da barra; "Adicionar extensao" fica sempre por ultimo
 const listaExtensoes = $<HTMLUListElement>("extensoes");
 const adicionar = listaExtensoes.lastElementChild!;
