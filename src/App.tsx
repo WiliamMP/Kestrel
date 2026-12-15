@@ -8,6 +8,7 @@ import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
 import * as L from "./limpeza.ts";
 import * as Pm from "./permissoes.ts";
+import * as Im from "./importar.ts";
 import * as B from "./downloads.ts";
 import * as F from "./favoritos.ts";
 import * as Fe from "./fechadas.ts";
@@ -152,6 +153,33 @@ async function atenderLimpeza(p: L.PedidoLimpeza | null) {
   const espacos = E.ler(localStorage.getItem(CHAVE_ESPACOS)).map((e) => e.id);
   const erros = await invoke<string[]>("limpar_dados", { espacos, desdeMs: p.desde, cookies: p.cookies, cache: p.cache, origens: p.origens }).catch((e) => [String(e)]);
   localStorage.setItem(L.RESPOSTA_LIMPEZA, L.gravarRespostaLimpeza({ erros }));
+}
+
+/** Pedido da pagina de Configuracoes (importar.ts): perfis do Chrome e do Edge, e a importacao.
+ *  Favoritos e historico entram no localStorage daqui; as senhas o Rust ja pos no cofre. */
+async function atenderImportacao(p: Im.PedidoImportar | null) {
+  if (!p) return;
+  const responder = (r: Im.RespostaImportar) => localStorage.setItem(Im.RESPOSTA_IMPORTAR, Im.gravarRespostaImportar(r));
+  if (p.acao === "perfis") {
+    const perfis = await invoke<Im.PerfilExterno[]>("perfis_de_outros_navegadores").catch(() => []);
+    return responder({ perfis });
+  }
+  type Lido = { favoritos: F.Favorito[]; historico: H.Entrada[]; senhas: number; senhas_presas: number; erros: string[] };
+  try {
+    const { acao: _, ...escolha } = p;
+    const r = await invoke<Lido>("importar_de_navegador", escolha);
+    responder({
+      resultado: {
+        favoritos: r.favoritos.length ? F.importar(r.favoritos) : 0,
+        historico: r.historico.length ? H.importar(r.historico) : 0,
+        senhas: r.senhas,
+        senhasPresas: r.senhas_presas,
+        erros: r.erros,
+      },
+    });
+  } catch (e) {
+    responder({ resultado: { favoritos: 0, historico: 0, senhas: 0, senhasPresas: 0, erros: [String(e)] } });
+  }
 }
 
 /** Pedido da pagina de Configuracoes (permissoes.ts): lista o que cada espaco guardou e redefine */
@@ -674,6 +702,8 @@ export default function App() {
       else if (e.key === P.PEDIDO_PADRAO && !ANONIMA) atenderPadrao(P.lerPedidoPadrao(e.newValue));
       else if (e.key === L.PEDIDO_LIMPEZA && !ANONIMA) atenderLimpeza(L.lerPedidoLimpeza(e.newValue));
       else if (e.key === Pm.PEDIDO_PERMISSOES && !ANONIMA) atenderPermissoes(Pm.lerPedidoLista(e.newValue));
+      // A barra gravou os favoritos ela mesma: o evento storage nao chega aqui, entao rele
+      else if (e.key === Im.PEDIDO_IMPORTAR && !ANONIMA) atenderImportacao(Im.lerPedidoImportar(e.newValue)).then(() => setFavoritos(F.ler()));
     };
     window.addEventListener("storage", mudouGravado);
 

@@ -54,6 +54,36 @@ export function remover(url: string) {
   gravar(ler().filter((e) => e.url !== url));
 }
 
+/**
+ * Junta o historico de outro navegador (importar.rs). URL que ja existe fica com a visita mais
+ * recente e a contagem maior (importar de novo nao dobra); a lista segue da mais recente para a
+ * mais antiga, ate o limite. Funcao pura.
+ */
+export function juntar(lista: Entrada[], novos: Entrada[]): { lista: Entrada[]; entraram: number } {
+  const porUrl = new Map(lista.map((e) => [e.url, { ...e }]));
+  const novas = new Set<string>();
+  for (const n of novos) {
+    if (!guardavel(n.url)) continue;
+    const e = porUrl.get(n.url);
+    if (e) {
+      e.visitas = Math.max(e.visitas, n.visitas);
+      e.ultima = Math.max(e.ultima, n.ultima);
+      e.titulo ||= n.titulo;
+    } else {
+      porUrl.set(n.url, { url: n.url, titulo: n.titulo, visitas: Math.max(1, n.visitas), ultima: n.ultima });
+      novas.add(n.url);
+    }
+  }
+  const final = [...porUrl.values()].sort((a, b) => b.ultima - a.ultima).slice(0, LIMITE);
+  return { lista: final, entraram: final.filter((e) => novas.has(e.url)).length };
+}
+
+export function importar(novos: Entrada[]): number {
+  const { lista, entraram } = juntar(ler(), novos);
+  gravar(lista);
+  return entraram;
+}
+
 /** Apaga as visitas a partir de `inicio` (ms; 0 = tudo) */
 export function apagarDesde(inicio: number) {
   gravar(ler().filter((e) => e.ultima < inicio));

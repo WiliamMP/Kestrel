@@ -44,6 +44,8 @@
     "allow-instalar-da-loja",
     "allow-abrir-painel",
     "allow-limpar-dados",
+    "allow-perfis-de-outros-navegadores",
+    "allow-importar-de-navegador",
     "allow-responder-permissao",
     "allow-permissoes",
     "allow-redefinir-permissao",

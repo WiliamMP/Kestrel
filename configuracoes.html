@@ -20,6 +20,30 @@
       </ul>
       <p class="aviso" id="erro-padrao" role="alert" hidden></p>
 
+      <h2 id="secao-importar">Importar do Chrome ou do Edge</h2>
+      <ul class="grupo">
+        <li class="item">
+          <label for="importar-perfil">Perfil<small>Só lê o outro navegador, sem mudar nada nele. Favoritos e endereços que já existem não se repetem.</small></label>
+          <select id="importar-perfil"><option>Procurando…</option></select>
+        </li>
+        <li class="item">
+          <label for="importar-favoritos">Favoritos</label>
+          <input type="checkbox" id="importar-favoritos" checked />
+        </li>
+        <li class="item">
+          <label for="importar-historico">Histórico<small>Os 3.000 endereços mais recentes</small></label>
+          <input type="checkbox" id="importar-historico" checked />
+        </li>
+        <li class="item">
+          <label for="importar-senhas">Senhas<small id="ajuda-importar-senhas"></small></label>
+          <input type="checkbox" id="importar-senhas" checked />
+        </li>
+        <li class="item">
+          <span class="texto" id="importar-estado" role="status"></span>
+          <button type="button" id="importar" disabled>Importar</button>
+        </li>
+      </ul>
+
       <h2>Pesquisa</h2>
       <ul class="grupo">
         <li class="item">

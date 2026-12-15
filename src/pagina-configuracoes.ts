@@ -9,6 +9,7 @@ import * as L from "./limpeza.ts";
 import * as H from "./historico.ts";
 import * as Pm from "./permissoes.ts";
 import * as E from "./espacos.ts";
+import * as Im from "./importar.ts";
 import "./links-do-app.ts";
 
 const CHAVE_VERTICAL = "abas-na-lateral";
@@ -133,6 +134,69 @@ botaoPadrao.onclick = () => {
 };
 window.addEventListener("focus", () => pedirPadrao({ acao: "ver" }));
 
+// Importar do Chrome ou do Edge: a barra acha os perfis e importa (importar.ts)
+const perfilImportar = $<HTMLSelectElement>("importar-perfil");
+const importarFavoritos = $<HTMLInputElement>("importar-favoritos");
+const importarHistorico = $<HTMLInputElement>("importar-historico");
+const importarSenhas = $<HTMLInputElement>("importar-senhas");
+const ajudaSenhas = $<HTMLElement>("ajuda-importar-senhas");
+const botaoImportar = $<HTMLButtonElement>("importar");
+const estadoImportar = $<HTMLSpanElement>("importar-estado");
+const pedirImportar = (p: Im.PedidoImportar) => localStorage.setItem(Im.PEDIDO_IMPORTAR, Im.gravarPedidoImportar(p));
+let perfisExternos: Im.PerfilExterno[] = [];
+let escolhaImportar: Im.Escolha | null = null;
+let esperaImportar = 0;
+
+function atualizarImportar() {
+  const p = perfisExternos[perfilImportar.selectedIndex];
+  const senhas = !!p?.senhas;
+  importarSenhas.disabled = !senhas;
+  if (!senhas) importarSenhas.checked = false;
+  ajudaSenhas.textContent = !p
+    ? ""
+    : senhas
+      ? "Vão para o cofre do Kestrel, protegido pela sua conta do Windows"
+      : "O Chrome não deixa outros programas lerem as senhas dele. Exporte em chrome://password-manager/settings (Exportar senhas) e importe o arquivo na página de senhas do Kestrel.";
+  botaoImportar.disabled = !p || !!escolhaImportar || (!importarFavoritos.checked && !importarHistorico.checked && !importarSenhas.checked);
+}
+
+function mostrarPerfis(perfis: Im.PerfilExterno[]) {
+  perfisExternos = perfis;
+  perfilImportar.replaceChildren(
+    ...(perfis.length
+      ? perfis.map((p) => new Option(perfis.filter((x) => x.navegador === p.navegador).length > 1 ? `${p.nome_navegador} — ${p.nome}` : p.nome_navegador))
+      : [new Option("Nenhum perfil do Chrome ou do Edge encontrado")]),
+  );
+  perfilImportar.disabled = !perfis.length;
+  atualizarImportar();
+}
+
+perfilImportar.onchange = () => {
+  importarSenhas.checked = true;
+  atualizarImportar();
+};
+for (const c of [importarFavoritos, importarHistorico, importarSenhas]) c.onchange = atualizarImportar;
+
+botaoImportar.onclick = () => {
+  const p = perfisExternos[perfilImportar.selectedIndex];
+  if (!p) return;
+  escolhaImportar = { navegador: p.navegador, pasta: p.pasta, favoritos: importarFavoritos.checked, historico: importarHistorico.checked, senhas: importarSenhas.checked };
+  estadoImportar.textContent = "Importando…";
+  atualizarImportar();
+  esperaImportar = window.setTimeout(() => terminouImportar({ favoritos: 0, historico: 0, senhas: 0, senhasPresas: 0, erros: ["a barra não respondeu"] }), 120_000);
+  pedirImportar({ acao: "importar", ...escolhaImportar });
+};
+
+function terminouImportar(r: Im.Resultado) {
+  clearTimeout(esperaImportar);
+  if (!escolhaImportar) return;
+  estadoImportar.textContent = Im.resumo(r, escolhaImportar);
+  escolhaImportar = null;
+  atualizarImportar();
+}
+
+pedirImportar({ acao: "perfis" });
+
 // Permissoes dos sites: o que cada espaco guardou (a barra le do WebView2); Redefinir volta a perguntar
 const listaPermissoes = $<HTMLUListElement>("permissoes");
 const erroPermissoes = $<HTMLParagraphElement>("erro-permissoes");
@@ -224,6 +288,11 @@ window.addEventListener("storage", (e) => {
   if (e.key === X.LISTA) mostrarExtensoes(e.newValue);
   else if (e.key === P.ESTADO_PADRAO) mostrarPadrao(e.newValue);
   else if (e.key === Pm.LISTA_PERMISSOES) mostrarPermissoes(e.newValue);
+  else if (e.key === Im.RESPOSTA_IMPORTAR) {
+    const r = Im.lerRespostaImportar(e.newValue);
+    if (r && "perfis" in r) mostrarPerfis(r.perfis);
+    else if (r) terminouImportar(r.resultado);
+  }
   else if (e.key === L.RESPOSTA_LIMPEZA) {
     const r = L.lerRespostaLimpeza(e.newValue);
     if (r) terminouLimpeza(r.erros);

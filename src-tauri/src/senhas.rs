@@ -234,6 +234,25 @@ pub fn importar_chrome(contas: &mut Vec<Conta>, csv: &str, quando: u64) -> Resul
     Ok((ok, ignoradas))
 }
 
+/// Contas lidas de outro navegador (importar.rs): (endereco, usuario, senha). Devolve quantas
+/// entraram; endereco que nao e site (android://...) fica de fora.
+pub fn importar_contas(app: &AppHandle, contas: &[(String, String, String)]) -> Result<usize, String> {
+    if contas.is_empty() {
+        return Ok(0);
+    }
+    let quando = agora();
+    com_contas(app, true, |c| {
+        let mut n = 0;
+        for (url, usuario, senha) in contas {
+            if let Some(origem) = origem_de(url) {
+                gravar_conta(c, &origem, usuario, senha, quando);
+                n += 1;
+            }
+        }
+        n
+    })
+}
+
 pub fn acao(contas: &[Conta], origem: &str, usuario: &str, senha: &str) -> Acao {
     match contas.iter().find(|c| c.origem == origem && c.usuario == usuario) {
         None => Acao::Salvar,

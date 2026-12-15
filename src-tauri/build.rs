@@ -42,6 +42,8 @@ fn main() {
             "instalar_da_loja",
             "abrir_painel",
             "limpar_dados",
+            "perfis_de_outros_navegadores",
+            "importar_de_navegador",
             "responder_permissao",
             "permissoes",
             "redefinir_permissao",

@@ -7,6 +7,7 @@
 mod bloqueio;
 mod downloads;
 mod extensoes;
+mod importar;
 mod limpeza;
 mod loja;
 mod padrao;
@@ -735,6 +736,8 @@ fn main() {
             loja::instalar_da_loja,
             painel::abrir_painel,
             limpeza::limpar_dados,
+            importar::perfis_de_outros_navegadores,
+            importar::importar_de_navegador,
             permissoes::responder_permissao,
             permissoes::permissoes,
             permissoes::redefinir_permissao,
