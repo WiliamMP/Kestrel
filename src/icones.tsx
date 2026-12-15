@@ -174,3 +174,6 @@ export const Codigo = () => (
 export const Lixeira = () => (
   <svg {...svg}><path d="M3 4.5h10M6.5 4.5V3h3v1.5" /><path d="M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
 );
+export const Impressora = () => (
+  <svg {...svg}><path d="M4.5 6V2.5h7V6" /><path d="M4.5 11.5h-2v-5h11v5h-2" /><path d="M4.5 9.5h7v4h-7z" /></svg>
+);

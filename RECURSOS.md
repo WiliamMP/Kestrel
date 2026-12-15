@@ -34,6 +34,7 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 - **Zoom** por aba: Ctrl +, Ctrl −, Ctrl+0 e Ctrl+roda do mouse.
 - **Tela cheia de vídeo**: a aba ocupa a janela inteira.
 - **Ferramentas do desenvolvedor**: F12 ou Ctrl+Shift+I.
+- **Imprimir e salvar página** (menu ⋮, paleta; Ctrl+P e Ctrl+S): prévia de impressão do navegador, com "Salvar como PDF", e "Salvar como" (página completa, só HTML ou arquivo único). Dentro da página os atalhos ficam com o WebView2, para o site poder usar o Ctrl+S. (`main.rs`: `imprimir`, `salvar_pagina`)
 
 ## Páginas do navegador
 
@@ -71,6 +72,5 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 Na ordem combinada para fazer:
 
-1. Imprimir e salvar página no menu
-2. Modo leitura
-3. Picture-in-picture
+1. Modo leitura
+2. Picture-in-picture

@@ -567,6 +567,10 @@ export default function App() {
       case "zoom-": return invoke("zoom", { id, passo: -1 });
       case "zoom0": return invoke("zoom", { id, passo: 0 });
       case "devtools": return invoke("devtools", { id });
+      // A previa de impressao e o "Salvar como" aparecem na aba: o foco vai para ela antes
+      case "imprimir":
+      case "salvar-pagina":
+        return mostrar(id, true).then(() => invoke(acao === "imprimir" ? "imprimir" : "salvar_pagina", { id }));
       case "traduzir": {
         // De novo numa aba traduzida: volta ao original
         const traduzida = estado.current.abas.find((a) => a.id === id)?.traduzida;
@@ -674,6 +678,8 @@ export default function App() {
       else if (e.ctrlKey && k === "-") acao = "zoom-";
       else if (e.ctrlKey && k === "0") acao = "zoom0";
       else if (e.key === "F5" || (e.ctrlKey && k === "r")) acao = "recarregar";
+      else if (e.ctrlKey && k === "p") acao = "imprimir";
+      else if (e.ctrlKey && k === "s") acao = "salvar-pagina";
       else if (e.altKey && e.key === "ArrowLeft") acao = "voltar";
       else if (e.altKey && e.key === "ArrowRight") acao = "avancar";
       else if (e.key === "F12" || (e.ctrlKey && e.shiftKey && k === "i")) acao = "devtools";
@@ -861,7 +867,7 @@ export default function App() {
     if (item.tipo === "aba") ativar(item.alvo);
     else if (item.tipo === "acao") {
       // Essas acoes ja levam o foco para onde precisa (campo de busca, barra, outra aba)
-      if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "dividir"].includes(item.alvo))
+      if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "dividir", "imprimir", "salvar-pagina"].includes(item.alvo))
         mostrar(estado.current.ativa, true);
       executar(item.alvo);
     } else abrirAba(item.alvo);
@@ -1130,6 +1136,8 @@ export default function App() {
         )}
         {!ANONIMA && item("Limpar dados de navegação", fecharMenuE(() => executar("limpar-dados")), <I.Lixeira />, "Ctrl+Shift+Del")}
         {!ANONIMA && item("Extensões", fecharMenuE(() => abrirConfiguracoes("secao-extensoes")), <I.Raio />)}
+        {item("Imprimir…", fecharMenuE(() => executar("imprimir")), <I.Impressora />, "Ctrl+P")}
+        {item("Salvar página como…", fecharMenuE(() => executar("salvar-pagina")), <I.Baixar />, "Ctrl+S")}
         {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, "F12")}
         {item("Configurações", fecharMenuE(() => executar("configuracoes")), <I.Engrenagem />)}
       </>

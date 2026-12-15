@@ -35,7 +35,7 @@ use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl,
     WebviewWindowBuilder, Window, WindowEvent,
 };
-use webview2_com::{GetProcessExtendedInfosCompletedHandler, Microsoft::Web::WebView2::Win32::*};
+use webview2_com::{GetProcessExtendedInfosCompletedHandler, Microsoft::Web::WebView2::Win32::*, ShowSaveAsUICompletedHandler};
 use windows::core::Interface;
 
 pub const JANELA: &str = "main";
@@ -600,6 +600,34 @@ async fn recarregar(app: AppHandle, id: String) -> Result<(), String> {
     aba(&app, &id)?.reload().map_err(|e| e.to_string())
 }
 
+/// Previa de impressao do navegador (tem "Salvar como PDF" no destino). Ctrl+P dentro da pagina
+/// o WebView2 ja abre sozinho; isto e para o menu e para o atalho com o foco na barra.
+#[tauri::command]
+async fn imprimir(app: AppHandle, id: String) -> Result<(), String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    nativo::com_core(&aba(&app, &id)?, move |c| {
+        let r = c.cast::<ICoreWebView2_16>()
+            .map_err(|_| "o WebView2 deste computador é antigo demais para imprimir".to_string())
+            .and_then(|c| unsafe { c.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER) }.map_err(|e| e.to_string()));
+        let _ = tx.send(r);
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "a aba não respondeu".to_string())?
+}
+
+/// "Salvar como" do navegador: pagina completa, so o HTML ou arquivo unico (MHTML). Ctrl+S dentro
+/// da pagina o WebView2 ja abre sozinho (e o site pode usar o atalho para ele mesmo).
+#[tauri::command]
+async fn salvar_pagina(app: AppHandle, id: String) -> Result<(), String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    nativo::com_core(&aba(&app, &id)?, move |c| {
+        let r = c.cast::<ICoreWebView2_25>()
+            .map_err(|_| "o WebView2 deste computador é antigo demais para salvar a página".to_string())
+            .and_then(|c| unsafe { c.ShowSaveAsUI(&ShowSaveAsUICompletedHandler::create(Box::new(|_, _| Ok(())))) }.map_err(|e| e.to_string()));
+        let _ = tx.send(r);
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "a aba não respondeu".to_string())?
+}
+
 /// Ferramentas do desenvolvedor da aba, em janela propria (F12, Ctrl+Shift+I ou o menu).
 #[tauri::command]
 async fn devtools(app: AppHandle, id: String) -> Result<(), String> {
@@ -699,8 +727,9 @@ fn main() {
     let pasta = std::env::current_dir().unwrap_or_default();
     let mut builder = tauri::Builder::default();
     // Uma instancia so (a janela anonima e outro processo e fica de fora): abrir o Kestrel de
-    // novo, ou um link de outro programa, vai para a janela que ja esta aberta
-    if !anonima {
+    // novo, ou um link de outro programa, vai para a janela que ja esta aberta. O perfil de teste
+    // (so no build de desenvolvimento) tambem fica de fora: roda ao lado do Kestrel aberto.
+    if !anonima && perfil_de_teste().is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, pasta| {
             if let Some(janela) = app.get_window(JANELA) {
                 let _ = janela.unminimize();
@@ -735,6 +764,8 @@ fn main() {
             extensoes::abrir_pasta_extensoes,
             loja::instalar_da_loja,
             painel::abrir_painel,
+            imprimir,
+            salvar_pagina,
             limpeza::limpar_dados,
             importar::perfis_de_outros_navegadores,
             importar::importar_de_navegador,

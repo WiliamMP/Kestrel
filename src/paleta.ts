@@ -20,6 +20,8 @@ export const ACOES = [
   { alvo: "dividir", titulo: "Dividir a tela", detalhe: "Duas abas lado a lado (de novo: volta para uma)" },
   { alvo: "recarregar", titulo: "Recarregar a página", detalhe: "F5" },
   { alvo: "buscar", titulo: "Buscar na página", detalhe: "Ctrl+F" },
+  { alvo: "imprimir", titulo: "Imprimir", detalhe: "Ctrl+P (também salva em PDF)" },
+  { alvo: "salvar-pagina", titulo: "Salvar página como", detalhe: "Ctrl+S" },
   { alvo: "historico", titulo: "Histórico", detalhe: "Ctrl+H" },
   { alvo: "downloads", titulo: "Downloads", detalhe: "Ctrl+J" },
   { alvo: "senhas", titulo: "Senhas", detalhe: "Gerenciar senhas salvas" },
