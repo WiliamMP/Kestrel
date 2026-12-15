@@ -59,6 +59,7 @@ pub fn acao_do_atalho(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> 
         0x4A => Some("downloads"),  // J
         0x4E if shift => Some("janela-anonima"), // Shift+N
         0x4F if shift => Some("favoritos"),      // Shift+O, como no Chrome
+        0x53 if shift => Some("capturar"),       // Shift+S, como a captura do Edge (Ctrl+S fica com a pagina)
         0x49 if shift => Some("devtools"),       // Shift+I
         v if v == VK_TAB.0 as u32 => Some(if shift { "aba-anterior" } else { "proxima-aba" }),
         _ => None,
@@ -113,6 +114,26 @@ pub fn com_core(webview: &Webview, f: impl FnOnce(ICoreWebView2) + Send + 'stati
             f(core);
         }
     });
+}
+
+/// Chama o DevTools (CDP) da aba e espera a resposta em JSON, ate `limite`
+pub async fn devtools(webview: &Webview, metodo: &str, params: String, limite: Duration) -> Result<String, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let metodo = HSTRING::from(metodo);
+    com_core(webview, move |core| {
+        let tx2 = tx.clone();
+        let feito = webview2_com::CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |r, json| {
+            let _ = tx2.send(r.map(|_| json).map_err(|e| e.to_string()));
+            Ok(())
+        }));
+        if let Err(e) = unsafe { core.CallDevToolsProtocolMethod(&metodo, &HSTRING::from(params), &feito) } {
+            let _ = tx.send(Err(e.to_string()));
+        }
+    });
+    tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(limite))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|_| "a página não respondeu".to_string())?
 }
 
 pub(crate) fn emitir_parcial(app: &AppHandle, id: &str, f: impl FnOnce(&mut EstadoAba)) {
@@ -608,6 +629,8 @@ mod testes {
         assert_eq!(acao_do_atalho(0x48, true, false), Some("historico"));
         assert_eq!(acao_do_atalho(0x4F, true, true), Some("favoritos"));
         assert_eq!(acao_do_atalho(0x4F, true, false), None);
+        assert_eq!(acao_do_atalho(0x53, true, true), Some("capturar"));
+        assert_eq!(acao_do_atalho(0x53, true, false), None);
         assert_eq!(acao_do_atalho(0x4B, true, false), Some("paleta"));
         assert_eq!(acao_do_atalho(0x41, true, false), None);
         assert_eq!(acao_do_atalho(0x4E, true, true), Some("janela-anonima"));

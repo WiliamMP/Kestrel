@@ -192,3 +192,6 @@ export const Mudo = () => (
 export const Alfinete = () => (
   <svg {...svg}><path d="M5.5 2h5M6.5 2v4.5L4.5 9h7l-2-2.5V2M8 9v5" /></svg>
 );
+export const Captura = () => (
+  <svg {...svg}><path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" /><rect x="5.5" y="5.5" width="5" height="5" rx="1" /></svg>
+);

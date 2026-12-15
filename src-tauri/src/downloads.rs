@@ -46,6 +46,12 @@ fn novo_id() -> String {
     format!("d{ms}-{}", N.fetch_add(1, Ordering::Relaxed))
 }
 
+/// Arquivo que o proprio navegador gravou (captura da pagina): entra pronto na lista da barra
+pub fn concluido(app: &AppHandle, url: &str, arquivo: &str, bytes: i64, anonima: bool) {
+    let d = Download { id: novo_id(), url: url.into(), arquivo: arquivo.into(), recebidos: bytes, total: bytes, estado: "concluido", anonima };
+    let _ = app.emit_to(UI, "download", d);
+}
+
 pub fn nome_do_estado(estado: COREWEBVIEW2_DOWNLOAD_STATE, motivo: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> &'static str {
     match estado {
         COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => "concluido",

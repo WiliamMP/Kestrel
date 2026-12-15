@@ -84,6 +84,8 @@ type Sugestao = { tipo: "ir" | "busca" | "historico" | "favorito"; url: string; 
 /** O que o usuario digitou na barra (null = lista de sugestoes fechada) */
 type ContaSite = { id: string; origem: string; usuario: string };
 type PedidoSalvar = { id: string; origem: string; usuario: string; atualizar: boolean };
+/** Resposta do capturar_pagina (captura.rs) */
+type Captura = { caminho: string; largura: number; altura: number; cortada: boolean; copiada: boolean };
 type Omni = { digitado: string; hist: H.Entrada[]; fav: F.Favorito[]; completar: { exibir: string; url: string } | null };
 
 const janela = getCurrentWindow();
@@ -287,6 +289,11 @@ export default function App() {
   const atualizacao = useAtualizacao(!ANONIMA, config.atualizarSozinho);
   // Janela anonima: comeca vazia e nao grava (a lista guardada e da janela normal)
   const [downloads, setDownloads] = useState(() => (ANONIMA ? [] : B.ler(localStorage.getItem(B.CHAVE))));
+  /** Linha em cima da lista de downloads (resultado da captura da pagina); some ao fechar */
+  const [avisoDownloads, setAvisoDownloads] = useState("");
+  useEffect(() => {
+    if (!menu?.downloads) setAvisoDownloads("");
+  }, [menu?.downloads]);
   useEffect(() => void (ANONIMA || localStorage.setItem(B.CHAVE, JSON.stringify(B.guardar(downloads)))), [downloads]);
   /** Downloads cujo arquivo foi apagado ou movido (descoberto ao tentar abrir) */
   const [sumidos, setSumidos] = useState<Set<string>>(new Set());
@@ -548,6 +555,25 @@ export default function App() {
     if (focarPagina) mostrar(id, true);
   }
 
+  /** Captura da pagina: copiada para a area de transferencia e salva em Downloads; a lista de
+   *  downloads abre com ela em cima e o resultado numa linha */
+  async function capturar(inteira: boolean, id: string) {
+    const aba = estado.current.abas.find((a) => a.id === id);
+    if (!aba?.criada) return;
+    let aviso: string;
+    try {
+      const c = await invoke<Captura>("capturar_pagina", { id, inteira, anonima: !!aba.anonima || ANONIMA });
+      aviso =
+        (c.copiada ? "Captura copiada e salva em Downloads" : "Captura salva em Downloads") +
+        ` (${c.largura} × ${c.altura} px)` +
+        (c.cortada ? ". A página é longa demais: foi só o começo dela." : ".");
+    } catch (e) {
+      aviso = `Não deu para capturar a página: ${e}`;
+    }
+    setAvisoDownloads(aviso);
+    abrirDownloads();
+  }
+
   /** Pagina Favoritos (organizar): ja aberta, so troca para ela */
   function abrirFavoritos() {
     const ja = estado.current.abas.find((a) => a.url.split(/[?#]/)[0] === URL_FAVORITOS);
@@ -577,6 +603,8 @@ export default function App() {
       case "buscar": return abrirBusca();
       case "historico": return abrirAba(URL_HISTORICO);
       case "favoritos": return abrirFavoritos();
+      case "capturar": return capturar(false, id);
+      case "capturar-inteira": return capturar(true, id);
       case "downloads": return abrirDownloads();
       case "aba-anonima": return abrirAba(URL_NOVA_ABA, true, undefined, undefined, true);
       case "janela-anonima": return invoke("janela_anonima");
@@ -741,6 +769,7 @@ export default function App() {
       else if (e.key === "F5" || (e.ctrlKey && k === "r")) acao = "recarregar";
       else if (e.ctrlKey && k === "p") acao = "imprimir";
       else if (e.key === "F9") acao = "leitura";
+      else if (e.ctrlKey && e.shiftKey && k === "s") acao = "capturar";
       else if (e.ctrlKey && k === "s") acao = "salvar-pagina";
       else if (e.altKey && e.key === "ArrowLeft") acao = "voltar";
       else if (e.altKey && e.key === "ArrowRight") acao = "avancar";
@@ -931,7 +960,7 @@ export default function App() {
     if (item.tipo === "aba") ativar(item.alvo);
     else if (item.tipo === "acao") {
       // Essas acoes ja levam o foco para onde precisa (campo de busca, barra, outra aba)
-      if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "favoritos", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
+      if (!["buscar", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "favoritos", "capturar", "capturar-inteira", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
         mostrar(estado.current.ativa, true);
       executar(item.alvo);
     } else abrirAba(item.alvo);
@@ -1215,6 +1244,8 @@ export default function App() {
           item(abaAtiva.lendo ? "Sair do modo leitura" : "Modo leitura", fecharMenuE(() => executar("leitura")), <I.Livro />, "F9")}
         {(abaAtiva?.video || abaAtiva?.pip) &&
           item(abaAtiva.pip ? "Voltar o vídeo para a página" : "Picture-in-picture", fecharMenuE(() => executar("pip")), <I.Pip />)}
+        {item("Capturar a parte visível", fecharMenuE(() => executar("capturar")), <I.Captura />, "Ctrl+Shift+S")}
+        {item("Capturar a página inteira", fecharMenuE(() => executar("capturar-inteira")), <I.Captura />)}
         {item("Imprimir…", fecharMenuE(() => executar("imprimir")), <I.Impressora />, "Ctrl+P")}
         {item("Salvar página como…", fecharMenuE(() => executar("salvar-pagina")), <I.Baixar />, "Ctrl+S")}
         {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, "F12")}
@@ -1257,6 +1288,11 @@ export default function App() {
             </button>
           )}
         </div>
+        {avisoDownloads && (
+          <p className="vazio-menu" role="status">
+            {avisoDownloads}
+          </p>
+        )}
         {downloads.length === 0 && <p className="vazio-menu">Nenhum download por aqui. Os arquivos baixados vão para a pasta Downloads.</p>}
         <div className="lista-downloads">
           {downloads.map((d) => {

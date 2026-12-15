@@ -14,6 +14,7 @@ mod loja;
 mod padrao;
 mod painel;
 mod permissoes;
+mod captura;
 mod pip;
 mod som;
 mod memoria;
@@ -792,6 +793,7 @@ fn main() {
             leitura::modo_leitura,
             pip::picture_in_picture,
             som::silenciar_aba,
+            captura::capturar_pagina,
             limpeza::limpar_dados,
             importar::perfis_de_outros_navegadores,
             importar::importar_de_navegador,

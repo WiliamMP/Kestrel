@@ -47,6 +47,7 @@ fn main() {
             "modo_leitura",
             "picture_in_picture",
             "silenciar_aba",
+            "capturar_pagina",
             "perfis_de_outros_navegadores",
             "importar_de_navegador",
             "responder_permissao",

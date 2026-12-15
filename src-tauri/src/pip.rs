@@ -5,8 +5,6 @@
 use std::time::Duration;
 
 use tauri::AppHandle;
-use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
-use windows::core::HSTRING;
 
 use crate::nativo;
 
@@ -18,21 +16,7 @@ const PIP: &str = include_str!("pip/pip.js");
 pub async fn picture_in_picture(app: AppHandle, id: String) -> Result<String, String> {
     let webview = crate::aba(&app, &id)?;
     let params = serde_json::json!({ "expression": PIP, "userGesture": true, "awaitPromise": true, "returnByValue": true }).to_string();
-    let (tx, rx) = std::sync::mpsc::channel();
-    nativo::com_core(&webview, move |core| {
-        let tx2 = tx.clone();
-        let feito = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |r, json| {
-            let _ = tx2.send(r.map(|_| json).map_err(|e| e.to_string()));
-            Ok(())
-        }));
-        if let Err(e) = unsafe { core.CallDevToolsProtocolMethod(&HSTRING::from("Runtime.evaluate"), &HSTRING::from(params), &feito) } {
-            let _ = tx.send(Err(e.to_string()));
-        }
-    });
-    let json = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(10)))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|_| "a página não respondeu".to_string())??;
+    let json = nativo::devtools(&webview, "Runtime.evaluate", params, Duration::from_secs(10)).await?;
     Ok(resultado(&json))
 }
 

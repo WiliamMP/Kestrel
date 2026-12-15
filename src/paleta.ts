@@ -24,6 +24,8 @@ export const ACOES = [
   { alvo: "buscar", titulo: "Buscar na página", detalhe: "Ctrl+F" },
   { alvo: "leitura", titulo: "Modo leitura", detalhe: "F9 (páginas com artigo; de novo: volta para a página)" },
   { alvo: "pip", titulo: "Picture-in-picture", detalhe: "O vídeo da página numa janelinha por cima de tudo (de novo: volta)" },
+  { alvo: "capturar", titulo: "Capturar a parte visível", detalhe: "Copia a imagem e salva em Downloads (Ctrl+Shift+S)" },
+  { alvo: "capturar-inteira", titulo: "Capturar a página inteira", detalhe: "Copia a imagem e salva em Downloads" },
   { alvo: "imprimir", titulo: "Imprimir", detalhe: "Ctrl+P (também salva em PDF)" },
   { alvo: "salvar-pagina", titulo: "Salvar página como", detalhe: "Ctrl+S" },
   { alvo: "historico", titulo: "Histórico", detalhe: "Ctrl+H" },

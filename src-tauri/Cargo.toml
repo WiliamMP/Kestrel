@@ -23,6 +23,8 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # AES-GCM das senhas do Edge (importar.rs); ja vinha pelo rustls
 ring = "0.17"
+# Captura da pagina: o PNG vira bitmap para a area de transferencia (captura.rs); ja vinha pelo tauri-codegen
+png = "0.17"
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tokio = { version = "1", features = ["sync", "time"] }
 # Mesmas versoes que o wry do tauri usa: acesso direto ao WebView2 de cada aba
