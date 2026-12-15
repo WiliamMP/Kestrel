@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tauri::{AppHandle, Emitter, Manager, Webview};
+use tauri::{AppHandle, Manager, Webview};
 use webview2_com::{
     take_pwstr, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FocusChangedEventHandler,
     FaviconChangedEventHandler, FindActiveMatchIndexChangedEventHandler, FindMatchCountChangedEventHandler,
@@ -26,7 +26,7 @@ use windows::{
     },
 };
 
-use crate::{ajustar_layout, bloqueio, senhas, emitir, emitir_atalho, EstadoAba, Estado, JANELA, TELA_CHEIA, UI};
+use crate::{ajustar_layout, bloqueio, janelas, senhas, emitir, emitir_atalho, EstadoAba, Estado};
 
 /// Aba escondida ha DORMIR_MIN minutos (Configuracoes) e suspensa: libera memoria e volta
 /// sozinha ao ser mostrada.
@@ -58,6 +58,7 @@ pub fn acao_do_atalho(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> 
         0x4B => Some("paleta"),     // K
         0x4A => Some("downloads"),  // J
         0x4E if shift => Some("janela-anonima"), // Shift+N
+        0x4E => Some("nova-janela"),             // N
         0x4F if shift => Some("favoritos"),      // Shift+O, como no Chrome
         0x53 if shift => Some("capturar"),       // Shift+S, como a captura do Edge (Ctrl+S fica com a pagina)
         0x49 if shift => Some("devtools"),       // Shift+I
@@ -83,6 +84,14 @@ pub fn trazer_para_frente(webview: &Webview) {
         if pw.controller().ParentWindow(&mut pai).is_ok() {
             let _ = SetWindowPos(pai, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
+    });
+}
+
+/// A webview mudou de janela (janelas.rs): o WebView2 recalcula onde esta na tela (listas de
+/// <select>, leitores de tela)
+pub fn avisar_mudanca_de_janela(webview: &Webview) {
+    let _ = webview.with_webview(|pw| unsafe {
+        let _ = pw.controller().NotifyParentWindowPositionChanged();
     });
 }
 
@@ -254,7 +263,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                         // Link das paginas do app (links.js): a barra abre, a pagina nao navega
                         if let (true, Some((url, nova))) = (crate::pagina_do_app(&fonte), pedido_de_abrir(&texto)) {
                             if nova {
-                                let _ = a.emit_to(UI, "abrir-aba", crate::AbrirAba { url, anonima });
+                                janelas::emitir_na_aba(&a, &i, "abrir-aba", crate::AbrirAba { url, anonima });
                             } else {
                                 let _ = crate::navegar_aba(&a, &i, &url);
                             }
@@ -307,10 +316,10 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                 if let Some(wv) = wv {
                     let mut cheia = BOOL::default();
                     wv.ContainsFullScreenElement(&mut cheia)?;
-                    TELA_CHEIA.store(cheia.as_bool(), Ordering::Relaxed);
-                    if let Some(janela) = a.get_window(JANELA) {
+                    if let Some(janela) = janelas::janela_da_aba(&a, &i) {
+                        janelas::mudar_layout(janela.label(), |l| l.tela_cheia = cheia.as_bool());
                         let _ = janela.set_fullscreen(cheia.as_bool());
-                        if let Some(ui) = a.get_webview(UI) {
+                        if let Some(ui) = a.get_webview(&janelas::barra(janela.label())) {
                             let _ = if cheia.as_bool() { ui.hide() } else { ui.show() };
                         }
                         ajustar_layout(&janela);
@@ -329,7 +338,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
         let (a, i) = (app.clone(), id.clone());
         let _ = controller.add_GotFocus(
             &FocusChangedEventHandler::create(Box::new(move |_, _| {
-                let _ = a.emit_to(UI, "aba-focada", i.clone());
+                janelas::emitir_na_aba(&a, &i, "aba-focada", i.clone());
                 Ok(())
             })),
             &mut token,
@@ -458,12 +467,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                         let (mut atual, mut total) = (0i32, 0i32);
                         b.ActiveMatchIndex(&mut atual)?;
                         b.MatchCount(&mut total)?;
-                        let _ = tauri::Emitter::emit_to(
-                            &a,
-                            UI,
-                            "busca",
-                            serde_json::json!({ "id": i, "atual": atual, "total": total }),
-                        );
+                        janelas::emitir_na_aba(&a, &i, "busca", serde_json::json!({ "id": i, "atual": atual, "total": total }));
                     }
                     Ok(())
                 };
@@ -497,7 +501,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                 if let Some(acao) = acao_do_atalho(vk, ctrl, shift) {
                     args.SetHandled(true)?;
                     if matches!(acao, "endereco" | "buscar" | "paleta" | "nova-aba") {
-                        if let Some(ui) = a.get_webview(UI) {
+                        if let Some(ui) = janelas::barra_da_aba(&a, &i).and_then(|b| a.get_webview(&b)) {
                             let _ = ui.set_focus();
                         }
                     }
@@ -643,11 +647,10 @@ pub fn mostrar(app: &AppHandle, webview: &Webview) {
     let _ = webview.show();
     trazer_para_frente(webview);
     // A barra e o que abre por cima dela (painel de extensao, lista de senhas) seguem no topo
-    if let Some(janela) = app.get_window(JANELA) {
-        let outras: Vec<_> = janela.webviews().into_iter().filter(|w| !w.label().starts_with("aba-")).collect();
-        for w in outras.iter().filter(|w| w.label() == UI).chain(outras.iter().filter(|w| w.label() != UI)) {
-            trazer_para_frente(w);
-        }
+    let outras: Vec<_> = webview.window().webviews().into_iter().filter(|w| !w.label().starts_with("aba-")).collect();
+    let barra = |w: &&Webview| janelas::eh_barra(w.label());
+    for w in outras.iter().filter(barra).chain(outras.iter().filter(|w| !barra(w))) {
+        trazer_para_frente(w);
     }
     nivel_memoria(webview, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
     com_core(webview, |c| unsafe {
@@ -788,6 +791,8 @@ mod testes {
         assert_eq!(acao_do_atalho(0x2E, true, false), None);
         assert_eq!(acao_do_atalho(0x54, false, false), None);
         assert_eq!(acao_do_atalho(0x46, true, false), Some("buscar"));
+        assert_eq!(acao_do_atalho(0x4E, true, false), Some("nova-janela"));
+        assert_eq!(acao_do_atalho(0x4E, true, true), Some("janela-anonima"));
         assert_eq!(acao_do_atalho(0x09, true, false), Some("proxima-aba"));
         assert_eq!(acao_do_atalho(0x09, true, true), Some("aba-anterior"));
         assert_eq!(acao_do_atalho(0x48, true, false), Some("historico"));
@@ -797,8 +802,6 @@ mod testes {
         assert_eq!(acao_do_atalho(0x53, true, false), None);
         assert_eq!(acao_do_atalho(0x4B, true, false), Some("paleta"));
         assert_eq!(acao_do_atalho(0x41, true, false), None);
-        assert_eq!(acao_do_atalho(0x4E, true, true), Some("janela-anonima"));
-        assert_eq!(acao_do_atalho(0x4E, true, false), None);
         assert_eq!(acao_do_atalho(0x7B, false, false), Some("devtools"));
         assert_eq!(acao_do_atalho(0x49, true, true), Some("devtools"));
         assert_eq!(acao_do_atalho(0x49, true, false), None);

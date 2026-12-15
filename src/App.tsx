@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import type { EventCallback } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { busca as motor, pareceEndereco, resolverEndereco, usarBusca } from "./endereco.ts";
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
@@ -18,6 +19,7 @@ import * as E from "./espacos.ts";
 import * as G from "./grupos.ts";
 import { montarPaleta, type ItemPaleta, type TipoItem } from "./paleta.ts";
 import * as H from "./historico.ts";
+import * as J from "./janelas.ts";
 import * as LT from "./linha-do-tempo.ts";
 import * as I from "./icones.tsx";
 import { tomDaBarra } from "./tom.ts";
@@ -92,7 +94,11 @@ type Captura = { caminho: string; largura: number; altura: number; cortada: bool
 type Omni = { digitado: string; hist: H.Entrada[]; fav: F.Favorito[]; completar: { exibir: string; url: string } | null };
 
 const janela = getCurrentWindow();
-const CHAVE_SESSAO = "sessao";
+const estaBarra = getCurrentWebview();
+/** So os eventos desta barra: cada janela tem a dela (janelas.rs) */
+const listen = <T,>(evento: string, f: EventCallback<T>) => estaBarra.listen<T>(evento, f);
+/** Sessao desta janela (a primeira reabre as das outras ao abrir o navegador) */
+const CHAVE_SESSAO = J.chaveDaSessao(janela.label);
 const CHAVE_ESPACOS = "espacos";
 const URL_HISTORICO = new URL("historico.html", location.href).href;
 const URL_NOVA_ABA = new URL("novaaba.html", location.href).href;
@@ -111,7 +117,7 @@ let proximoId = 1;
 
 function novaAba(url: string, extra: Partial<Aba> = {}): Aba {
   return {
-    id: `aba-${proximoId++}`,
+    id: `${J.prefixoDosIds(janela.label)}${proximoId++}`,
     titulo: "Nova aba",
     url,
     carregando: true,
@@ -126,13 +132,16 @@ function novaAba(url: string, extra: Partial<Aba> = {}): Aba {
   };
 }
 
-function lerSessao(): Sessao | null {
-  try {
-    const s = JSON.parse(localStorage.getItem(CHAVE_SESSAO) ?? "null") as Sessao | null;
-    return s?.abas?.length ? s : null;
-  } catch {
-    return null;
-  }
+/** Sessoes guardadas das janelas, a da primeira antes */
+function lerSessoes(): Sessao[] {
+  return J.chavesDeSessao(Object.keys(localStorage)).flatMap((chave) => {
+    try {
+      const s = JSON.parse(localStorage.getItem(chave) ?? "null") as Sessao | null;
+      return s?.abas?.length ? [s] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 const mb = (n: number) => `${Math.round(n)} MB`;
@@ -307,8 +316,12 @@ export default function App() {
   // Instalacao pela Chrome Web Store: id -> "baixando" ou a mensagem de erro
   const [instalando, setInstalando] = useState<Record<string, string>>({});
   useEffect(() => void (ANONIMA || invoke<Extensao[]>("extensoes").then(setExtensoes, () => {})), [menu === null]);
+  /** Barra da janela mais antiga: atende as paginas do app, sincroniza e procura versao nova */
+  const [principal, setPrincipal] = useState(false);
+  const ehPrincipal = useRef(false);
+  ehPrincipal.current = principal;
   // Versao nova do navegador (a janela anonima deixa para a normal)
-  const atualizacao = useAtualizacao(!ANONIMA, config.atualizarSozinho);
+  const atualizacao = useAtualizacao(!ANONIMA && principal, config.atualizarSozinho);
   // Janela anonima: comeca vazia e nao grava (a lista guardada e da janela normal)
   const [downloads, setDownloads] = useState(() => (ANONIMA ? [] : B.ler(localStorage.getItem(B.CHAVE))));
   /** Linha em cima da lista de downloads (resultado da captura da pagina); some ao fechar */
@@ -316,7 +329,7 @@ export default function App() {
   // Linha do tempo do historico: na primeira vez recebe o historico de antes; ao abrir, tira o que
   // passou dos 90 dias. A janela anonima nao grava historico.
   useEffect(() => {
-    if (!ANONIMA)
+    if (!ANONIMA && janela.label === J.PRIMEIRA)
       LT.semear(H.ler())
         .then(() => LT.podar())
         .catch((e) => console.warn("linha do tempo:", e));
@@ -353,8 +366,8 @@ export default function App() {
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
 
   // Os listeners sao registrados uma vez; leem o estado atual por aqui
-  const estado = useRef({ abas, ativa, busca, divisao, espacos });
-  estado.current = { abas, ativa, busca, divisao, espacos };
+  const estado = useRef({ abas, ativa, busca, divisao, espacos, vertical });
+  estado.current = { abas, ativa, busca, divisao, espacos, vertical };
   // Abas fechadas, para Ctrl+Shift+T (fechadas.ts); o numero so serve ao menu
   const fechadas = useRef<Fe.Fechada[]>([]);
   const [quantasFechadas, setQuantasFechadas] = useState(0);
@@ -525,35 +538,112 @@ export default function App() {
     if (focarEndereco) focarBarra();
   }
 
-  /** `guardar`: entra na lista de reabrir (mover de espaco e excluir espaco nao entram) */
-  async function fechar(id: string, guardar = true) {
+  /** Tira a aba da barra e mostra a proxima. Devolve as que ficaram. */
+  async function tirar(id: string): Promise<Aba[]> {
     const { abas, ativa } = estado.current;
-    const i = abas.findIndex((a) => a.id === id);
-    if (i < 0) return;
-    setFoto((f) => (f?.id === id ? null : f));
-    if (guardar) {
-      fechadas.current = Fe.guardar(fechadas.current, abas, id);
-      setQuantasFechadas(fechadas.current.length);
-    }
-    const aba = abas[i];
     const resto = abas.filter((a) => a.id !== id);
+    if (resto.length === abas.length) return resto;
+    setFoto((f) => (f?.id === id ? null : f));
     estado.current.abas = resto; // fechar varias seguidas (grupo) le daqui
     setAbas(resto);
     const d = estado.current.divisao;
     if (d && (d.esquerda === id || d.direita === id)) {
-      estado.current.divisao = null; // fechou uma metade: a outra volta a ocupar tudo
+      estado.current.divisao = null; // saiu uma metade: a outra volta a ocupar tudo
       setDivisao(null);
-      if (id === ativa) {
-        await ativar(d.esquerda === id ? d.direita : d.esquerda);
-        if (aba.criada) await invoke("fechar_aba", { id });
-        return;
-      }
-      mostrar(ativa, false);
+      if (id === ativa) await ativar(d.esquerda === id ? d.direita : d.esquerda);
+      else await mostrar(ativa, false);
+      return resto;
     }
     const proxima = E.vizinha(abas, id); // do mesmo espaco; sem ela, de outro
     if (id === ativa && proxima) await ativar(proxima);
-    if (aba.criada) await invoke("fechar_aba", { id }); // a ultima aba fecha o navegador
+    return resto;
+  }
+
+  /** `guardar`: entra na lista de reabrir (mover de espaco e excluir espaco nao entram) */
+  async function fechar(id: string, guardar = true) {
+    const aba = estado.current.abas.find((a) => a.id === id);
+    if (!aba) return;
+    if (guardar) {
+      fechadas.current = Fe.guardar(fechadas.current, estado.current.abas, id);
+      setQuantasFechadas(fechadas.current.length);
+    }
+    const resto = await tirar(id);
+    if (aba.criada) await invoke("fechar_aba", { id }); // a ultima aba fecha a janela (a ultima janela, o navegador)
     else if (!resto.length) await janela.close();
+  }
+
+  /** Aba arrastada para fora da faixa: vai para uma janela nova, com a pagina aberta como esta
+   *  (janelas.rs). A unica aba leva a janela junto. */
+  async function destacar(id: string) {
+    const { abas } = estado.current;
+    const aba = abas.find((a) => a.id === id);
+    if (!aba) return;
+    previaFechar();
+    if (abas.length === 1) return void invoke("arrastar_janela", { aba }).catch((e) => console.warn("arrastar janela:", e));
+    try {
+      await invoke("destacar_aba", { aba });
+    } catch (e) {
+      return console.warn("destacar aba:", e);
+    }
+    await tirar(id);
+  }
+
+  /** Aba solta nesta janela, vinda de outra (janelas.rs): entra na faixa onde soltou e fica ativa */
+  function receber(aba: Aba, x: number, y: number) {
+    const { abas, vertical } = estado.current;
+    if (!abas.some((a) => a.id === aba.id)) {
+      const meios = [...document.querySelectorAll<HTMLElement>(".aba")].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { id: el.dataset.id ?? "", meio: vertical ? r.top + r.height / 2 : r.left + r.width / 2 };
+      });
+      const lista = G.mover([...abas, { ...aba, grupo: undefined }], aba.id, J.abaDepois(meios, vertical ? y : x));
+      estado.current.abas = lista;
+      setAbas(lista);
+    }
+    return ativar(aba.id);
+  }
+
+  /** Sessao guardada volta: so a aba ativa carrega; as outras esperam ser clicadas.
+   *  `outras`: ao abrir o navegador, as sessoes das outras janelas, que reabrem em seguida. */
+  async function restaurar(sessao: Sessao, inicial: boolean, outras: Sessao[] = []) {
+    const grupos = G.restaurar(sessao.grupos, () => `grupo-${proximoId++}`);
+    const lista = G.juntar(
+      sessao.abas.map((s) =>
+        novaAba(s.url, {
+          titulo: s.titulo,
+          favicon: s.favicon,
+          carregando: false,
+          dormindo: true,
+          criada: false,
+          grupo: typeof s.g === "number" && s.f !== 1 ? grupos[s.g]?.id : undefined,
+          fixada: s.f === 1 || undefined,
+          espaco: E.doEspaco(estado.current.espacos, s.e),
+        }),
+      ),
+    );
+    setGrupos(grupos);
+    setAbas(lista);
+    estado.current.abas = lista;
+    const d = D.restaurar(sessao.divisao, lista.map((a) => a.id));
+    if (d) {
+      estado.current.divisao = d;
+      setDivisao(d);
+    }
+    // Fotos guardadas da ultima vez (foto.rs): cada aba aparece na hora quando for aberta. Ao
+    // abrir o navegador, as que nenhuma janela usa sao apagadas.
+    const comFoto = lista.map((a) => ({ id: a.id, url: a.url }));
+    const manter = outras.flatMap((s) => s.abas.map((a) => a.url));
+    await invoke("fotos_da_sessao", inicial ? { abas: comFoto, manter } : { abas: comFoto, juntar: true }).catch(() => {});
+    await ativar(lista[Math.min(Math.max(sessao.ativa, 0), lista.length - 1)].id);
+    for (const s of outras) await invoke("nova_janela", { sessao: s }).catch((e) => console.warn("janela da sessao:", e));
+  }
+
+  /** Janela de uma aba arrastada para fora de outra: a aba vem com a pagina ja aberta */
+  function adotar(lista: Aba[], ativa?: string) {
+    const abas = lista.map((a) => ({ ...a, grupo: undefined }));
+    estado.current.abas = abas;
+    setAbas(abas);
+    return ativar(ativa ?? abas[0].id);
   }
 
   function trocar(passo: number) {
@@ -715,6 +805,7 @@ export default function App() {
       case "downloads": return abrirDownloads();
       case "aba-anonima": return abrirAba(URL_NOVA_ABA, true, undefined, undefined, true);
       case "janela-anonima": return invoke("janela_anonima");
+      case "nova-janela": return invoke("nova_janela");
       case "atualizacao": return atualizacao.procurar(true);
       case "configuracoes":
         return abrirConfiguracoes();
@@ -824,6 +915,14 @@ export default function App() {
       ),
       listen<B.Download>("download", ({ payload }) => setDownloads((l) => B.atualizar(l, payload))),
       listen<Atalho>("atalho", ({ payload }) => executar(payload.acao, payload.id)),
+      // Aba solta nesta janela, vinda de outra
+      listen<{ aba: Aba; x: number; y: number }>("receber-aba", ({ payload }) => receber(payload.aba, payload.x, payload.y)),
+      // Outra janela fechou: a sessao dela sai (a da ultima fica); a principal pode ter mudado
+      listen<{ rotulo: string; principal: string }>("janela-fechou", ({ payload }) => {
+        const sou = payload.principal === estaBarra.label;
+        setPrincipal(sou);
+        if (sou && !ANONIMA) localStorage.removeItem(J.chaveDaSessao(payload.rotulo));
+      }),
       // Aba reaberta carregou e voltou a rolagem: a foto sai
       listen<string>("foto-pronta", ({ payload: id }) => tirarFoto(id)),
       // Lote de textos da pagina (traduzir.js): a barra pede ao tradutor e devolve para a aba
@@ -871,6 +970,7 @@ export default function App() {
       else if (e.ctrlKey && e.shiftKey && k === "o") acao = "favoritos";
       else if (e.ctrlKey && k === "j") acao = "downloads";
       else if (e.ctrlKey && e.shiftKey && k === "n") acao = "janela-anonima";
+      else if (e.ctrlKey && k === "n") acao = "nova-janela";
       else if (e.ctrlKey && k === "k") acao = "paleta";
       else if (e.ctrlKey && k === "tab") acao = e.shiftKey ? "aba-anterior" : "proxima-aba";
       else if (e.ctrlKey && (k === "=" || k === "+")) acao = "zoom+";
@@ -900,63 +1000,55 @@ export default function App() {
       setMenu(null);
     };
     window.addEventListener("blur", fecharMenu);
-    // Paginas do app (mesma origem) gravam: nova aba (favoritos) e Configuracoes
+    // Paginas do app (mesma origem) e as barras das outras janelas gravam: nova aba (favoritos),
+    // Configuracoes, espacos e downloads. Os pedidos das paginas, so a barra principal atende.
     const mudouGravado = (e: StorageEvent) => {
+      const atende = !ANONIMA && ehPrincipal.current;
       if (e.key === "favoritos") setFavoritos(F.ler());
       else if (e.key === C.CHAVE) setConfig(C.ler(e.newValue));
       else if (e.key === CHAVE_VERTICAL) setVertical(e.newValue === "1");
-      else if (e.key === X.PEDIDO && !ANONIMA) atenderExtensoes(X.lerPedido(e.newValue)).then(setExtensoes);
-      else if (e.key === P.PEDIDO_PADRAO && !ANONIMA) atenderPadrao(P.lerPedidoPadrao(e.newValue));
-      else if (e.key === L.PEDIDO_LIMPEZA && !ANONIMA) atenderLimpeza(L.lerPedidoLimpeza(e.newValue));
-      else if (e.key === Pm.PEDIDO_PERMISSOES && !ANONIMA) atenderPermissoes(Pm.lerPedidoLista(e.newValue));
+      else if (e.key === CHAVE_ESPACOS && !ANONIMA) setEspacos(E.ler(e.newValue));
+      // Lista de downloads limpa noutra janela (as outras recebem os mesmos downloads)
+      else if (e.key === B.CHAVE && !ANONIMA) {
+        const ficam = new Set(B.ler(e.newValue).map((d) => d.id));
+        setDownloads((l) => {
+          const r = l.filter((d) => ficam.has(d.id) || d.estado === "baixando" || d.anonima);
+          return r.length === l.length ? l : r;
+        });
+      } else if (e.key === S.CHAVE_ABAS && !ehPrincipal.current) setAbasRemotas(S.lerAbasDeOutros());
+      else if (e.key === X.PEDIDO && atende) atenderExtensoes(X.lerPedido(e.newValue)).then(setExtensoes);
+      else if (e.key === P.PEDIDO_PADRAO && atende) atenderPadrao(P.lerPedidoPadrao(e.newValue));
+      else if (e.key === L.PEDIDO_LIMPEZA && atende) atenderLimpeza(L.lerPedidoLimpeza(e.newValue));
+      else if (e.key === Pm.PEDIDO_PERMISSOES && atende) atenderPermissoes(Pm.lerPedidoLista(e.newValue));
       // A barra gravou os favoritos ela mesma: o evento storage nao chega aqui, entao rele
-      else if (e.key === Im.PEDIDO_IMPORTAR && !ANONIMA) atenderImportacao(Im.lerPedidoImportar(e.newValue)).then(() => setFavoritos(F.ler()));
+      else if (e.key === Im.PEDIDO_IMPORTAR && atende) atenderImportacao(Im.lerPedidoImportar(e.newValue)).then(() => setFavoritos(F.ler()));
     };
     window.addEventListener("storage", mudouGravado);
 
-    // Restaura a sessao: so a aba ativa carrega; as outras esperam ser clicadas
-    const sessao = config.restaurar && !ANONIMA ? lerSessao() : null;
-    let restaurada: Promise<unknown> = Promise.resolve();
-    if (sessao) {
-      const grupos = G.restaurar(sessao.grupos, () => `grupo-${proximoId++}`);
-      const lista = G.juntar(
-        sessao.abas.map((s) =>
-          novaAba(s.url, {
-            titulo: s.titulo,
-            favicon: s.favicon,
-            carregando: false,
-            dormindo: true,
-            criada: false,
-            grupo: typeof s.g === "number" && s.f !== 1 ? grupos[s.g]?.id : undefined,
-            fixada: s.f === 1 || undefined,
-            espaco: E.doEspaco(espacos, s.e),
-          }),
-        ),
-      );
-      setGrupos(grupos);
-      setAbas(lista);
-      estado.current.abas = lista;
-      const d = D.restaurar(sessao.divisao, lista.map((a) => a.id));
-      if (d) {
-        estado.current.divisao = d;
-        setDivisao(d);
-      }
-      // Fotos guardadas da ultima vez (foto.rs): cada aba aparece na hora quando for aberta
-      const primeira = lista[Math.min(Math.max(sessao.ativa, 0), lista.length - 1)].id;
-      restaurada = invoke("fotos_da_sessao", { abas: lista.map((a) => ({ id: a.id, url: a.url })) })
-        .catch(() => {})
-        .then(() => ativar(primeira));
-    } else if (!ANONIMA) {
-      void invoke("fotos_da_sessao", { abas: [] }).catch(() => {}); // sem sessao: nenhuma foto serve
-    }
-    // Link de outro programa ou arquivo .html que abriu o navegador (padrao.rs): vira aba
-    // nova; sem sessao e sem link, uma nova aba
-    // (depois da sessao: o link fica na frente)
-    (ANONIMA ? Promise.resolve([]) : invoke<string[]>("enderecos_pendentes").catch(() => [])).then(async (urls) => {
-      await restaurada;
-      if (!sessao && !urls.length) return abrirAba(URL_NOVA_ABA);
-      for (const u of urls) await abrirAba(u);
-    });
+    invoke<boolean>("sou_principal").then(setPrincipal, () => setPrincipal(true));
+    // O que esta janela abre (janelas.rs dados_da_janela)
+    type Dados = { inicial?: boolean; sessao?: Sessao; abas?: Aba[]; ativa?: string };
+    invoke<Dados>("dados_da_janela")
+      .catch((): Dados => ({ inicial: true }))
+      .then(async (dados) => {
+        if (dados.abas?.length) return adotar(dados.abas, dados.ativa); // aba arrastada de outra janela
+        if (dados.sessao?.abas?.length) return restaurar(dados.sessao, false); // janela da sessao anterior
+        if (!dados.inicial) return abrirAba(URL_NOVA_ABA, true); // Ctrl+N
+        // Abriu o navegador: a primeira janela reabre a sessao, e depois as outras janelas dela.
+        // As chaves das outras saem (cada janela reaberta grava a dela de novo).
+        const sessoes = ANONIMA ? [] : lerSessoes();
+        if (!ANONIMA) for (const c of J.chavesDeSessao(Object.keys(localStorage))) if (c !== CHAVE_SESSAO) localStorage.removeItem(c);
+        const [sessao, ...outras] = config.restaurar ? sessoes : [];
+        let restaurada: Promise<unknown> = Promise.resolve();
+        if (sessao) restaurada = restaurar(sessao, true, outras);
+        else if (!ANONIMA) void invoke("fotos_da_sessao", { abas: [] }).catch(() => {}); // sem sessao: nenhuma foto serve
+        // Link de outro programa ou arquivo .html que abriu o navegador (padrao.rs): vira aba
+        // nova; sem sessao e sem link, uma nova aba (depois da sessao: o link fica na frente)
+        const urls = ANONIMA ? [] : await invoke<string[]>("enderecos_pendentes").catch(() => []);
+        await restaurada;
+        if (!sessao && !urls.length) return abrirAba(URL_NOVA_ABA);
+        for (const u of urls) await abrirAba(u);
+      });
 
     async function lerMemoria() {
       if (document.hidden) return;
@@ -984,12 +1076,27 @@ export default function App() {
   // 2 minutos, logo depois de mudar um favorito e quando a janela Sincronizacao pede
   useEffect(() => {
     if (ANONIMA) return;
+    // As outras janelas so mostram as abas dos outros computadores que a principal guardou
+    if (!principal) return void setAbasRemotas(S.lerAbasDeOutros());
     let ligada = false;
     let logo = 0;
+    // Abas desta janela e das outras (pela sessao que cada uma grava)
+    const abasAbertas = () => [
+      ...estado.current.abas,
+      ...J.chavesDeSessao(Object.keys(localStorage))
+        .filter((c) => c !== CHAVE_SESSAO)
+        .flatMap((c) => {
+          try {
+            return (JSON.parse(localStorage.getItem(c) ?? "null") as Sessao | null)?.abas ?? [];
+          } catch {
+            return [];
+          }
+        }),
+    ];
     const rodada = async () => {
       if (!ligada) return;
       try {
-        const r = await S.rodar(S.abasParaSincronia(estado.current.abas));
+        const r = await S.rodar(S.abasParaSincronia(abasAbertas()));
         ligada = r.ligada;
         if (r.favoritos) setFavoritos(F.ler());
         setAbasRemotas(r.abas);
@@ -1040,8 +1147,9 @@ export default function App() {
       clearInterval(relogio);
       window.removeEventListener("storage", mudouGravado);
       desligar.forEach((p) => p.then((f) => f()));
+      sincronizarEmBreve.current = () => {};
     };
-  }, []);
+  }, [principal]);
 
   useEffect(() => sincronizarEmBreve.current(), [favoritos]);
 
@@ -1422,6 +1530,7 @@ export default function App() {
         {item(ANONIMA ? "Nova aba anônima" : "Nova aba", fecharMenuE(() => executar("nova-aba")), <I.Mais />, "Ctrl+T")}
         {quantasFechadas > 0 && item("Reabrir aba fechada", fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />, "Ctrl+Shift+T")}
         {!ANONIMA && item("Nova aba anônima", fecharMenuE(() => executar("aba-anonima")), <I.Mascara />)}
+        {item("Nova janela", fecharMenuE(() => executar("nova-janela")), <I.Janela />, "Ctrl+N")}
         {item("Nova janela anônima", fecharMenuE(() => executar("janela-anonima")), <I.Mascara />, "Ctrl+Shift+N")}
         <div className="linha-menu" />
         {item("Histórico", fecharMenuE(() => executar("historico")), <I.Relogio />, "Ctrl+H")}
@@ -1651,6 +1760,11 @@ export default function App() {
           }}
           onPointerMove={(e) => {
             const d = arrasto.current;
+            if (d && J.foraDaFaixa(vertical, e.clientX, e.clientY, lateral, innerWidth, innerHeight)) {
+              arrasto.current = null;
+              setArrastando("");
+              return void destacar(d.id); // longe da faixa: a aba vai para outra janela
+            }
             const pos = vertical ? e.clientY : e.clientX;
             if (!d || (!d.ativo && Math.abs(pos - d.x) < 6)) return;
             d.ativo = true;
@@ -1658,6 +1772,10 @@ export default function App() {
             reordenar(d.id, pos);
           }}
           onPointerUp={() => {
+            arrasto.current = null;
+            setArrastando("");
+          }}
+          onLostPointerCapture={() => {
             arrasto.current = null;
             setArrastando("");
           }}

@@ -10,14 +10,14 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use webview2_com::{
     take_pwstr, BytesReceivedChangedEventHandler, DownloadStartingEventHandler, Microsoft::Web::WebView2::Win32::*,
     StateChangedEventHandler,
 };
 use windows::core::{Interface, PWSTR};
 
-use crate::UI;
+use crate::janelas;
 
 #[derive(Clone, Serialize)]
 pub struct Download {
@@ -49,7 +49,7 @@ fn novo_id() -> String {
 /// Arquivo que o proprio navegador gravou (captura da pagina): entra pronto na lista da barra
 pub fn concluido(app: &AppHandle, url: &str, arquivo: &str, bytes: i64, anonima: bool) {
     let d = Download { id: novo_id(), url: url.into(), arquivo: arquivo.into(), recebidos: bytes, total: bytes, estado: "concluido", anonima };
-    let _ = app.emit_to(UI, "download", d);
+    janelas::emitir_nas_barras(app, "download", d);
 }
 
 pub fn nome_do_estado(estado: COREWEBVIEW2_DOWNLOAD_STATE, motivo: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> &'static str {
@@ -84,7 +84,7 @@ unsafe fn ler(op: &ICoreWebView2DownloadOperation, id: &str, anonima: bool) -> w
 
 unsafe fn avisar(app: &AppHandle, op: &ICoreWebView2DownloadOperation, id: &str, anonima: bool) {
     if let Ok(d) = ler(op, id, anonima) {
-        let _ = app.emit_to(UI, "download", d);
+        janelas::emitir_nas_barras(app, "download", d);
     }
 }
 

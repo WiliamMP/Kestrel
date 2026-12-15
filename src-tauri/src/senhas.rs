@@ -39,7 +39,7 @@ use windows::{
 };
 use windows_future::IAsyncOperation;
 
-use crate::{aba, area_da_aba, nativo, Estado, JANELA, TELA_CHEIA, UI};
+use crate::{aba, area_da_aba, janelas, nativo, Estado};
 
 const JANELA_SENHAS: &str = "senhas";
 /// Lista de contas que aparece embaixo do campo de login (webview do navegador, por cima da aba)
@@ -932,7 +932,7 @@ pub fn mensagem(app: &AppHandle, aba_id: &str, fonte: &str, texto: &str) {
     if v.get("navegadorLoginOk").is_some() {
         let pedido = confirmar_login(&mut app.state::<Cofre>().pendentes.lock().unwrap(), aba_id, Instant::now());
         if let Some(p) = pedido {
-            let _ = app.emit_to(UI, "senha-capturada", p);
+            janelas::emitir_na_aba(app, aba_id, "senha-capturada", p);
         }
         return;
     }
@@ -1041,7 +1041,7 @@ fn campo(app: &AppHandle, aba_id: &str, fonte: &str, campo: Option<Campo>) {
         return;
     };
     // So a aba visivel, e nunca com video em tela cheia
-    if TELA_CHEIA.load(Ordering::Relaxed) || app.state::<Estado>().escondidas.lock().unwrap().contains_key(aba_id) {
+    if janelas::em_tela_cheia(app, aba_id) || app.state::<Estado>().escondidas.lock().unwrap().contains_key(aba_id) {
         return;
     }
     let Some(origem) = origem_de(fonte) else { return };
@@ -1064,7 +1064,7 @@ fn campo(app: &AppHandle, aba_id: &str, fonte: &str, campo: Option<Campo>) {
         }
         (contas, None)
     };
-    let Some(janela) = app.get_window(JANELA) else { return };
+    let Some(janela) = janelas::janela_da_aba(app, aba_id) else { return };
     let (p, t) = area_da_aba(&janela, aba_id);
     let escala = janela.scale_factor().unwrap_or(1.0);
     let Some((x, y, l, h)) = posicao_popup(&c, escala, (p.x, p.y, t.width, t.height), contas.len().max(1)) else { return };
@@ -1075,6 +1075,11 @@ fn campo(app: &AppHandle, aba_id: &str, fonte: &str, campo: Option<Campo>) {
     tauri::async_runtime::spawn(async move {
         let (pos, tam) = (LogicalPosition::new(x, y), LogicalSize::new(l, h));
         let popup = match app.get_webview(POPUP) {
+            // Aberta antes noutra janela: vem para a da aba
+            Some(p) if p.window().label() != janela.label() => match p.reparent(&janela) {
+                Ok(()) => p,
+                Err(_) => return,
+            },
             Some(p) => p,
             None => match janela.add_child(
                 {
@@ -1093,8 +1098,7 @@ fn campo(app: &AppHandle, aba_id: &str, fonte: &str, campo: Option<Campo>) {
                 Err(_) => return,
             },
         };
-        let _ = popup.set_position(pos);
-        let _ = popup.set_size(tam);
+        crate::por_em(&popup, pos, tam);
         nativo::trazer_para_frente(&popup);
         let _ = popup.show();
         let _ = app.emit_to(POPUP, "popup-contas", estado);
@@ -1160,7 +1164,7 @@ pub async fn preencher(app: AppHandle, id: String, conta: String) -> Result<(), 
     if CONFIRMAR_PREENCHER.load(Ordering::Relaxed) {
         // A lista sai da frente da janela do Windows
         esconder_popup(&app);
-        let janela = app.get_window(JANELA).ok_or("janela nao existe")?;
+        let janela = w.window();
         if let Err(e) = verificar(&app, &janela, "preencher a senha").await {
             let _ = w.set_focus();
             return Err(e);
@@ -1251,7 +1255,7 @@ pub async fn usar_senha_forte(app: AppHandle, id: String) -> Result<(), String> 
     })?;
     let Some(conta) = conta else { return Ok(()) };
     cofre.geradas.lock().unwrap().insert(id.clone(), Gerada { origem: origem.clone(), senha, conta });
-    let _ = app.emit_to(UI, "senha-capturada", PedidoSalvar { id, origem, usuario, atualizar: false, salva: true });
+    janelas::emitir_na_aba(&app, &id.clone(), "senha-capturada", PedidoSalvar { id, origem, usuario, atualizar: false, salva: true });
     Ok(())
 }
 
@@ -1290,7 +1294,7 @@ pub async fn abrir_senhas(app: AppHandle) -> Result<(), String> {
         return j.set_focus().map_err(|e| e.to_string());
     }
     // Fundo antes da pagina pintar: o mesmo --fundo do pagina-historico.css em cada tema
-    let claro = app.get_window(JANELA).and_then(|j| j.theme().ok()) == Some(tauri::Theme::Light);
+    let claro = janelas::principal(&app).and_then(|j| j.theme().ok()) == Some(tauri::Theme::Light);
     let mut janela = WebviewWindowBuilder::new(&app, JANELA_SENHAS, WebviewUrl::App("senhas.html".into()));
     if let Some(p) = crate::pasta_do_espaco(&app, crate::ESPACO_PADRAO)? {
         janela = janela.data_directory(p); // so no teste (NAVEGADOR_PERFIL)

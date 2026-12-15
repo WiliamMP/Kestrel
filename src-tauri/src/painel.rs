@@ -14,7 +14,7 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, WebviewBuilde
 use webview2_com::{ExecuteScriptCompletedHandler, FocusChangedEventHandler};
 use windows::core::HSTRING;
 
-use crate::{nativo, JANELA};
+use crate::nativo;
 
 const PREFIXO: &str = "extensao-painel-";
 const MIN: (f64, f64) = (25.0, 25.0);
@@ -55,8 +55,7 @@ fn posicao(direita: f64, topo: f64, (l, a): (f64, f64), (jl, ja): (f64, f64)) ->
     (x, topo, l, a)
 }
 
-fn tamanho_janela(app: &AppHandle) -> Option<(f64, f64)> {
-    let janela = app.get_window(JANELA)?;
+fn tamanho_janela(janela: &tauri::Window) -> Option<(f64, f64)> {
     let t = janela.inner_size().ok()?.to_logical::<f64>(janela.scale_factor().ok()?);
     Some((t.width, t.height))
 }
@@ -82,6 +81,7 @@ fn script_aba_ativa(url: &str, titulo: &str) -> String {
 #[tauri::command]
 pub async fn abrir_painel(
     app: AppHandle,
+    webview: tauri::Webview,
     url: String,
     espaco: String,
     direita: f64,
@@ -104,7 +104,7 @@ pub async fn abrir_painel(
         }
     }
     fechar(&app);
-    let janela = app.get_window(JANELA).ok_or("janela principal nao existe")?;
+    let janela = webview.window(); // a da barra que pediu
     let label = format!("{PREFIXO}{}", CONTADOR.fetch_add(1, Ordering::Relaxed));
     let pagina = aba.and_then(|a| app.get_webview(&a)).and_then(|w| w.url().ok());
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(endereco))
@@ -116,7 +116,7 @@ pub async fn abrir_painel(
     if let Some(p) = crate::pasta_do_espaco(&app, &espaco)? {
         builder = builder.data_directory(p);
     }
-    let jt = tamanho_janela(&app).unwrap_or((1280.0, 800.0));
+    let jt = tamanho_janela(&janela).unwrap_or((1280.0, 800.0));
     let (x, y, l, a) = posicao(direita, topo, MIN, jt);
     let webview = janela
         .add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(l, a))
@@ -186,7 +186,7 @@ pub async fn abrir_painel(
                 continue;
             }
             atual = novo;
-            let (x, y, l, a) = posicao(direita, topo, atual, tamanho_janela(&app).unwrap_or(jt));
+            let (x, y, l, a) = posicao(direita, topo, atual, tamanho_janela(&w.window()).unwrap_or(jt));
             let _ = w.set_position(LogicalPosition::new(x, y));
             let _ = w.set_size(LogicalSize::new(l, a));
         }

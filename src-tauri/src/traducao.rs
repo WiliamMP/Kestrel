@@ -4,9 +4,9 @@
 use std::{collections::HashMap, sync::Mutex};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
-use crate::{aba, emitir, EstadoAba, UI};
+use crate::{aba, emitir, janelas, EstadoAba};
 
 const SCRIPT: &str = include_str!("traduzir.js");
 /// Limites de um lote (traduzir.js manda bem menos): a pagina escreve o que quiser na mensagem
@@ -113,7 +113,7 @@ pub fn mensagem(app: &AppHandle, id: &str, texto: &str) -> bool {
         return true;
     }
     if let Some((lote, textos)) = lote_valido(pedido) {
-        let _ = app.emit_to(UI, "traduzir", Lote { id: id.into(), lote, textos });
+        janelas::emitir_na_aba(app, id, "traduzir", Lote { id: id.into(), lote, textos });
     }
     true
 }

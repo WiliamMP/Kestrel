@@ -12,14 +12,14 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewBuilder, WebviewUrl};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Webview, WebviewBuilder, WebviewUrl};
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, ClearBrowsingDataCompletedHandler,
     Microsoft::Web::WebView2::Win32::*,
 };
 use windows::core::{Interface, HSTRING};
 
-use crate::{nativo, ESPACO_PADRAO, JANELA, UI};
+use crate::{janelas, nativo, ESPACO_PADRAO};
 
 /// O que o DevTools apaga de cada site (tudo menos cookie, que vai pelo periodo)
 const TIPOS_DO_SITE: &str = "local_storage,indexeddb,websql,service_workers,cache_storage,file_systems,shader_cache";
@@ -90,7 +90,7 @@ fn limpar_perfil(core: ICoreWebView2, tipos: COREWEBVIEW2_BROWSING_DATA_KINDS, d
 
 /// Webview escondida no espaco, so para chegar no perfil dele (o espaco pode estar sem abas)
 pub fn webview_do_espaco(app: &AppHandle, espaco: &str) -> Result<Webview, String> {
-    let janela = app.get_window(JANELA).ok_or("janela principal nao existe")?;
+    let janela = janelas::principal(app).ok_or("janela principal nao existe")?;
     let label = format!("limpeza-{}", CONTADOR.fetch_add(1, Ordering::Relaxed));
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External("about:blank".parse().unwrap()))
         .browser_extensions_enabled(true); // igual as abas: mesmas opcoes na mesma pasta
@@ -140,7 +140,7 @@ pub async fn limpar_dados(
     for espaco in espacos {
         // O padrao usa a barra (sempre aberta); os outros, uma webview temporaria
         let (webview, temporaria) = if espaco == ESPACO_PADRAO {
-            (app.get_webview(UI).ok_or("barra nao existe")?, false)
+            (janelas::barra_principal(&app).ok_or("barra nao existe")?, false)
         } else {
             match webview_do_espaco(&app, &espaco) {
                 Ok(w) => (w, true),

@@ -4,11 +4,11 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use webview2_com::ExecuteScriptCompletedHandler;
 use windows::core::HSTRING;
 
-use crate::{nativo, UI};
+use crate::{janelas, nativo};
 
 /// Script de inicio das abas: o isProbablyReaderable fica dentro da funcao, fora do escopo da pagina
 pub const SCRIPT_LEGIVEL: &str = concat!(
@@ -88,7 +88,7 @@ pub fn mensagem(app: &AppHandle, id: &str, texto: &str) -> bool {
         Some(Mensagem::Legivel(b)) => nativo::emitir_parcial(app, id, |e| e.legivel = Some(b)),
         Some(Mensagem::Lendo(b)) => nativo::emitir_parcial(app, id, |e| e.lendo = Some(b)),
         Some(Mensagem::Preferencia { tema, tamanho }) => {
-            let _ = app.emit_to(UI, "leitura-pref", Preferencia { tema, tamanho });
+            janelas::emitir_na_aba(app, id, "leitura-pref", Preferencia { tema, tamanho });
         }
         None => return false,
     }

@@ -1,6 +1,6 @@
-// Navegador: uma janela sem moldura com duas camadas de webview.
-// - "ui": a barra (abas + endereco), em React, no topo.
-// - "aba-N": uma webview por aba, embaixo da barra; so a ativa fica visivel.
+// Navegador: janelas sem moldura com duas camadas de webview (janelas.rs).
+// - "ui" (ou "ui-N" nas outras janelas): a barra (abas + endereco), em React, no topo.
+// - "aba-...": uma webview por aba, embaixo da barra; so a ativa fica visivel.
 // Tudo WebView2 (o Chromium do Edge que ja vem no Windows).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -11,6 +11,7 @@ mod foto;
 mod pressao;
 mod extensoes;
 mod importar;
+mod janelas;
 mod leitura;
 mod limpeza;
 mod loja;
@@ -40,35 +41,30 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri::{
     webview::{Color, NewWindowFeatures, NewWindowResponse, PageLoadEvent, WebviewBuilder},
-    window::WindowBuilder,
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl,
-    WebviewWindowBuilder, Window, WindowEvent,
+    WebviewWindowBuilder, Window,
 };
 use webview2_com::{GetProcessExtendedInfosCompletedHandler, Microsoft::Web::WebView2::Win32::*, ShowSaveAsUICompletedHandler};
 use windows::core::Interface;
 
-pub const JANELA: &str = "main";
-pub const UI: &str = "ui";
 // Altura inicial da barra em px logicos (abas em cima: 38 + 44); depois a barra informa a dela
-const ALTURA_BARRA: u32 = 82;
+pub(crate) const ALTURA_BARRA: u32 = 82;
 
 /// Fundo da aba: branco como em todo navegador. Pagina sem cor de fundo propria conta com
 /// isso (texto preto); fundo escuro no tema escuro deixava esse texto ilegivel.
 const FUNDO_ABA: Color = Color(255, 255, 255, 255);
 
 static PROXIMO_POPUP: AtomicU32 = AtomicU32::new(1);
-/// Um video em tela cheia: a aba ativa ocupa a janela toda e a barra some
-pub static TELA_CHEIA: AtomicBool = AtomicBool::new(false);
-/// Px que a barra avanca sobre a aba (lista de sugestoes do endereco aberta)
-static EXTRA_BARRA: AtomicU32 = AtomicU32::new(0);
-/// Onde a aba comeca: altura da barra e largura da coluna de abas (0 = abas em cima)
-static TOPO: AtomicU32 = AtomicU32::new(ALTURA_BARRA);
-static LATERAL: AtomicU32 = AtomicU32::new(0);
 /// Configuracoes (a barra manda ao abrir e quando mudam)
 pub static BLOQUEAR: AtomicBool = AtomicBool::new(true);
 /// Minutos ate a aba fora de vista dormir; 0 = nunca
 pub static DORMIR_MIN: AtomicU32 = AtomicU32::new(5);
 const ARG_ANONIMA: &str = "--anonima";
+
+/// Processo da janela anonima (aberto com --anonima)
+pub fn eh_anonima() -> bool {
+    std::env::args().any(|a| a == ARG_ANONIMA)
+}
 
 #[derive(Default)]
 pub struct Estado {
@@ -93,7 +89,7 @@ fn espaco_valido(id: &str) -> bool {
 
 /// So no build de teste: NAVEGADOR_PERFIL troca a pasta de todas as webviews, para testar
 /// sem tocar no perfil do usuario (WEBVIEW2_USER_DATA_FOLDER passaria por cima dos espacos).
-fn perfil_de_teste() -> Option<PathBuf> {
+pub(crate) fn perfil_de_teste() -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(p) = std::env::var_os("NAVEGADOR_PERFIL") {
         return Some(p.into());
@@ -215,11 +211,12 @@ struct Atalho {
 }
 
 pub fn emitir(app: &AppHandle, estado: EstadoAba) {
-    let _ = app.emit_to(UI, "aba", estado);
+    let id = estado.id.clone();
+    janelas::emitir_na_aba(app, &id, "aba", estado);
 }
 
 pub fn emitir_atalho(app: &AppHandle, acao: &'static str, id: &str) {
-    let _ = app.emit_to(UI, "atalho", Atalho { acao, id: id.into() });
+    janelas::emitir_na_aba(app, id, "atalho", Atalho { acao, id: id.into() });
 }
 
 /// Tamanho da area util da janela em px logicos.
@@ -234,11 +231,8 @@ pub(crate) fn tamanho(janela: &Window) -> LogicalSize<f64> {
 /// Area das abas: a janela menos a barra e a coluna de abas (ou a janela toda com video em tela cheia).
 fn area_abas(janela: &Window) -> (LogicalPosition<f64>, LogicalSize<f64>) {
     let tam = tamanho(janela);
-    let (topo, lateral) = if TELA_CHEIA.load(Ordering::Relaxed) {
-        (0.0, 0.0)
-    } else {
-        (TOPO.load(Ordering::Relaxed) as f64, LATERAL.load(Ordering::Relaxed) as f64)
-    };
+    let l = janelas::layout(janela.label());
+    let (topo, lateral) = if l.tela_cheia { (0.0, 0.0) } else { (l.topo as f64, l.lateral as f64) };
     (
         LogicalPosition::new(lateral, topo),
         LogicalSize::new((tam.width - lateral).max(0.0), (tam.height - topo).max(0.0)),
@@ -272,8 +266,6 @@ pub struct Divisao {
 fn meio() -> f64 {
     0.5
 }
-/// So fica guardada enquanto uma das duas e a aba ativa (as duas estao na tela)
-static DIVISAO: Mutex<Option<Divisao>> = Mutex::new(None);
 /// Vao entre as metades (a janela aparece nele como uma linha)
 const VAO: f64 = 2.0;
 /// Quanto a alca da divisoria passa do vao para cada lado (por cima das paginas)
@@ -297,10 +289,11 @@ fn metades(x: f64, largura: f64, proporcao: f64) -> (f64, f64, f64) {
 /// No video em tela cheia a aba ocupa tudo.
 pub(crate) fn area_da_aba(janela: &Window, label: &str) -> (LogicalPosition<f64>, LogicalSize<f64>) {
     let (pos, tam) = area_abas(janela);
-    if TELA_CHEIA.load(Ordering::Relaxed) {
+    let l = janelas::layout(janela.label());
+    if l.tela_cheia {
         return (pos, tam);
     }
-    match DIVISAO.lock().unwrap().as_ref() {
+    match l.divisao.as_ref() {
         Some(d) if d.esquerda == label || d.direita == label => {
             let (le, xd, ld) = metades(pos.x, tam.width, d.proporcao);
             if d.esquerda == label {
@@ -315,10 +308,11 @@ pub(crate) fn area_da_aba(janela: &Window, label: &str) -> (LogicalPosition<f64>
 
 /// X do vao da tela dividida na janela, se ela esta aparecendo.
 fn vao_da_divisao(janela: &Window) -> Option<f64> {
-    if TELA_CHEIA.load(Ordering::Relaxed) {
+    let l = janelas::layout(janela.label());
+    if l.tela_cheia {
         return None;
     }
-    let p = DIVISAO.lock().unwrap().as_ref()?.proporcao;
+    let p = l.divisao?.proporcao;
     let (pos, tam) = area_abas(janela);
     let (le, _, _) = metades(pos.x, tam.width, p);
     Some(pos.x + le)
@@ -328,25 +322,24 @@ pub fn ajustar_layout(janela: &Window) {
     for w in janela.webviews() {
         if w.label() == senhas::POPUP {
             let _ = w.hide(); // o campo mudou de lugar
-        } else if w.label() == UI {
+        } else if janelas::eh_barra(w.label()) {
             let vao = vao_da_divisao(janela);
+            let l = janelas::layout(janela.label());
             let janela = tamanho(janela);
             let _ = w.set_size(janela);
-            let formato = formato_barra(
-                janela.width,
-                janela.height,
-                TOPO.load(Ordering::Relaxed) as f64,
-                LATERAL.load(Ordering::Relaxed) as f64,
-                EXTRA_BARRA.load(Ordering::Relaxed) as f64,
-                vao,
-            );
+            let formato = formato_barra(janela.width, janela.height, l.topo as f64, l.lateral as f64, l.extra as f64, vao);
             nativo::recortar(&w, formato);
         } else {
             let (pos, tam) = area_da_aba(janela, w.label());
-            let _ = w.set_position(pos);
-            let _ = w.set_size(tam);
+            por_em(&w, pos, tam);
         }
     }
+}
+
+/// Posicao e tamanho de uma vez: mudar so o tamanho faz o wry refazer a posicao pela janela em
+/// que a webview nasceu, que sai errada numa aba que mudou de janela (janelas.rs)
+pub(crate) fn por_em(w: &Webview, pos: LogicalPosition<f64>, tam: LogicalSize<f64>) {
+    let _ = w.set_bounds(tauri::Rect { position: pos.into(), size: tam.into() });
 }
 
 pub(crate) fn aba(app: &AppHandle, id: &str) -> Result<Webview, String> {
@@ -378,6 +371,7 @@ fn enderecos_pendentes(pendentes: tauri::State<Pendentes>) -> Vec<String> {
 /// `privada`: a webview que abriu e InPrivate; `anonima`: a aba e anonima (aba nova sai anonima)
 fn janela_nova(
     app: &AppHandle,
+    aba: &str,
     url: Url,
     features: NewWindowFeatures,
     pasta: Option<PathBuf>,
@@ -385,7 +379,7 @@ fn janela_nova(
     anonima: bool,
 ) -> NewWindowResponse<tauri::Wry> {
     if features.size().is_none() {
-        let _ = app.emit_to(UI, "abrir-aba", AbrirAba { url: url.into(), anonima });
+        janelas::emitir_na_aba(app, aba, "abrir-aba", AbrirAba { url: url.into(), anonima });
         return NewWindowResponse::Deny;
     }
     let label = format!("popup-{}", PROXIMO_POPUP.fetch_add(1, Ordering::Relaxed));
@@ -409,17 +403,19 @@ fn janela_nova(
     }
 }
 
+/// Aba nova na janela da barra que pediu
 #[tauri::command]
-async fn nova_aba(app: AppHandle, id: String, url: String, espaco: Option<String>, anonima: Option<bool>) -> Result<(), String> {
+async fn nova_aba(app: AppHandle, webview: Webview, id: String, url: String, espaco: Option<String>, anonima: Option<bool>) -> Result<(), String> {
     // O id vem da barra (ela ja guarda a aba antes dos primeiros eventos chegarem)
     if !id.starts_with("aba-") {
         return Err("id de aba invalido".into());
     }
     foto::reabrindo(&app, &id, &url);
-    criar_aba(&app, &id, &url, espaco.as_deref().unwrap_or(ESPACO_PADRAO), anonima.unwrap_or(false)).map(|_| ())
+    let janela = webview.window();
+    criar_aba(&app, &janela, &id, &url, espaco.as_deref().unwrap_or(ESPACO_PADRAO), anonima.unwrap_or(false)).map(|_| ())
 }
 
-fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) -> Result<Webview, String> {
+fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str, anonima: bool) -> Result<Webview, String> {
     // Pagina do app numa aba de outro espaco ou anonima: abre no ambiente padrao, fora do modo
     // anonimo (onde esta o localStorage da barra), e renasce no espaco/anonima quando sai para
     // um site (nativo::ligar_eventos)
@@ -428,8 +424,7 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
     let privada = anonima && !hospede;
     let pasta = pasta_do_espaco(app, if hospede { ESPACO_PADRAO } else { espaco })?;
     let url = Url::parse(url).map_err(|e| e.to_string())?;
-    let janela = app.get_window(JANELA).ok_or("janela principal nao existe")?;
-    let (app_popup, pasta_popup) = (app.clone(), pasta.clone());
+    let (app_popup, pasta_popup, id_popup) = (app.clone(), pasta.clone(), id.to_string());
     let mut builder = WebviewBuilder::new(id, WebviewUrl::External(url));
     if let Some(p) = pasta {
         builder = builder.data_directory(p);
@@ -460,7 +455,7 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
                 foto::carregou(w.app_handle(), &w); // aba reaberta da foto: rolagem de volta
             }
         })
-        .on_new_window(move |url, features| janela_nova(&app_popup, url, features, pasta_popup.clone(), privada, anonima));
+        .on_new_window(move |url, features| janela_nova(&app_popup, &id_popup, url, features, pasta_popup.clone(), privada, anonima));
     // Rede de seguranca: hospede saindo para um site por outro caminho que nao navegar_aba
     // (script da pagina). Cancela e renasce, mas o WebView2 ja mandou o pedido do documento com
     // os cookies do ambiente padrao: por isso a barra e as paginas do app usam navegar_aba.
@@ -489,7 +484,7 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
     } else {
         builder
     };
-    let (pos, tam) = area_abas(&janela);
+    let (pos, tam) = area_abas(janela);
     let webview = janela.add_child(builder, pos, tam).map_err(|e| e.to_string())?;
     if let (false, Some(p)) = (privada, raiz_extensoes(app)) {
         nativo::com_core(&webview, move |core| extensoes::sincronizar(&core, p, true));
@@ -497,7 +492,7 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
     nativo::ligar_eventos(&webview, privada, anonima, hospede);
     foto::anonima(app, id, anonima);
     // A barra cobre a janela inteira (recortada): fica sempre por cima das abas
-    if let Some(ui) = app.get_webview(UI) {
+    if let Some(ui) = app.get_webview(&janelas::barra(janela.label())) {
         nativo::trazer_para_frente(&ui);
     }
     Ok(webview)
@@ -507,6 +502,7 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
 /// outra, com o mesmo id, no ambiente do espaco. A barra nem percebe (so chegam eventos novos).
 pub async fn renascer_no_espaco(app: AppHandle, id: String, url: String, espaco: String, anonima: bool) {
     let Some(velha) = app.get_webview(&id) else { return };
+    let janela = velha.window();
     let visivel = !app.state::<Estado>().escondidas.lock().unwrap().contains_key(&id);
     app.state::<Estado>().frames.lock().unwrap().retain(|_, aba| *aba != id);
     let _ = velha.close();
@@ -517,11 +513,9 @@ pub async fn renascer_no_espaco(app: AppHandle, id: String, url: String, espaco:
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    match criar_aba(&app, &id, &url, &espaco, anonima) {
+    match criar_aba(&app, &janela, &id, &url, &espaco, anonima) {
         Ok(w) => {
-            if let Some(janela) = app.get_window(JANELA) {
-                ajustar_layout(&janela); // tela dividida: volta para a metade dela
-            }
+            ajustar_layout(&janela); // tela dividida: volta para a metade dela
             if visivel {
                 let _ = w.set_focus();
             } else {
@@ -554,17 +548,20 @@ async fn excluir_espaco(app: AppHandle, id: String) -> Result<(), String> {
 
 /// Mostra a aba `id` e esconde as outras. Com `divisao` que inclui `id`, a parceira aparece
 /// junto, cada uma numa metade.
+/// So mexe nas abas da janela da barra que pediu (a aba pode ter acabado de ir para outra janela)
 #[tauri::command]
-async fn ativar_aba(app: AppHandle, id: String, focar: bool, divisao: Option<Divisao>) -> Result<(), String> {
-    aba(&app, &id)?;
+async fn ativar_aba(app: AppHandle, webview: Webview, id: String, focar: bool, divisao: Option<Divisao>) -> Result<(), String> {
+    let janela = aba(&app, &id)?.window();
+    if janela.label() != webview.window().label() {
+        return Ok(());
+    }
     let divisao = divisao.filter(|d| d.esquerda != d.direita && (d.esquerda == id || d.direita == id));
     let parceira = match &divisao {
         Some(d) => Some(aba(&app, if d.esquerda == id { &d.direita } else { &d.esquerda })?.label().to_string()),
         None => None,
     };
-    let janela = app.get_window(JANELA).ok_or("janela principal nao existe")?;
     senhas::esconder_popup(&app);
-    *DIVISAO.lock().unwrap() = divisao;
+    janelas::mudar_layout(janela.label(), |l| l.divisao = divisao);
     ajustar_layout(&janela); // antes de mostrar: a parceira ja aparece na metade dela
     for w in janela.webviews() {
         if !w.label().starts_with("aba-") {
@@ -587,25 +584,30 @@ async fn ativar_aba(app: AppHandle, id: String, focar: bool, divisao: Option<Div
 /// `descartar`: so a pagina fecha (para liberar memoria); a aba continua na barra, com a foto
 #[tauri::command]
 async fn fechar_aba(app: AppHandle, id: String, descartar: Option<bool>) -> Result<(), String> {
-    aba(&app, &id)?.close().map_err(|e| e.to_string())?;
-    if descartar != Some(true) {
-        foto::esquecer(&app, &id);
-    }
-    let estado = app.state::<Estado>();
-    estado.escondidas.lock().unwrap().remove(&id);
-    estado.bloqueados.lock().unwrap().remove(&id);
-    estado.hospedes.lock().unwrap().remove(&id);
-    estado.frames.lock().unwrap().retain(|_, aba| *aba != id);
-    senhas::esquecer_aba(&app, &id);
-    traducao::esquecer_aba(&app, &id);
-    let restantes = app
-        .get_window(JANELA)
-        .map(|j| j.webviews().iter().filter(|w| w.label().starts_with("aba-") && w.label() != id).count())
-        .unwrap_or(0);
-    if restantes == 0 {
-        app.exit(0); // nao sobrou aba
+    let w = aba(&app, &id)?;
+    let janela = w.window();
+    w.close().map_err(|e| e.to_string())?;
+    let descartar = descartar == Some(true);
+    esquecer_aba(&app, &id, !descartar);
+    let restantes = janela.webviews().iter().filter(|w| w.label().starts_with("aba-") && w.label() != id).count();
+    if restantes == 0 && !descartar {
+        let _ = janela.close(); // nao sobrou aba: a janela fecha (a ultima fecha o navegador)
     }
     Ok(())
+}
+
+/// Aba fechada (ou descartada, `foto` = false: a foto fica para a volta): esquece o que era dela
+pub fn esquecer_aba(app: &AppHandle, id: &str, foto: bool) {
+    if foto {
+        foto::esquecer(app, id);
+    }
+    let estado = app.state::<Estado>();
+    estado.escondidas.lock().unwrap().remove(id);
+    estado.bloqueados.lock().unwrap().remove(id);
+    estado.hospedes.lock().unwrap().remove(id);
+    estado.frames.lock().unwrap().retain(|_, aba| aba != id);
+    senhas::esquecer_aba(app, id);
+    traducao::esquecer_aba(app, id);
 }
 
 #[tauri::command]
@@ -700,23 +702,29 @@ async fn zoom(app: AppHandle, id: String, passo: i32) -> Result<(), String> {
 
 /// Arrastando a divisoria da tela dividida: so muda a proporcao (as abas continuam as mesmas).
 #[tauri::command]
-async fn ajustar_divisao(app: AppHandle, proporcao: f64) -> Result<(), String> {
-    if let Some(d) = DIVISAO.lock().unwrap().as_mut() {
-        d.proporcao = proporcao_valida(proporcao);
-    }
-    ajustar_layout(&app.get_window(JANELA).ok_or("janela principal nao existe")?);
+async fn ajustar_divisao(webview: Webview, proporcao: f64) -> Result<(), String> {
+    let janela = webview.window();
+    janelas::mudar_layout(janela.label(), |l| {
+        if let Some(d) = l.divisao.as_mut() {
+            d.proporcao = proporcao_valida(proporcao);
+        }
+    });
+    ajustar_layout(&janela);
     Ok(())
 }
 
 /// Formato da barra: `topo` = altura da faixa de cima, `lateral` = largura da coluna de abas
 /// (0 = abas em cima), `extra` = quanto a faixa cresce por cima da aba (lista aberta).
 #[tauri::command]
-async fn layout_barra(app: AppHandle, topo: u32, lateral: u32, extra: u32) -> Result<(), String> {
-    TOPO.store(topo.min(200), Ordering::Relaxed);
-    LATERAL.store(lateral.min(600), Ordering::Relaxed);
-    // Menu do botao direito na coluna de abas pode abrir bem embaixo: a faixa cresce ate ele
-    EXTRA_BARRA.store(extra.min(4000), Ordering::Relaxed);
-    ajustar_layout(&app.get_window(JANELA).ok_or("janela principal nao existe")?);
+async fn layout_barra(webview: Webview, topo: u32, lateral: u32, extra: u32) -> Result<(), String> {
+    let janela = webview.window();
+    janelas::mudar_layout(janela.label(), |l| {
+        l.topo = topo.min(200);
+        l.lateral = lateral.min(600);
+        // Menu do botao direito na coluna de abas pode abrir bem embaixo: a faixa cresce ate ele
+        l.extra = extra.min(4000);
+    });
+    ajustar_layout(&janela);
     Ok(())
 }
 
@@ -799,7 +807,7 @@ fn configurar(bloquear: bool, dormir_min: u32, confirmar_senha: bool, fachadas: 
 
 #[tauri::command]
 async fn memoria(app: AppHandle) -> Result<memoria::Memoria, String> {
-    let ui = app.get_webview(UI).ok_or("barra nao existe")?;
+    let ui = janelas::barra_principal(&app).ok_or("barra nao existe")?;
     let frames = app.state::<Estado>().frames.lock().unwrap().clone();
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<memoria::Memoria, String>>();
     ui.with_webview(move |pw| unsafe {
@@ -834,16 +842,25 @@ fn main() {
     let pasta = std::env::current_dir().unwrap_or_default();
     let mut builder = tauri::Builder::default();
     // Uma instancia so (a janela anonima e outro processo e fica de fora): abrir o Kestrel de
-    // novo, ou um link de outro programa, vai para a janela que ja esta aberta. O perfil de teste
+    // novo, ou um link de outro programa, vai para a ultima janela com foco. O perfil de teste
     // (so no build de desenvolvimento) tambem fica de fora: roda ao lado do Kestrel aberto.
     if !anonima && perfil_de_teste().is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, pasta| {
-            if let Some(janela) = app.get_window(JANELA) {
-                let _ = janela.unminimize();
-                let _ = janela.set_focus();
+            // Ctrl+N na janela anonima: janela nova aqui
+            if args.iter().any(|a| a == janelas::ARG_NOVA_JANELA) {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Ok(j) = janelas::abrir(&app, serde_json::json!({})) {
+                        let _ = j.set_focus();
+                    }
+                });
+                return;
             }
+            let Some(janela) = janelas::focada(app) else { return };
+            let _ = janela.unminimize();
+            let _ = janela.set_focus();
             for url in padrao::enderecos_dos_argumentos(&args, std::path::Path::new(&pasta)) {
-                let _ = app.emit_to(UI, "abrir-aba", AbrirAba { url, anonima: false });
+                let _ = app.emit_to(janelas::barra(janela.label()).as_str(), "abrir-aba", AbrirAba { url, anonima: false });
             }
         }));
     }
@@ -908,37 +925,15 @@ fn main() {
             sincronia::sincronia_desligar,
             sincronia::sincronia_agora,
             sincronia::sincronia_abrir_pasta,
-            sincronia::abrir_sincronia
+            sincronia::abrir_sincronia,
+            janelas::nova_janela,
+            janelas::dados_da_janela,
+            janelas::sou_principal,
+            janelas::destacar_aba,
+            janelas::arrastar_janela
         ])
         .setup(|app| {
-            let janela = WindowBuilder::new(app, JANELA)
-                .title("Kestrel")
-                .inner_size(1280.0, 800.0)
-                .min_inner_size(480.0, 320.0)
-                .decorations(false)
-                // Mica do Windows 11: a barra (transparente) fica fosca com a cor do papel de parede
-                .transparent(true)
-                .effects(tauri::utils::config::WindowEffectsConfig {
-                    effects: vec![tauri::window::Effect::Mica],
-                    ..Default::default()
-                })
-                .center()
-                .build()?;
-            let mut barra = WebviewBuilder::new(UI, WebviewUrl::App("index.html".into()))
-                .transparent(true)
-                .browser_extensions_enabled(true); // igual as abas (mesma pasta do WebView2)
-            if std::env::args().any(|a| a == ARG_ANONIMA) {
-                barra = barra.initialization_script("window.navegadorAnonima = true;");
-            }
-            if let Some(p) = perfil_de_teste() {
-                barra = barra.data_directory(p);
-            }
-            janela.add_child(
-                barra,
-                LogicalPosition::new(0.0, 0.0),
-                tamanho(&janela),
-            )?;
-            ajustar_layout(&janela); // recorta a barra antes da primeira aba aparecer
+            janelas::criar(app.handle(), janelas::PRIMEIRA, None, None)?;
             // Bloqueio: motor do Brave com as listas (a janela anonima so usa o que a normal baixou)
             if let Some(p) = pasta_bloqueio(app.handle()) {
                 bloqueio::iniciar(p, !std::env::args().any(|a| a == ARG_ANONIMA));
@@ -960,12 +955,6 @@ fn main() {
                     });
                 }
             }
-            let (j, app_) = (janela.clone(), app.handle().clone());
-            janela.on_window_event(move |e| match e {
-                WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => ajustar_layout(&j),
-                WindowEvent::Destroyed => app_.exit(0), // fecha popups que ficaram abertos
-                _ => {}
-            });
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use crate::{senhas, UI};
+use crate::{janelas, senhas};
 
 pub const JANELA: &str = "sincronia";
 /// Na pasta: o sal e a prova da senha de sincronizacao (igual para todos os computadores)
@@ -302,7 +302,7 @@ fn estado_atual(app: &AppHandle) -> Estado {
 
 fn avisar(app: &AppHandle) {
     let e = estado_atual(app);
-    let _ = app.emit_to(UI, "sincronia-estado", e.clone());
+    janelas::emitir_na_principal(&app, "sincronia-estado", e.clone());
     let _ = app.emit_to(JANELA, "sincronia-estado", e);
 }
 
@@ -310,7 +310,7 @@ fn avisar(app: &AppHandle) {
 /// que veio de outro computador tambem passa aqui: a rodada seguinte nao acha nada novo e para.
 pub fn senhas_mudaram(app: &AppHandle) {
     if app.try_state::<Sincronia>().is_some_and(|s| s.config.lock().unwrap().is_some()) {
-        let _ = app.emit_to(UI, "sincronia-mudou", ());
+        janelas::emitir_na_principal(&app, "sincronia-mudou", ());
     }
 }
 
@@ -579,7 +579,7 @@ pub async fn sincronia_ligar(app: AppHandle, window: tauri::Window, pasta: Strin
     reiniciar(&app);
     gravar_config(&app, Some(c))?;
     avisar(&app);
-    let _ = app.emit_to(UI, "sincronia-agora", ());
+    janelas::emitir_na_principal(&app, "sincronia-agora", ());
     Ok(estado_atual(&app))
 }
 
@@ -603,7 +603,7 @@ pub async fn sincronia_tipos(app: AppHandle, window: tauri::Window, tipos: Tipos
     // Os outros computadores voltam inteiros (um tipo religado precisa de tudo de novo)
     reiniciar(&app);
     avisar(&app);
-    let _ = app.emit_to(UI, "sincronia-agora", ());
+    janelas::emitir_na_principal(&app, "sincronia-agora", ());
     Ok(estado_atual(&app))
 }
 
@@ -624,7 +624,7 @@ pub async fn sincronia_desligar(app: AppHandle) -> Result<Estado, String> {
 /// "Sincronizar agora" na janela: a barra faz a rodada (ela tem os favoritos e o historico)
 #[tauri::command]
 pub async fn sincronia_agora(app: AppHandle) {
-    let _ = app.emit_to(UI, "sincronia-agora", ());
+    janelas::emitir_na_principal(&app, "sincronia-agora", ());
 }
 
 #[tauri::command]
@@ -639,7 +639,7 @@ pub async fn abrir_sincronia(app: AppHandle) -> Result<(), String> {
         let _ = j.unminimize();
         return j.set_focus().map_err(|e| e.to_string());
     }
-    let claro = app.get_window(crate::JANELA).and_then(|j| j.theme().ok()) == Some(tauri::Theme::Light);
+    let claro = janelas::principal(&app).and_then(|j| j.theme().ok()) == Some(tauri::Theme::Light);
     let mut janela = WebviewWindowBuilder::new(&app, JANELA, WebviewUrl::App("sincronia.html".into()));
     if let Some(p) = crate::pasta_do_espaco(&app, crate::ESPACO_PADRAO)? {
         janela = janela.data_directory(p); // so no teste (NAVEGADOR_PERFIL)

@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "ui",
-  "description": "So a barra do navegador (webview 'ui'). As abas nao tem permissao nenhuma.",
-  "webviews": ["ui"],
+  "description": "So as barras do navegador (webview 'ui' e 'ui-N' das outras janelas). As abas nao tem permissao nenhuma.",
+  "webviews": ["ui", "ui-*"],
   "permissions": [
     "core:event:default",
     "core:window:allow-minimize",
@@ -38,6 +38,11 @@
     "allow-sincronia-estado",
     "allow-excluir-espaco",
     "allow-configurar",
+    "allow-nova-janela",
+    "allow-dados-da-janela",
+    "allow-sou-principal",
+    "allow-destacar-aba",
+    "allow-arrastar-janela",
     "allow-definir-tema",
     "allow-janela-anonima",
     "allow-cancelar-download",

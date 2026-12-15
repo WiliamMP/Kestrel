@@ -2,7 +2,7 @@
 
 O que o navegador já faz e onde fica no código. Atualize esta lista a cada recurso novo ou removido.
 
-Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do Edge). A janela tem uma webview para a barra (`ui`, React em `src/App.tsx`) e uma webview por aba (`aba-N`), criadas em `src-tauri/src/main.rs`.
+Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do Edge). Cada janela tem uma webview para a barra (React em `src/App.tsx`) e uma webview por aba. A primeira janela é `main`, com a barra `ui` e as abas `aba-N`; as outras são `janela-N`, com a barra `ui-N` e as abas `aba-jN-M`. As janelas nascem em `src-tauri/src/janelas.rs`, e as abas em `src-tauri/src/main.rs`.
 
 ## Abas e janelas
 
@@ -16,8 +16,10 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 - **Abas em foto** (liberar memória): ao sair de uma aba, o Kestrel tira uma foto dela (enquanto ela ainda está por baixo da aba nova) e guarda a rolagem. Fora de vista pelo tempo das Configurações (5 min por padrão), a página fecha e devolve toda a memória (uma aba escondida passa de 70–220 MB para a foto, ~0,2 MB). Ao voltar, a foto aparece na hora, a página reabre por baixo no mesmo ponto e a foto some quando ela carrega. Aba tocando som não fecha; com algo digitado pela pessoa, só dorme (suspensa). A foto também vai para o disco (menos das abas anônimas): ao abrir o navegador, as abas da sessão anterior aparecem na hora pela foto e voltam no mesmo ponto. Ficam só as fotos das abas da sessão, por até 7 dias; "Limpar dados" com o cache apaga todas. (`foto.rs`, `foto.js`, `nativo.rs`)
 - **Memória apertada**: a cada 15 s o Kestrel olha a memória do Windows; com 85% ou mais em uso, as abas escondidas há pelo menos 30 s liberam a memória na hora (com foto, a página fecha; sem foto ou com algo digitado, dorme), sem esperar o tempo das Configurações. Com "Nunca" nas Configurações, não mexe. (`pressao.rs`, `nativo.rs`)
 - **Prévia da aba**: parando o mouse numa aba, aparece um cartão com o título, o site, o estado (memória, dormindo, memória liberada) e a foto da página. Com um cartão aberto, o da aba vizinha aparece na hora. (`App.tsx`, `foto.rs`)
-- **Sessão**: ao abrir, continua de onde parou ou abre uma nova aba (Configurações). As abas restauradas só carregam quando clicadas. (`App.tsx`)
-- **Aba e janela anônimas** (InPrivate): nada fica guardado. Ctrl+Shift+N abre a janela anônima.
+- **Várias janelas** (Ctrl+N, menu ⋮, paleta): todas no mesmo processo e no mesmo perfil. A barra da janela mais antiga é a "principal": ela cuida da sincronização, da atualização e dos pedidos das páginas do navegador. Quando essa janela fecha, a próxima assume. Fechar a última janela fecha o navegador. (`janelas.rs`, `janelas.ts`)
+- **Destacar aba como no Chrome**: arrastar uma aba para fora da faixa (40 px) abre uma janela nova com ela, presa ao mouse até soltar. A página não recarrega: a mesma webview muda de janela. Soltar sobre a faixa de abas (ou a coluna lateral) de outra janela junta a aba ali, no ponto onde soltou. Uma janela de uma aba só é arrastada inteira e se junta do mesmo jeito. (`destacar_aba`, `arrastar_janela` e `juntar` no `janelas.rs`)
+- **Sessão**: ao abrir, continua de onde parou ou abre uma nova aba (Configurações). As abas restauradas só carregam quando clicadas. Cada janela guarda a própria sessão (`sessao` e `sessao:janela-N`), e ao abrir todas as janelas voltam. Fechar uma janela pelo X, com outras abertas, esquece a sessão dela. (`App.tsx`)
+- **Aba e janela anônimas** (InPrivate): nada fica guardado. Ctrl+Shift+N abre a janela anônima; nela, o Ctrl+N abre outra janela anônima.
 - **Popups e janelas abertas pelos sites** abrem em janela própria, no mesmo perfil da aba. (`janela_nova` no `main.rs`)
 - **Navegador padrão do Windows**: o Kestrel instalado se registra como navegador ao abrir; nas Configurações aparece se ele é o padrão e o botão "Tornar padrão" abre a tela do Windows para escolher. Links de outros programas e arquivos .html abertos pelo Explorer viram aba nova; com o Kestrel já aberto, vão para a janela dele (uma instância só; a janela anônima fica de fora). O desinstalador apaga o registro. (`padrao.rs`, `padrao.ts`, `windows/hooks.nsh`)
 - **Memória por aba**: mostra quanto cada aba gasta. (`memoria.rs`)

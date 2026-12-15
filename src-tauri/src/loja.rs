@@ -203,7 +203,8 @@ pub async fn instalar_da_loja(app: AppHandle, id: String, aba: Option<String>) -
     let _ = fs::remove_dir_all(&pasta); // sobra de uma instalacao que nao terminou
     fs::rename(&trabalho, &pasta).map_err(|e| e.to_string())?;
     let extensao = extensoes::ler(&pasta).ok_or("a extensão baixada não tem manifest.json válido")?;
-    let webviews = [Some(crate::UI.to_string()), aba].into_iter().flatten().filter_map(|l| app.get_webview(&l));
+    let barra = crate::janelas::barra_principal(&app).map(|b| b.label().to_string());
+    let webviews = [barra, aba].into_iter().flatten().filter_map(|l| app.get_webview(&l));
     for w in webviews {
         let raiz = raiz.clone();
         crate::nativo::com_core(&w, move |core| extensoes::sincronizar(&core, raiz, true));

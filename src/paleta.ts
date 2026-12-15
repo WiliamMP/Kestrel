@@ -19,6 +19,7 @@ export const ACOES = [
   { alvo: "silenciar-aba", titulo: "Silenciar ou ativar o som da aba", detalhe: "Também no alto-falante da aba tocando som" },
   { alvo: "limpar-dados", titulo: "Limpar dados de navegação", detalhe: "Ctrl+Shift+Del" },
   { alvo: "aba-anonima", titulo: "Nova aba anônima", detalhe: "Não guarda histórico, cookies nem senhas" },
+  { alvo: "nova-janela", titulo: "Nova janela", detalhe: "Ctrl+N" },
   { alvo: "janela-anonima", titulo: "Nova janela anônima", detalhe: "Ctrl+Shift+N" },
   { alvo: "abas-laterais", titulo: "Abas na lateral", detalhe: "Coluna à esquerda (de novo: volta para cima)" },
   { alvo: "dividir", titulo: "Dividir a tela", detalhe: "Duas abas lado a lado (de novo: volta para uma)" },

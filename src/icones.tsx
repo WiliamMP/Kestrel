@@ -109,6 +109,13 @@ export const Dividir = () => (
     <path d="M8 2.8v10.4" />
   </svg>
 );
+/** Janela com a barra em cima (Nova janela) */
+export const Janela = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.4}>
+    <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" />
+    <path d="M1.8 5.8h12.4" />
+  </svg>
+);
 export const Lateral = () => (
   <svg {...svg} width={14} height={14} strokeWidth={1.4}>
     <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" />

@@ -12,14 +12,14 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::AppHandle;
 use webview2_com::{
     take_pwstr, GetNonDefaultPermissionSettingsCompletedHandler, Microsoft::Web::WebView2::Win32::*,
     PermissionRequestedEventHandler, SetPermissionStateCompletedHandler,
 };
 use windows::core::{Interface, HSTRING, PWSTR};
 
-use crate::{nativo, ESPACO_PADRAO, UI};
+use crate::{janelas, nativo, ESPACO_PADRAO};
 
 /// Tipos que a barra pergunta (os outros ficam com o WebView2: autoplay, por exemplo)
 const TIPOS: [(COREWEBVIEW2_PERMISSION_KIND, &str); 11] = [
@@ -87,7 +87,7 @@ pub fn ligar(app: &AppHandle, core: &ICoreWebView2, aba: &str) {
                 let adiado = args.GetDeferral()?;
                 let pedido = PROXIMO.fetch_add(1, Ordering::Relaxed);
                 PENDENTES.lock().unwrap().get_or_insert_with(HashMap::new).insert(pedido, Pendente { args, adiado });
-                let _ = app.emit_to(UI, "permissao", Pedido { pedido, aba: aba.clone(), origem, tipo });
+                janelas::emitir_na_aba(&app, &aba, "permissao", Pedido { pedido, aba: aba.clone(), origem, tipo });
                 Ok(())
             })),
             &mut token,
@@ -134,7 +134,7 @@ async fn com_perfil<T: Send + 'static>(
     f: impl FnOnce(ICoreWebView2Profile4, mpsc::Sender<T>) + Send + 'static,
 ) -> Result<T, String> {
     let (webview, temporaria) = if espaco == ESPACO_PADRAO {
-        (app.get_webview(UI).ok_or("barra nao existe")?, false)
+        (janelas::barra_principal(app).ok_or("barra nao existe")?, false)
     } else {
         (crate::limpeza::webview_do_espaco(app, espaco)?, true)
     };

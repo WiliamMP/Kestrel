@@ -15,11 +15,11 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, Webview};
+use tauri::{AppHandle, Manager, Webview};
 use webview2_com::ExecuteScriptCompletedHandler;
 use windows::core::HSTRING;
 
-use crate::{nativo, UI};
+use crate::{janelas, nativo};
 
 pub const SCRIPT: &str = include_str!("foto.js");
 const ESTADO_JS: &str = "JSON.stringify({ x: scrollX, y: scrollY, digitou: window.__kestrelDigitou === true })";
@@ -149,14 +149,22 @@ pub struct AbaDaSessao {
 }
 
 /// A barra restaurou a sessao: cada aba fica com a foto do endereco dela; o resto da pasta
-/// (abas fechadas, fotos velhas) e apagado.
+/// (abas fechadas, fotos velhas) e apagado, menos as fotos dos enderecos em `manter` (as abas
+/// das outras janelas, que reabrem logo depois). `juntar`: janela reaberta depois da primeira,
+/// so acrescenta as abas dela.
 #[tauri::command]
-pub async fn fotos_da_sessao(app: AppHandle, abas: Vec<AbaDaSessao>) {
+pub async fn fotos_da_sessao(app: AppHandle, abas: Vec<AbaDaSessao>, manter: Option<Vec<String>>, juntar: Option<bool>) {
     let estado = app.state::<Fotos>();
     let Some(pasta) = estado.pasta.lock().unwrap().clone() else { return };
     let mut no_disco: HashMap<String, PathBuf> =
         abas.into_iter().map(|a| (a.id, pasta.join(arquivo_do_endereco(&a.url)))).collect();
-    let manter: HashSet<PathBuf> = no_disco.values().cloned().collect();
+    if juntar == Some(true) {
+        no_disco.retain(|_, a| a.exists());
+        estado.no_disco.lock().unwrap().extend(no_disco);
+        return;
+    }
+    let outras = manter.unwrap_or_default().into_iter().map(|u| pasta.join(arquivo_do_endereco(&u)));
+    let manter: HashSet<PathBuf> = no_disco.values().cloned().chain(outras).collect();
     for e in std::fs::read_dir(&pasta).into_iter().flatten().flatten() {
         let p = e.path();
         let velha = e.metadata().and_then(|m| m.modified()).map_or(true, |t| t.elapsed().unwrap_or_default() > VALIDADE_NO_DISCO);
@@ -267,7 +275,7 @@ pub fn carregou(app: &AppHandle, w: &Webview) {
     tauri::async_runtime::spawn(async move {
         // Um quadro para a rolagem aparecer antes da foto sair
         tokio::time::sleep(Duration::from_millis(120)).await;
-        let _ = a.emit_to(UI, "foto-pronta", id);
+        janelas::emitir_na_aba(&a, &id.clone(), "foto-pronta", id);
     });
 }
 
