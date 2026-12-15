@@ -145,6 +145,27 @@ pub(crate) fn emitir_parcial(app: &AppHandle, id: &str, f: impl FnOnce(&mut Esta
 /// Liga os eventos nativos de uma aba recem-criada.
 /// `hospede`: aba de espaco/anonima mostrando pagina do app no ambiente padrao (criar_aba).
 /// `privada`: InPrivate de fato; `anonima`: a aba e anonima (hospede anonima nao e privada).
+/// Passa o pedido pelo motor de bloqueio (bloqueio.rs) com o tipo e a pagina da aba
+fn pedido_bloqueado(
+    wv: Option<ICoreWebView2>,
+    args: &ICoreWebView2WebResourceRequestedEventArgs,
+    uri: &str,
+    navegando: &std::sync::Mutex<String>,
+) -> windows::core::Result<bool> {
+    let mut contexto = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+    unsafe { args.ResourceContext(&mut contexto)? };
+    let principal = contexto == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && *navegando.lock().unwrap() == uri;
+    let pagina = match (principal, wv) {
+        (false, Some(wv)) => {
+            let mut fonte = PWSTR::null();
+            unsafe { wv.Source(&mut fonte)? };
+            take_pwstr(fonte)
+        }
+        _ => uri.to_owned(),
+    };
+    Ok(bloqueio::bloquear(uri, &pagina, bloqueio::tipo(contexto, principal)))
+}
+
 pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: bool) {
     let app = webview.app_handle().clone();
     let id = webview.label().to_string();
@@ -220,7 +241,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
         // Login enviado na pagina (script de captura): a origem vem do WebView2, nao da mensagem
         let (a, i) = (app.clone(), id.clone());
         let _ = core.add_WebMessageReceived(
-            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+            &WebMessageReceivedEventHandler::create(Box::new(move |wv, args| {
                 if let Some(args) = args {
                     let (mut fonte, mut texto) = (PWSTR::null(), PWSTR::null());
                     args.Source(&mut fonte)?;
@@ -233,6 +254,13 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                                 let _ = a.emit_to(UI, "abrir-aba", crate::AbrirAba { url, anonima });
                             } else {
                                 let _ = crate::navegar_aba(&a, &i, &url);
+                            }
+                            return Ok(());
+                        }
+                        // Esconder anuncios (cosmetico.js): a resposta volta como mensagem para a pagina
+                        if let Some(resposta) = bloqueio::responder(&fonte, &texto, crate::BLOQUEAR.load(Ordering::Relaxed)) {
+                            if let (Some(wv), Some(json), false) = (wv, resposta, crate::pagina_do_app(&fonte)) {
+                                wv.PostWebMessageAsJson(&HSTRING::from(json))?;
                             }
                             return Ok(());
                         }
@@ -325,9 +353,12 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                 let _ = core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
             }
         }
-        let (a, i) = (app.clone(), id.clone());
+        // Endereco da navegacao da pagina (NavigationStarting, inclusive redirecionamentos): o
+        // documento com esse endereco e a pagina; outro documento e iframe
+        let navegando = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let (a, i, nav) = (app.clone(), id.clone(), navegando.clone());
         let _ = core.add_WebResourceRequested(
-            &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+            &WebResourceRequestedEventHandler::create(Box::new(move |wv, args| {
                 let Some(args) = args else { return Ok(()) };
                 let (requisicao, mut uri) = (args.Request()?, PWSTR::null());
                 requisicao.Uri(&mut uri)?;
@@ -338,7 +369,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                     let resposta = ambiente.CreateWebResourceResponse(None::<&IStream>, 403, w!("Fora do espaco"), w!(""))?;
                     return args.SetResponse(&resposta);
                 }
-                if crate::BLOQUEAR.load(Ordering::Relaxed) && bloqueio::url_bloqueada(&uri) {
+                if crate::BLOQUEAR.load(Ordering::Relaxed) && pedido_bloqueado(wv, &args, &uri, &nav)? {
                     let resposta =
                         ambiente.CreateWebResourceResponse(None::<&IStream>, 403, w!("Bloqueado"), w!(""))?;
                     args.SetResponse(&resposta)?;
@@ -359,7 +390,12 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
         // Pagina nova zera o contador de bloqueados
         let (a, i) = (app.clone(), id.clone());
         let _ = core.add_NavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(move |_, _| {
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut uri = PWSTR::null();
+                    args.Uri(&mut uri)?;
+                    *navegando.lock().unwrap() = take_pwstr(uri);
+                }
                 a.state::<Estado>().bloqueados.lock().unwrap().insert(i.clone(), 0);
                 senhas::esconder_popup(&a);
                 crate::traducao::pagina_nova(&a, &i);

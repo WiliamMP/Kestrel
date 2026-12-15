@@ -44,6 +44,8 @@ const JANELA_SENHAS: &str = "senhas";
 pub const POPUP: &str = "senha-popup";
 /// Depois de passar no Windows Hello, mostrar/copiar nao pergunta de novo por esse tempo
 const VERIFICACAO_VALE: Duration = Duration::from_secs(5 * 60);
+/// Preencher a senha no site pede o Windows Hello ou a senha do Windows (Configuracoes)
+pub static CONFIRMAR_PREENCHER: AtomicBool = AtomicBool::new(true);
 /// Campo maior que isso nao e usuario nem senha (pagina mandando lixo)
 const TAMANHO_MAXIMO: usize = 1024;
 
@@ -426,9 +428,10 @@ fn com_contas<R>(app: &AppHandle, gravar: bool, f: impl FnOnce(&mut Vec<Conta>) 
 
 // ---------- Windows Hello ----------
 
-/// Confirma que e o dono do Windows antes de mostrar uma senha, como o Chrome: Windows Hello
-/// (PIN/digital) se estiver configurado, senao a senha do Windows. Vale por alguns minutos.
-async fn verificar(app: &AppHandle, janela: &tauri::Window) -> Result<(), String> {
+/// Confirma que e o dono do Windows antes de mostrar ou preencher uma senha, como o Chrome:
+/// Windows Hello (PIN/digital) se estiver configurado, senao a senha do Windows. Vale por alguns
+/// minutos. `para`: o que vai acontecer ("ver a senha salva").
+async fn verificar(app: &AppHandle, janela: &tauri::Window, para: &'static str) -> Result<(), String> {
     if let Some(t) = *app.state::<Cofre>().verificado.lock().unwrap() {
         if t.elapsed() < VERIFICACAO_VALE {
             return Ok(());
@@ -443,7 +446,7 @@ async fn verificar(app: &AppHandle, janela: &tauri::Window) -> Result<(), String
     .await
     .unwrap_or(false);
     if !tem_hello {
-        return match tauri::async_runtime::spawn_blocking(move || pedir_senha_windows(hwnd)).await.map_err(|e| e.to_string())?? {
+        return match tauri::async_runtime::spawn_blocking(move || pedir_senha_windows(hwnd, para)).await.map_err(|e| e.to_string())?? {
             true => {
                 *app.state::<Cofre>().verificado.lock().unwrap() = Some(Instant::now());
                 Ok(())
@@ -454,7 +457,7 @@ async fn verificar(app: &AppHandle, janela: &tauri::Window) -> Result<(), String
     let r = tauri::async_runtime::spawn_blocking(move || -> Result<UserConsentVerificationResult, String> {
         let interop = windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>().map_err(|e| e.to_string())?;
         let op: IAsyncOperation<UserConsentVerificationResult> = unsafe {
-            interop.RequestVerificationForWindowAsync(HWND(hwnd as _), &HSTRING::from("Confirme que é você para ver a senha"))
+            interop.RequestVerificationForWindowAsync(HWND(hwnd as _), &HSTRING::from(format!("Confirme que é você para {para}")))
         }
         .map_err(|e| e.to_string())?;
         op.get().map_err(|e| e.to_string())
@@ -476,8 +479,8 @@ async fn verificar(app: &AppHandle, janela: &tauri::Window) -> Result<(), String
 
 /// Janela "Seguranca do Windows" com a conta atual; o proprio Windows confere a senha (LogonUser).
 /// Senha errada pede de novo mostrando o erro. true = conferiu, false = cancelou.
-fn pedir_senha_windows(hwnd: isize) -> Result<bool, String> {
-    let mensagem = HSTRING::from("Digite a senha do Windows para ver a senha salva.");
+fn pedir_senha_windows(hwnd: isize, para: &str) -> Result<bool, String> {
+    let mensagem = HSTRING::from(format!("Digite a senha do Windows para {para}."));
     let titulo = HSTRING::from("Kestrel");
     let info = CREDUI_INFOW {
         cbSize: size_of::<CREDUI_INFOW>() as u32,
@@ -753,6 +756,19 @@ pub async fn preencher(app: AppHandle, id: String, conta: String) -> Result<(), 
     })?
     .ok_or("conta nao e deste site")?;
     let w = aba(&app, &id)?;
+    if CONFIRMAR_PREENCHER.load(Ordering::Relaxed) {
+        // A lista sai da frente da janela do Windows
+        esconder_popup(&app);
+        let janela = app.get_window(JANELA).ok_or("janela nao existe")?;
+        if let Err(e) = verificar(&app, &janela, "preencher a senha").await {
+            let _ = w.set_focus();
+            return Err(e);
+        }
+        // A aba pode ter ido para outro site enquanto a janela do Windows estava aberta
+        if origem_da_aba(&app, &id)? != origem {
+            return Err("a página mudou".into());
+        }
+    }
     nativo::com_core(&w, move |core| unsafe {
         let _ = core.ExecuteScript(&HSTRING::from(script), &ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(()))));
     });
@@ -829,7 +845,7 @@ pub async fn listar_senhas(app: AppHandle) -> Result<Vec<Resumo>, String> {
 
 #[tauri::command]
 pub async fn revelar_senha(app: AppHandle, window: tauri::Window, id: String) -> Result<String, String> {
-    verificar(&app, &window).await?;
+    verificar(&app, &window, "ver a senha salva").await?;
     com_contas(&app, false, |c| c.iter().find(|x| x.id == id).map(|x| x.senha.clone()))?.ok_or_else(|| "conta nao existe".into())
 }
 

@@ -109,6 +109,15 @@ pub fn raiz_extensoes(app: &AppHandle) -> Option<PathBuf> {
     Some(base.join("extensoes"))
 }
 
+/// Listas de bloqueio baixadas e o motor montado (bloqueio.rs)
+fn pasta_bloqueio(app: &AppHandle) -> Option<PathBuf> {
+    let base = match perfil_de_teste() {
+        Some(p) => p,
+        None => app.path().app_local_data_dir().ok()?,
+    };
+    Some(base.join("bloqueio"))
+}
+
 /// Pasta de dados do WebView2 do espaco (None = a padrao). Cada pasta e um ambiente com
 /// cookies, logins e cache proprios.
 pub fn pasta_do_espaco(app: &AppHandle, espaco: &str) -> Result<Option<PathBuf>, String> {
@@ -422,6 +431,7 @@ fn criar_aba(app: &AppHandle, id: &str, url: &str, espaco: &str, anonima: bool) 
         .initialization_script(include_str!("idioma.js")) // a barra oferece traduzir
         .initialization_script(leitura::SCRIPT_LEGIVEL) // a barra oferece o modo leitura
         .initialization_script(pip::SCRIPT_VIDEO) // a barra oferece o picture-in-picture
+        .initialization_script(include_str!("cosmetico.js")) // esconde os espacos de anuncio (bloqueio.rs)
         .on_document_title_changed(|w, titulo| {
             emitir(w.app_handle(), EstadoAba { id: w.label().into(), titulo: Some(titulo), ..Default::default() });
         })
@@ -709,8 +719,9 @@ fn janela_anonima() -> Result<(), String> {
 }
 
 #[tauri::command]
-fn configurar(bloquear: bool, dormir_min: u32) {
+fn configurar(bloquear: bool, dormir_min: u32, confirmar_senha: bool) {
     BLOQUEAR.store(bloquear, Ordering::Relaxed);
+    senhas::CONFIRMAR_PREENCHER.store(confirmar_senha, Ordering::Relaxed);
     DORMIR_MIN.store(dormir_min.min(24 * 60), Ordering::Relaxed);
 }
 
@@ -838,6 +849,10 @@ fn main() {
                 tamanho(&janela),
             )?;
             ajustar_layout(&janela); // recorta a barra antes da primeira aba aparecer
+            // Bloqueio: motor do Brave com as listas (a janela anonima so usa o que a normal baixou)
+            if let Some(p) = pasta_bloqueio(app.handle()) {
+                bloqueio::iniciar(p, !std::env::args().any(|a| a == ARG_ANONIMA));
+            }
             // Extensoes da Chrome Web Store: versao nova sozinha (a janela anonima deixa para a normal)
             if !std::env::args().any(|a| a == ARG_ANONIMA) {
                 loja::agendar_atualizacoes(app.handle().clone());

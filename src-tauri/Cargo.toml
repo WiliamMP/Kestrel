@@ -27,6 +27,9 @@ ring = "0.17"
 png = "0.17"
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tokio = { version = "1", features = ["sync", "time"] }
+# Bloqueio de anuncios: motor do Brave (listas EasyList etc., bloqueio.rs). Sem "single-thread":
+# o motor fica entre as threads (Send + Sync)
+adblock = { version = "0.13.7", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 # Mesmas versoes que o wry do tauri usa: acesso direto ao WebView2 de cada aba
 webview2-com = "0.38.2"
 windows = { version = "0.61.3", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_System_Com", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Security_Cryptography", "Win32_System_WinRT", "Win32_Security_Credentials", "Win32_Graphics_Gdi", "Security_Credentials_UI", "Foundation", "Win32_System_Registry", "Win32_UI_Shell", "Win32_System_LibraryLoader"] }

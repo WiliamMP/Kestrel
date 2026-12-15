@@ -19,6 +19,7 @@ const busca = $<HTMLSelectElement>("busca");
 const dormir = $<HTMLSelectElement>("dormir");
 const lateral = $<HTMLInputElement>("lateral");
 const bloquear = $<HTMLInputElement>("bloquear");
+const confirmarSenha = $<HTMLInputElement>("confirmar-senha");
 const atualizar = $<HTMLInputElement>("atualizar");
 const restaurar = [...document.querySelectorAll<HTMLInputElement>("input[name=restaurar]")];
 
@@ -30,6 +31,7 @@ function mostrar() {
   busca.value = c.busca;
   dormir.value = String(c.dormirMin);
   bloquear.checked = c.bloquear;
+  confirmarSenha.checked = c.confirmarSenha;
   atualizar.checked = c.atualizarSozinho;
   for (const r of restaurar) r.checked = r.value === (c.restaurar ? "1" : "0");
   lateral.checked = localStorage.getItem(CHAVE_VERTICAL) === "1";
@@ -43,6 +45,7 @@ function gravar(mudanca: Partial<C.Config>) {
 busca.onchange = () => gravar({ busca: busca.value as Busca });
 dormir.onchange = () => gravar({ dormirMin: Number(dormir.value) as C.Config["dormirMin"] });
 bloquear.onchange = () => gravar({ bloquear: bloquear.checked });
+confirmarSenha.onchange = () => gravar({ confirmarSenha: confirmarSenha.checked });
 atualizar.onchange = () => gravar({ atualizarSozinho: atualizar.checked });
 for (const r of restaurar) r.onchange = () => gravar({ restaurar: r.value === "1" });
 lateral.onchange = () => localStorage.setItem(CHAVE_VERTICAL, lateral.checked ? "1" : "0");

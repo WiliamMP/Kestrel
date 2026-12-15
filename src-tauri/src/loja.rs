@@ -137,7 +137,7 @@ fn por_chave(pasta: &Path, chave: &[u8]) -> Result<(), String> {
 }
 
 /// Cliente HTTP com a versao do navegador (a loja so manda versoes que rodam nela)
-fn cliente() -> Result<(reqwest::Client, String), String> {
+pub(crate) fn cliente() -> Result<(reqwest::Client, String), String> {
     // Mesmo provedor de criptografia do atualizador (o reqwest vem sem um)
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         #[allow(deprecated)]

@@ -49,18 +49,18 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 - **Organizar favoritos (Ctrl+Shift+O, menu ⋮, paleta, "Organizar" na nova aba)**: pastas ao lado (com pastas dentro de pastas), editar nome, endereço e pasta, arrastar para reordenar ou para outra pasta, pesquisar, renomear e excluir pasta (com Desfazer), importar o HTML do Chrome, Edge ou Firefox e exportar no mesmo formato (vai para Downloads). Pasta nova: digitar o nome ao editar (`/` para subpasta). (`favoritos.html`, `pagina-favoritos.ts`)
 - **Importar do Chrome ou do Edge** (Configurações): favoritos e histórico (3.000 endereços mais recentes) direto do perfil escolhido, sem repetir o que já existe; senhas só do Edge, direto para o cofre. As senhas do Chrome novo (v20) são presas a ele: para elas, o CSV. Lê o SQLite pela `winsqlite3.dll` do Windows. (`importar.rs`, `importar.ts`)
 - **Downloads (Ctrl+J)**: lista na barra com progresso, cancelar, abrir e mostrar na pasta. (`downloads.rs`, `downloads.ts`)
-- **Configurações**: navegador padrão, mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para dormir, bloqueio de anúncios, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)
+- **Configurações**: navegador padrão, mecanismo de busca, ao abrir o navegador, abas na lateral, tempo para dormir, bloqueio de anúncios, senha do Windows para preencher, extensões e atualizações. (`configuracoes.html`, `pagina-configuracoes.ts`, `config.ts`)
 
 ## Senhas
 
 - **Gerenciador próprio**: arquivo cifrado com DPAPI (só o mesmo usuário do Windows abre). Mostrar e copiar uma senha pedem o Windows Hello. (`senhas.rs`, `senhas.html`)
 - **Salvar ao fazer login**: a barra pergunta se quer salvar ou atualizar.
-- **Preencher**: lista de contas embaixo do campo de login, numa webview à parte, então o site não vê quais contas existem. (`popup-senha.ts`)
+- **Preencher**: lista de contas embaixo do campo de login, numa webview à parte, então o site não vê quais contas existem. Antes de preencher, pede o Windows Hello (PIN ou digital) ou a senha do Windows; vale por 5 minutos (junto com mostrar/copiar) e dá para desligar nas Configurações. Se a aba mudar de site enquanto a janela do Windows está aberta, não preenche. (`popup-senha.ts`, `senhas.rs`)
 - **Importar CSV** do Chrome e de outros gerenciadores.
 
 ## Privacidade
 
-- **Bloqueio de anúncios e rastreadores** por domínio (lista em `listas/anuncios.txt`). (`bloqueio.rs`)
+- **Bloqueio de anúncios e rastreadores** com o motor do Brave (crate `adblock`): EasyList, EasyPrivacy, EasyList Portuguese e uBlock Unbreak, mais a lista de domínios do app (`listas/anuncios.txt`). Barra os pedidos por domínio, caminho e tipo (script, imagem, iframe...) e esconde o espaço dos anúncios na página: seletores do site e genéricos pelas classes/ids que aparecem, inclusive os que chegam depois. As listas são baixadas na primeira vez e a cada 4 dias; o motor montado fica salvo e abre rápido. Ainda não roda os scriptlets do uBlock (anúncios do YouTube) nem regras procedurais (`:has-text`). (`bloqueio.rs`, `cosmetico.js`)
 - **Tradução da página** pelo Google Tradutor, oferecida quando o idioma é outro. A aba não ganha acesso de rede: quem fala com o tradutor é a barra. (`traducao.rs`, `traduzir.js`, `traducao.ts`)
 - **Permissões por site**: quando um site pede câmera, microfone, localização, notificações (e outros), a barra pergunta embaixo do endereço (Permitir, Bloquear, ou fechar = bloqueia só desta vez). A escolha fica guardada no perfil do espaço; as Configurações listam o que cada espaço guardou e redefinem. Autoplay fica com o WebView2. (`permissoes.rs`, `permissoes.ts`)
 - **Limpar dados de navegação** (Configurações, menu ⋮, paleta, Ctrl+Shift+Del): histórico, cookies e dados de sites, e cache, por período (última hora até tudo), em todos os espaços. Dados de sites (localStorage, IndexedDB...) saem só dos sites do histórico do período; dados do próprio app e das extensões ficam. (`limpeza.rs`, `limpeza.ts`)

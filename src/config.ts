@@ -15,9 +15,11 @@ export type Config = {
   restaurar: boolean;
   /** Ao abrir o navegador, procura versao nova e ja baixa (instala no clique ou ao abrir de novo) */
   atualizarSozinho: boolean;
+  /** Preencher senha salva pede o Windows Hello ou a senha do Windows */
+  confirmarSenha: boolean;
 };
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -35,5 +37,6 @@ export function ler(json: string | null): Config {
     dormirMin: de("dormirMin", (v) => (DORMIR as readonly unknown[]).includes(v)),
     restaurar: de("restaurar", (v) => typeof v === "boolean"),
     atualizarSozinho: de("atualizarSozinho", (v) => typeof v === "boolean"),
+    confirmarSenha: de("confirmarSenha", (v) => typeof v === "boolean"),
   };
 }

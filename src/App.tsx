@@ -311,7 +311,10 @@ export default function App() {
   const botaoMenu = useRef<HTMLButtonElement>(null);
   const botaoDownloads = useRef<HTMLButtonElement>(null);
   usarBusca(config.busca);
-  useEffect(() => void invoke("configurar", { bloquear: config.bloquear, dormirMin: config.dormirMin }), [config.bloquear, config.dormirMin]);
+  useEffect(
+    () => void invoke("configurar", { bloquear: config.bloquear, dormirMin: config.dormirMin, confirmarSenha: config.confirmarSenha }),
+    [config.bloquear, config.dormirMin, config.confirmarSenha],
+  );
   /** Espaco -> ultima aba ativa nele */
   const ultimaDoEspaco = useRef(new Map<string, string>());
   /** Excluir espaco: o primeiro clique so pede confirmacao */

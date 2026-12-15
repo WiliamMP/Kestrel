@@ -1,7 +1,38 @@
-// Bloqueio de anuncios e rastreadores por dominio (lista em listas/anuncios.txt).
-use std::{collections::HashSet, sync::LazyLock};
+// Bloqueio de anuncios e rastreadores com o motor do Brave (crate adblock): regras das listas
+// EasyList, EasyPrivacy, EasyList Portuguese e uBlock Unbreak (excecoes que evitam quebrar
+// sites), mais a lista de dominios do Peter Lowe que vem no app (listas/anuncios.txt).
+// - Rede: cada pedido da pagina passa por `bloquear` (nativo.rs, WebResourceRequested).
+// - Esconder: o cosmetico.js pede os seletores do site e os das classes/ids que aparecem na
+//   pagina; o espaco do anuncio some (display: none).
+// As listas sao baixadas na primeira vez e de novo a cada 4 dias; o motor montado fica salvo
+// em <dados locais>/bloqueio/motor.dat e abre rapido. Ate o motor ficar pronto, vale so a lista
+// de dominios.
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex, RwLock},
+    time::{Duration, SystemTime},
+};
+
+use adblock::{
+    lists::{FilterFormat, FilterSet, ParseOptions},
+    request::Request,
+    Engine,
+};
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
 
 static LISTA: &str = include_str!("../listas/anuncios.txt");
+
+/// Baixadas e guardadas em <pasta>/listas/<nome>.txt
+pub const LISTAS: [(&str, &str); 4] = [
+    ("easylist", "https://easylist.to/easylist/easylist.txt"),
+    ("easyprivacy", "https://easylist.to/easylist/easyprivacy.txt"),
+    ("easylistportuguese", "https://easylist-downloads.adblockplus.org/easylistportuguese.txt"),
+    ("ublock-unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.txt"),
+];
+const VALIDADE: Duration = Duration::from_secs(4 * 24 * 60 * 60);
+const MAX_LISTA: usize = 16 * 1024 * 1024;
 
 static DOMINIOS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     LISTA
@@ -10,6 +41,21 @@ static DOMINIOS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect()
 });
+
+static MOTOR: RwLock<Option<Arc<Engine>>> = RwLock::new(None);
+
+/// Host -> classes/ids que o site pede para nao esconder (o cosmetico.js manda as classes
+/// depois do primeiro pedido; guardar evita refazer a conta do site a cada lote)
+static EXCECOES: LazyLock<Mutex<HashMap<String, Arc<HashSet<String>>>>> = LazyLock::new(Default::default);
+
+fn motor() -> Option<Arc<Engine>> {
+    MOTOR.read().unwrap().clone()
+}
+
+fn trocar_motor(m: Engine) {
+    *MOTOR.write().unwrap() = Some(Arc::new(m));
+    EXCECOES.lock().unwrap().clear();
+}
 
 /// O host ou algum dominio pai dele esta na lista (ad.doubleclick.net cai por doubleclick.net).
 pub fn host_bloqueado(host: &str) -> bool {
@@ -33,12 +79,234 @@ pub fn url_bloqueada(url: &str) -> bool {
         .unwrap_or(false)
 }
 
+// ---------- motor ----------
+
+/// Lista de dominios do app + as listas baixadas (texto de cada uma)
+pub fn montar(listas: &[String]) -> Engine {
+    let mut regras = FilterSet::new(false);
+    regras.add_filter_list(LISTA.to_string(), ParseOptions { format: FilterFormat::Hosts, ..Default::default() });
+    for l in listas {
+        regras.add_filter_list(l.clone(), ParseOptions::default());
+    }
+    Engine::new_with_filter_set(regras)
+}
+
+/// Tipo do pedido no formato das listas, a partir do contexto do WebView2. `principal`: o
+/// documento e a propria pagina da aba (nao um iframe).
+pub fn tipo(contexto: COREWEBVIEW2_WEB_RESOURCE_CONTEXT, principal: bool) -> &'static str {
+    match contexto {
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT if principal => "document",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => "sub_frame",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => "stylesheet",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => "image",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_TEXT_TRACK => "media",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT => "font",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => "script",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST
+        | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH
+        | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE => "xmlhttprequest",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET => "websocket",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING => "ping",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_CSP_VIOLATION_REPORT => "csp_report",
+        _ => "other",
+    }
+}
+
+fn decidir(m: &Engine, url: &str, pagina: &str, tipo: &str) -> bool {
+    Request::new(url, pagina, tipo, "get").is_ok_and(|r| m.check_network_request(&r).should_block())
+}
+
+/// O pedido deve ser barrado? `pagina`: endereco da pagina da aba (decide o que e de terceiros
+/// e as regras so de um site).
+pub fn bloquear(url: &str, pagina: &str, tipo: &str) -> bool {
+    if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("ws")) {
+        return false;
+    }
+    match motor() {
+        Some(m) => decidir(&m, url, pagina, tipo),
+        None => url_bloqueada(url),
+    }
+}
+
+// ---------- esconder (cosmetico.js) ----------
+
+/// Seletor que vai direto numa folha de estilo: chave quebraria as regras seguintes
+fn seletor_seguro(s: &str) -> bool {
+    !s.is_empty() && s.len() < 1000 && !s.contains(['{', '}'])
+}
+
+/// Seletores para esconder no site e se vale pedir os genericos (classes/ids da pagina)
+pub fn do_site(m: &Engine, url: &str) -> (Vec<String>, bool, HashSet<String>) {
+    let r = m.url_cosmetic_resources(url);
+    let css = r.hide_selectors.into_iter().filter(|s| seletor_seguro(s)).collect();
+    (css, !r.generichide, r.exceptions)
+}
+
+/// Seletores genericos que valem para as classes e ids que apareceram na pagina
+pub fn de_classes(m: &Engine, classes: &[String], ids: &[String], excecoes: &HashSet<String>) -> Vec<String> {
+    m.hidden_class_id_selectors(classes, ids, excecoes)
+        .into_iter()
+        .filter(|s| seletor_seguro(s))
+        .collect()
+}
+
+fn host(url: &str) -> Option<String> {
+    tauri::Url::parse(url).ok()?.host_str().map(str::to_owned)
+}
+
+/// Resposta (JSON) a um pedido do cosmetico.js; None = a mensagem nao e dele. `fonte` vem do
+/// WebView2 (endereco da pagina), nao da mensagem.
+pub fn responder(fonte: &str, texto: &str, ligado: bool) -> Option<Option<String>> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Pedido {
+        navegador_cosmetico: Option<serde_json::Value>,
+        navegador_classes: Option<Vec<String>>,
+        navegador_ids: Option<Vec<String>>,
+    }
+    let p: Pedido = serde_json::from_str(texto).ok()?;
+    if p.navegador_cosmetico.is_none() && p.navegador_classes.is_none() {
+        return None;
+    }
+    let (Some(m), true) = (motor(), ligado) else { return Some(None) };
+    let Some(h) = host(fonte) else { return Some(None) };
+    if p.navegador_cosmetico.is_some() {
+        let (css, generico, excecoes) = do_site(&m, fonte);
+        let mut mapa = EXCECOES.lock().unwrap();
+        if mapa.len() > 200 {
+            mapa.clear();
+        }
+        mapa.insert(h, Arc::new(excecoes));
+        return Some(Some(serde_json::json!({ "navegadorCosmetico": { "css": css, "generico": generico } }).to_string()));
+    }
+    let excecoes = EXCECOES.lock().unwrap().get(&h).cloned();
+    let excecoes = excecoes.unwrap_or_else(|| Arc::new(do_site(&m, fonte).2));
+    let (classes, ids) = (p.navegador_classes.unwrap_or_default(), p.navegador_ids.unwrap_or_default());
+    // Lote grande demais: pagina estranha, ignora o excesso
+    let css = de_classes(&m, &classes[..classes.len().min(5000)], &ids[..ids.len().min(5000)], &excecoes);
+    Some(Some(serde_json::json!({ "navegadorCosmetico": { "css": css } }).to_string()))
+}
+
+// ---------- listas no disco ----------
+
+fn arquivo_lista(pasta: &Path, nome: &str) -> PathBuf {
+    pasta.join("listas").join(format!("{nome}.txt"))
+}
+
+fn ler_listas(pasta: &Path) -> Vec<String> {
+    LISTAS.iter().filter_map(|(nome, _)| fs::read_to_string(arquivo_lista(pasta, nome)).ok()).collect()
+}
+
+/// Precisa baixar: falta alguma lista ou a mais antiga passou da validade
+fn vencidas(pasta: &Path, agora: SystemTime) -> bool {
+    LISTAS.iter().any(|(nome, _)| {
+        fs::metadata(arquivo_lista(pasta, nome))
+            .and_then(|m| m.modified())
+            .map_or(true, |t| agora.duration_since(t).unwrap_or_default() > VALIDADE)
+    })
+}
+
+/// Texto que parece lista de filtros (e nao uma pagina de erro)
+pub fn lista_valida(texto: &str) -> bool {
+    let inicio = texto.trim_start_matches('\u{feff}').trim_start();
+    (inicio.starts_with("[Adblock") || inicio.starts_with('!')) && texto.lines().count() > 10
+}
+
+/// Motor salvo da mesma versao do app (a lista de dominios vem no app)
+fn carregar_salvo(pasta: &Path) -> Option<Engine> {
+    if fs::read_to_string(pasta.join("motor.versao")).ok()? != env!("CARGO_PKG_VERSION") {
+        return None;
+    }
+    let bytes = fs::read(pasta.join("motor.dat")).ok()?;
+    let mut m = Engine::default();
+    m.deserialize(&bytes).ok()?;
+    Some(m)
+}
+
+fn salvar(pasta: &Path, m: &Engine) {
+    let temp = pasta.join("motor.dat.novo");
+    if fs::write(&temp, m.serialize()).is_ok() && fs::rename(&temp, pasta.join("motor.dat")).is_ok() {
+        let _ = fs::write(pasta.join("motor.versao"), env!("CARGO_PKG_VERSION"));
+    }
+}
+
+fn remontar(pasta: &Path) {
+    let m = montar(&ler_listas(pasta));
+    salvar(pasta, &m);
+    trocar_motor(m);
+}
+
+async fn baixar(cliente: &reqwest::Client, url: &str) -> Result<String, String> {
+    let mut r = cliente.get(url).timeout(Duration::from_secs(60)).send().await.map_err(|e| e.to_string())?;
+    if !r.status().is_success() {
+        return Err(format!("respondeu {}", r.status()));
+    }
+    let mut bytes = Vec::new();
+    while let Some(parte) = r.chunk().await.map_err(|e| e.to_string())? {
+        bytes.extend_from_slice(&parte);
+        if bytes.len() > MAX_LISTA {
+            return Err("lista grande demais".into());
+        }
+    }
+    let texto = String::from_utf8(bytes).map_err(|_| "lista nao e texto".to_string())?;
+    lista_valida(&texto).then_some(texto).ok_or_else(|| "nao parece uma lista de filtros".into())
+}
+
+/// Baixa as listas; a que falhar fica com a copia anterior. true = alguma mudou.
+async fn atualizar_listas(pasta: &Path) -> bool {
+    let Ok((cliente, _)) = crate::loja::cliente() else { return false };
+    let _ = fs::create_dir_all(pasta.join("listas"));
+    let mut mudou = false;
+    for (nome, url) in LISTAS {
+        match baixar(&cliente, url).await {
+            Ok(texto) => {
+                let destino = arquivo_lista(pasta, nome);
+                let temp = destino.with_extension("novo");
+                if fs::read_to_string(&destino).ok().as_deref() == Some(texto.as_str()) {
+                    // Igual: so marca a data (nao baixa de novo antes da validade)
+                    let _ = fs::File::options().append(true).open(&destino).and_then(|f| f.set_modified(SystemTime::now()));
+                } else if fs::write(&temp, &texto).is_ok() && fs::rename(&temp, &destino).is_ok() {
+                    mudou = true;
+                }
+            }
+            Err(e) => eprintln!("bloqueio: {nome}: {e}"),
+        }
+    }
+    mudou
+}
+
+/// Abre o motor salvo (ou monta das listas no disco) e mantem as listas em dia. A janela
+/// anonima so le o que a normal baixou.
+pub fn iniciar(pasta: PathBuf, atualizar: bool) {
+    let p = pasta.clone();
+    let pronto = tauri::async_runtime::spawn_blocking(move || match carregar_salvo(&p) {
+        Some(m) => trocar_motor(m),
+        None => remontar(&p),
+    });
+    if !atualizar {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let _ = pronto.await;
+        // Primeira vez (sem listas): baixa logo; senao deixa o navegador abrir primeiro
+        let espera = if ler_listas(&pasta).is_empty() { 3 } else { 60 };
+        tokio::time::sleep(Duration::from_secs(espera)).await;
+        loop {
+            if vencidas(&pasta, SystemTime::now()) && atualizar_listas(&pasta).await {
+                let p = pasta.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || remontar(&p)).await;
+            }
+            tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
+        }
+    });
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
 
     #[test]
-    fn bloqueio() {
+    fn dominios_da_lista_do_app() {
         assert!(DOMINIOS.len() > 1000);
         assert!(host_bloqueado("doubleclick.net"));
         assert!(host_bloqueado("stats.g.doubleclick.net"));
@@ -49,5 +317,75 @@ mod testes {
         assert!(url_bloqueada("https://ad.doubleclick.net/x?y=1"));
         assert!(!url_bloqueada("https://www.youtube.com/watch?v=1"));
         assert!(!url_bloqueada("data:text/plain,oi"));
+    }
+
+    const REGRAS: &str = "[Adblock Plus 2.0]\n! Title: teste\n||anuncios.example^\n/banner/*$image,third-party\n||site.example/ads/*$subdocument\n@@||anuncios.example/permitido.js\n##.anuncio-lateral\n###topo-anuncio\nnoticias.example##.patrocinado\nnoticias.example#@#.anuncio-lateral\n##a[href^=\"https://anuncios.example/\"]\nbloq.example##.quebrado{color:red}\n@@||limpo.example^$generichide\n";
+
+    #[test]
+    fn rede() {
+        let m = montar(&[REGRAS.to_string()]);
+        let pagina = "https://noticias.example/materia";
+        assert!(decidir(&m, "https://anuncios.example/x.js", pagina, "script"));
+        assert!(!decidir(&m, "https://anuncios.example/permitido.js", pagina, "script"));
+        // Por caminho e tipo: so imagem de terceiro
+        assert!(decidir(&m, "https://cdn.example/banner/a.png", pagina, "image"));
+        assert!(!decidir(&m, "https://cdn.example/banner/a.js", pagina, "script"));
+        assert!(!decidir(&m, "https://noticias.example/banner/a.png", pagina, "image"));
+        // So iframe: a pagina aberta de proposito passa
+        assert!(decidir(&m, "https://site.example/ads/frame.html", pagina, "sub_frame"));
+        assert!(!decidir(&m, "https://site.example/ads/frame.html", "https://site.example/ads/frame.html", "document"));
+        // A lista de dominios do app continua valendo
+        assert!(decidir(&m, "https://ad.doubleclick.net/x", pagina, "image"));
+        assert!(!decidir(&m, "https://noticias.example/foto.jpg", pagina, "image"));
+    }
+
+    #[test]
+    fn esconder() {
+        let m = montar(&[REGRAS.to_string()]);
+        let (css, generico, excecoes) = do_site(&m, "https://noticias.example/materia");
+        assert!(css.contains(&".patrocinado".to_string()), "{css:?}");
+        assert!(css.iter().any(|s| s.starts_with("a[href^=")), "{css:?}");
+        assert!(generico);
+        let g = de_classes(&m, &["anuncio-lateral".into(), "texto".into()], &["topo-anuncio".into()], &excecoes);
+        assert_eq!(g, vec!["#topo-anuncio".to_string()], "a excecao do site tira .anuncio-lateral");
+        let g = de_classes(&m, &["anuncio-lateral".into()], &[], &do_site(&m, "https://outro.example/").2);
+        assert_eq!(g, vec![".anuncio-lateral".to_string()]);
+        // $generichide: sem genericos
+        assert!(!do_site(&m, "https://limpo.example/").1);
+        // Seletor com chave nao entra na folha
+        assert!(do_site(&m, "https://bloq.example/").0.iter().all(|s| !s.contains('{')));
+    }
+
+    #[test]
+    fn tipos() {
+        assert_eq!(tipo(COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, true), "document");
+        assert_eq!(tipo(COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, false), "sub_frame");
+        assert_eq!(tipo(COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, false), "xmlhttprequest");
+        assert_eq!(tipo(COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER, false), "other");
+    }
+
+    #[test]
+    fn listas() {
+        assert!(lista_valida("[Adblock Plus 2.0]\n! Title: EasyList\n".to_string().repeat(6).as_str()));
+        assert!(lista_valida(&"! Title: uBlock\n||a.example^\n".repeat(6)));
+        assert!(!lista_valida("<!doctype html><html>erro</html>"));
+        assert!(!lista_valida("! curta\n"));
+        let pasta = std::env::temp_dir().join(format!("kestrel-bloqueio-teste-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&pasta);
+        assert!(vencidas(&pasta, SystemTime::now()), "sem listas");
+        fs::create_dir_all(pasta.join("listas")).unwrap();
+        for (nome, _) in LISTAS {
+            fs::write(arquivo_lista(&pasta, nome), REGRAS).unwrap();
+        }
+        assert!(!vencidas(&pasta, SystemTime::now()));
+        assert!(vencidas(&pasta, SystemTime::now() + VALIDADE + Duration::from_secs(60)));
+        // Motor salvo volta igual
+        let m = montar(&ler_listas(&pasta));
+        salvar(&pasta, &m);
+        let salvo = carregar_salvo(&pasta).expect("motor salvo");
+        assert!(decidir(&salvo, "https://anuncios.example/x.js", "https://a.example/", "script"));
+        fs::write(pasta.join("motor.versao"), "0.0.0").unwrap();
+        assert!(carregar_salvo(&pasta).is_none(), "outra versao monta de novo");
+        let _ = fs::remove_dir_all(&pasta);
     }
 }

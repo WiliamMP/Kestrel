@@ -7,11 +7,11 @@ test("ler: vazio, quebrado ou estranho fica no padrao", () => {
   assert.deepEqual(ler(null), PADRAO);
   assert.deepEqual(ler("{x"), PADRAO);
   assert.deepEqual(ler("[1]").busca, "google");
-  assert.deepEqual(ler('{"busca":"toString","bloquear":"sim","dormirMin":7,"restaurar":1,"atualizarSozinho":"sim"}'), PADRAO);
+  assert.deepEqual(ler('{"busca":"toString","bloquear":"sim","dormirMin":7,"restaurar":1,"atualizarSozinho":"sim","confirmarSenha":0}'), PADRAO);
 });
 
 test("ler: valores validos ficam", () => {
-  const c = { busca: "duckduckgo", bloquear: false, dormirMin: 0, restaurar: false, atualizarSozinho: false };
+  const c = { busca: "duckduckgo", bloquear: false, dormirMin: 0, restaurar: false, atualizarSozinho: false, confirmarSenha: false };
   assert.deepEqual(ler(JSON.stringify(c)), c);
   assert.equal(ler('{"dormirMin":60}').dormirMin, 60);
 });
