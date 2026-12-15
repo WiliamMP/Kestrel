@@ -18,6 +18,7 @@ import * as E from "./espacos.ts";
 import * as G from "./grupos.ts";
 import { montarPaleta, type ItemPaleta, type TipoItem } from "./paleta.ts";
 import * as H from "./historico.ts";
+import * as LT from "./linha-do-tempo.ts";
 import * as I from "./icones.tsx";
 import { tomDaBarra } from "./tom.ts";
 import * as T from "./traducao.ts";
@@ -187,6 +188,8 @@ async function atenderImportacao(p: Im.PedidoImportar | null) {
   try {
     const { acao: _, ...escolha } = p;
     const r = await invoke<Lido>("importar_de_navegador", escolha);
+    // A linha do tempo ganha a ultima visita de cada endereco importado (o que for dos ultimos 90 dias)
+    if (r.historico.length) await LT.importar(r.historico).catch((e) => console.warn("linha do tempo:", e));
     responder({
       resultado: {
         favoritos: r.favoritos.length ? F.importar(r.favoritos) : 0,
@@ -291,6 +294,14 @@ export default function App() {
   const [downloads, setDownloads] = useState(() => (ANONIMA ? [] : B.ler(localStorage.getItem(B.CHAVE))));
   /** Linha em cima da lista de downloads (resultado da captura da pagina); some ao fechar */
   const [avisoDownloads, setAvisoDownloads] = useState("");
+  // Linha do tempo do historico: na primeira vez recebe o historico de antes; ao abrir, tira o que
+  // passou dos 90 dias. A janela anonima nao grava historico.
+  useEffect(() => {
+    if (!ANONIMA)
+      LT.semear(H.ler())
+        .then(() => LT.podar())
+        .catch((e) => console.warn("linha do tempo:", e));
+  }, []);
   useEffect(() => {
     if (!menu?.downloads) setAvisoDownloads("");
   }, [menu?.downloads]);
@@ -523,10 +534,17 @@ export default function App() {
     if (ANONIMA || estado.current.abas.find((a) => a.id === p.id)?.anonima) return; // anonima nao deixa rastro
     if (p.url && visitada.current.get(p.id) !== p.url) {
       visitada.current.set(p.id, p.url);
-      H.registrarVisita(p.url, p.titulo ?? "");
+      // Sem titulo no aviso: o WebView2 so avisa quando o titulo muda, entao a pagina nova tem o
+      // mesmo da anterior (o que a aba mostra). Titulo diferente chega depois e corrige.
+      const titulo = p.titulo ?? estado.current.abas.find((a) => a.id === p.id)?.titulo ?? "";
+      H.registrarVisita(p.url, titulo);
+      LT.registrar(p.url, titulo).catch((e) => console.warn("linha do tempo:", e));
     } else if (p.titulo) {
       const url = visitada.current.get(p.id);
-      if (url) H.atualizarTitulo(url, p.titulo);
+      if (url) {
+        H.atualizarTitulo(url, p.titulo);
+        LT.atualizarTitulo(url, p.titulo).catch((e) => console.warn("linha do tempo:", e));
+      }
     }
   }
 

@@ -7,6 +7,7 @@ import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
 import * as L from "./limpeza.ts";
 import * as H from "./historico.ts";
+import * as LT from "./linha-do-tempo.ts";
 import * as Pm from "./permissoes.ts";
 import * as E from "./espacos.ts";
 import * as Im from "./importar.ts";
@@ -272,7 +273,10 @@ botaoLimpar.onclick = () => {
   const historico = H.ler();
   // Os sites saem do historico antes de apagar ele
   const origens = limparCookies.checked ? L.origensDoPeriodo(historico, inicio) : [];
-  if (limparHistorico.checked) H.apagarDesde(inicio);
+  if (limparHistorico.checked) {
+    H.apagarDesde(inicio);
+    LT.apagarDesde(inicio).catch((e) => console.warn("linha do tempo:", e));
+  }
   if (!limparCookies.checked && !limparCache.checked) return terminouLimpeza([]);
   botaoLimpar.disabled = true;
   estadoLimpeza.textContent = "Limpando…";

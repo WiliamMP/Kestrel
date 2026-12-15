@@ -182,9 +182,26 @@ label:focus-within {
   font-size: 12.5px;
 }
 
-.visitas {
+/* Fim da lista: mais visitas para tras e quanto tempo o historico guarda */
+.mais {
+  display: block;
+  margin: 20px auto 0;
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  cursor: pointer;
+}
+.mais:hover {
+  background: var(--destaque-fraco);
+}
+.rodape {
+  margin: 24px 0 0;
   color: var(--texto-fraco);
   font-size: 12px;
+  text-align: center;
 }
 
 .remover {

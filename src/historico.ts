@@ -1,6 +1,6 @@
-// Historico: uma entrada por URL (ultima visita + contagem), no localStorage da origem do
-// app. A pagina de historico (historico.html) e da mesma origem e le/grava o mesmo lugar.
-// ponytail: so a ultima visita de cada URL; guardar cada visita se quiser linha do tempo completa.
+// Historico, resumo por endereco: uma entrada por URL (ultima visita + contagem), no localStorage
+// da origem do app. Serve as sugestoes da barra, a paleta, os mais visitados e a importacao.
+// Cada visita, para a pagina Historico, fica na linha do tempo (linha-do-tempo.ts, IndexedDB).
 
 export type Entrada = { url: string; titulo: string; visitas: number; ultima: number };
 
