@@ -118,11 +118,15 @@ const exibir = (url = "") => (url === URL_NOVA_ABA ? "" : url);
 const IDIOMA = T.idiomaAlvo(navigator.language);
 /** Pedidos ao tradutor ao mesmo tempo */
 const vezDoTradutor = T.fila(3);
-let proximoId = 1;
+/** Recarga do codigo no desenvolvimento (HMR): este modulo roda de novo, mas a pagina, as abas e o
+ *  estado do React continuam. O contador dos ids e a abertura ficam na pagina: com eles no modulo,
+ *  a sessao era restaurada de novo e os ids recomecavam do 1 (abas repetidas). */
+const pagina = window as unknown as { kestrelIds?: number; kestrelAbriu?: boolean };
+const proximoNumero = () => (pagina.kestrelIds = (pagina.kestrelIds ?? 0) + 1);
 
 function novaAba(url: string, extra: Partial<Aba> = {}): Aba {
   return {
-    id: `${J.prefixoDosIds(janela.label)}${proximoId++}`,
+    id: `${J.prefixoDosIds(janela.label)}${proximoNumero()}`,
     titulo: "Nova aba",
     url,
     carregando: true,
@@ -297,7 +301,11 @@ export default function App() {
   const visitada = useRef(new Map<string, string>());
   const endereco = useRef<HTMLInputElement>(null);
   const campoBusca = useRef<HTMLInputElement>(null);
-  const arrasto = useRef<{ id: string; x: number; ativo: boolean } | null>(null);
+  /** Aba sendo arrastada na faixa: inicio e ultima = posicao do cursor no eixo da faixa; pega =
+   *  onde o cursor pegou dentro da aba; desloc = quanto a aba esta deslocada do lugar dela */
+  const arrasto = useRef<{ id: string; inicio: number; pega: number; desloc: number; ultima: number; ativo: boolean } | null>(null);
+  /** Posicao na tela de cada aba e rotulo antes de uma troca de ordem: dali elas deslizam */
+  const antesDaTroca = useRef<Map<string, number> | null>(null);
   const criando = useRef(new Set<string>());
   /** Tela dividida: duas abas lado a lado. Aparece sempre que uma das duas e a ativa. */
   const [divisao, setDivisao] = useState<Divisao | null>(null);
@@ -717,7 +725,7 @@ export default function App() {
   /** Sessao guardada volta: so a aba ativa carrega; as outras esperam ser clicadas.
    *  `outras`: ao abrir o navegador, as sessoes das outras janelas, que reabrem em seguida. */
   async function restaurar(sessao: Sessao, inicial: boolean, outras: Sessao[] = []) {
-    const grupos = G.restaurar(sessao.grupos, () => `grupo-${proximoId++}`);
+    const grupos = G.restaurar(sessao.grupos, () => `grupo-${proximoNumero()}`);
     const lista = G.juntar(
       sessao.abas.map((s) =>
         novaAba(s.url, {
@@ -980,17 +988,87 @@ export default function App() {
 
   // Arrastar aba para reordenar: a aba pula para a posicao sob o ponteiro
   // (abas de grupo recolhido nao estao na tela: o lugar sai do id da aba, nao da posicao)
-  function reordenar(id: string, pos: number) {
+  // Arrastar aba na faixa: a aba segue o cursor e as outras deslizam para abrir o lugar, como no
+  // Chrome. As contas usam o lugar de cada peca no layout (offsetLeft/offsetTop), que nao muda com
+  // as animacoes; a tela (getBoundingClientRect) so para a animacao sair de onde a peca esta.
+  const inicioNoLayout = (el: HTMLElement) => (vertical ? el.offsetTop : el.offsetLeft);
+  const tamanhoNoLayout = (el: HTMLElement) => (vertical ? el.offsetHeight : el.offsetWidth);
+  const naTelaNoEixo = (el: HTMLElement) => (vertical ? el.getBoundingClientRect().top : el.getBoundingClientRect().left);
+  const deslocar = (px: number) => `translate${vertical ? "Y" : "X"}(${px}px)`;
+  const abasDaFaixa = () => [...document.querySelectorAll<HTMLElement>(".abas .aba[data-id]")];
+  const pecasDaFaixa = () => [...document.querySelectorAll<HTMLElement>(".abas .aba[data-id], .abas .rotulo-grupo[data-grupo]")];
+  const chaveDaPeca = (el: HTMLElement) => el.dataset.id ?? `grupo:${el.dataset.grupo}`;
+  const semMovimento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const DESLIZAR = { duration: 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", id: "deslizar-aba" };
+
+  /** Poe a aba arrastada embaixo do cursor (so no eixo da faixa), sem passar da primeira nem da ultima aba */
+  function seguirCursor() {
+    const d = arrasto.current;
+    const el = d && abasDaFaixa().find((x) => x.dataset.id === d.id);
+    if (!d || !el) return;
+    // Onde o layout comeca na tela (a aba arrastada so tem o deslocamento que pusemos)
+    const origem = naTelaNoEixo(el) - d.desloc - inicioNoLayout(el);
+    const todas = abasDaFaixa();
+    const min = Math.min(...todas.map(inicioNoLayout));
+    const max = Math.max(...todas.map((x) => inicioNoLayout(x) + tamanhoNoLayout(x))) - tamanhoNoLayout(el);
+    const lugar = Math.min(Math.max(d.ultima - d.pega - origem, min), max);
+    d.desloc = lugar - inicioNoLayout(el);
+    el.style.transform = deslocar(d.desloc);
+  }
+
+  /** Troca a ordem quando a aba arrastada cobre metade da vizinha (como no Chrome): passa uma aba
+   *  de depois quando a ponta da frente cruza o meio dela, e uma de antes quando a ponta de tras cruza */
+  function reordenar(id: string) {
     const { abas } = estado.current;
-    const alvo = [...document.querySelectorAll<HTMLElement>(".aba")].find((el) => {
-      const r = el.getBoundingClientRect();
-      return el.dataset.id !== id && (vertical ? r.top + r.height / 2 : r.left + r.width / 2) > pos;
-    });
+    const d = arrasto.current;
+    const el = abasDaFaixa().find((x) => x.dataset.id === id);
+    if (!d || !el) return;
+    const comeco = inicioNoLayout(el) + d.desloc;
+    const fim = comeco + tamanhoNoLayout(el);
+    const ficaAntes = (x: HTMLElement) => {
+      const meio = inicioNoLayout(x) + tamanhoNoLayout(x) / 2;
+      return inicioNoLayout(x) < inicioNoLayout(el) ? comeco >= meio : fim > meio;
+    };
+    const alvo = abasDaFaixa().find((x) => x.dataset.id !== id && !ficaAntes(x));
     const nova = G.mover(abas, id, alvo?.dataset.id ?? null);
     if (nova.every((a, i) => a === abas[i])) return;
+    antesDaTroca.current = new Map(pecasDaFaixa().map((p) => [chaveDaPeca(p), naTelaNoEixo(p)]));
     estado.current.abas = nova;
     setAbas(nova);
   }
+
+  /** Soltou: a aba desliza do cursor para o lugar dela */
+  function terminarArrasto() {
+    const d = arrasto.current;
+    arrasto.current = null;
+    if (!d?.ativo) return;
+    const el = abasDaFaixa().find((x) => x.dataset.id === d.id);
+    if (!el || semMovimento()) {
+      if (el) el.style.transform = "";
+      return setArrastando("");
+    }
+    el.style.transform = "";
+    const volta = el.animate([{ transform: deslocar(d.desloc) }, { transform: "none" }], { ...DESLIZAR, duration: 160 });
+    volta.onfinish = volta.oncancel = () => setArrastando((x) => (x === d.id ? "" : x));
+  }
+
+  // Depois de trocar a ordem: a arrastada continua embaixo do cursor e as outras deslizam de onde
+  // estavam (antes de pintar, sem piscar)
+  useLayoutEffect(() => {
+    if (arrasto.current?.ativo) seguirCursor();
+    const antes = antesDaTroca.current;
+    if (!antes) return;
+    antesDaTroca.current = null;
+    if (semMovimento()) return;
+    for (const el of pecasDaFaixa()) {
+      const chave = chaveDaPeca(el);
+      const estava = antes.get(chave);
+      if (estava === undefined || chave === arrasto.current?.id) continue;
+      for (const x of el.getAnimations()) if (x.id === DESLIZAR.id) x.cancel();
+      const delta = estava - naTelaNoEixo(el);
+      if (Math.abs(delta) > 0.5) el.animate([{ transform: deslocar(delta) }, { transform: "none" }], DESLIZAR);
+    }
+  });
 
   /** Fixa ou desafixa a aba: fixada vai para o fim das fixadas e sai do grupo; desafixada fica
    *  logo depois delas (G.juntar) */
@@ -1022,7 +1100,7 @@ export default function App() {
   }
 
   function novoGrupo(aba: string) {
-    const g: G.Grupo = { id: `grupo-${proximoId++}`, nome: "", cor: G.proximaCor(grupos), recolhido: false };
+    const g: G.Grupo = { id: `grupo-${proximoNumero()}`, nome: "", cor: G.proximaCor(grupos), recolhido: false };
     setGrupos([...grupos, g]);
     agrupar([aba], g.id);
     setMenu((m) => m && { ...m, aba: undefined, grupo: g.id }); // ja abre para dar nome e cor
@@ -1199,7 +1277,10 @@ export default function App() {
     invoke<boolean>("sou_principal").then(setPrincipal, () => setPrincipal(true));
     // O que esta janela abre (janelas.rs dados_da_janela)
     type Dados = { inicial?: boolean; sessao?: Sessao; abas?: Aba[]; ativa?: string };
-    invoke<Dados>("dados_da_janela")
+    // So uma vez por pagina (a recarga do codigo no desenvolvimento roda este efeito de novo)
+    const jaAbriu = pagina.kestrelAbriu;
+    pagina.kestrelAbriu = true;
+    if (!jaAbriu) invoke<Dados>("dados_da_janela")
       .catch((): Dados => ({ inicial: true }))
       .then(async (dados) => {
         if (dados.abas?.length) return adotar(dados.abas, dados.ativa); // aba arrastada de outra janela
@@ -1998,6 +2079,7 @@ export default function App() {
         const rotulo = g && daVez[i - 1]?.grupo !== g.id && (
           <div
             key={g.id}
+            data-grupo={g.id}
             className={"rotulo-grupo" + (g.recolhido ? " recolhido" : "") + (g.nome ? "" : " sem-nome")}
             style={corDoGrupo(g)}
             data-tauri-drag-region="false"
@@ -2040,30 +2122,30 @@ export default function App() {
             if (e.button !== 0) return;
             if (e.shiftKey && a.id !== ativa) return void dividir(a.id); // Shift+clique: lado a lado
             if (a.id !== ativa) ativar(a.id);
-            arrasto.current = { id: a.id, x: vertical ? e.clientY : e.clientX, ativo: false };
+            const pos = vertical ? e.clientY : e.clientX;
+            arrasto.current = { id: a.id, inicio: pos, pega: pos - naTelaNoEixo(e.currentTarget), desloc: 0, ultima: pos, ativo: false };
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
           onPointerMove={(e) => {
             const d = arrasto.current;
             if (d && J.foraDaFaixa(vertical, e.clientX, e.clientY, lateral, innerWidth, innerHeight)) {
               arrasto.current = null;
+              e.currentTarget.style.transform = "";
               setArrastando("");
               return void destacar(d.id); // longe da faixa: a aba vai para outra janela
             }
             const pos = vertical ? e.clientY : e.clientX;
-            if (!d || (!d.ativo && Math.abs(pos - d.x) < 6)) return;
-            d.ativo = true;
-            setArrastando(d.id);
-            reordenar(d.id, pos);
+            if (!d || (!d.ativo && Math.abs(pos - d.inicio) < 6)) return;
+            if (!d.ativo) {
+              d.ativo = true;
+              setArrastando(d.id);
+            }
+            d.ultima = pos;
+            seguirCursor();
+            reordenar(d.id);
           }}
-          onPointerUp={() => {
-            arrasto.current = null;
-            setArrastando("");
-          }}
-          onLostPointerCapture={() => {
-            arrasto.current = null;
-            setArrastando("");
-          }}
+          onPointerUp={terminarArrasto}
+          onLostPointerCapture={terminarArrasto}
           onAuxClick={(e) => e.button === 1 && fechar(a.id)}
           onContextMenu={(e) => {
             e.preventDefault();
