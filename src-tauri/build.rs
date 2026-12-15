@@ -46,6 +46,7 @@ fn main() {
             "salvar_pagina",
             "modo_leitura",
             "picture_in_picture",
+            "silenciar_aba",
             "perfis_de_outros_navegadores",
             "importar_de_navegador",
             "responder_permissao",

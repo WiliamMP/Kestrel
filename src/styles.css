@@ -586,6 +586,76 @@ button:focus-visible {
   z-index: 4;
 }
 
+/* Aba fixada: so o icone (na lateral, com o titulo), sem o X; uma linha separa das outras */
+.aba.fixada {
+  flex: none;
+  min-width: 0;
+  gap: 2px;
+  padding: 0 7px;
+}
+.aba.fixada .fechar-aba,
+.barra:not(.vertical) .aba.fixada .titulo-aba {
+  display: none;
+}
+.lateral .aba.fixada {
+  gap: 8px;
+  padding: 0 10px;
+}
+.aba.ultima-fixada {
+  margin-right: 9px;
+}
+.aba.ultima-fixada::after {
+  content: "";
+  position: absolute;
+  right: -7px;
+  top: 7px;
+  bottom: 7px;
+  width: 1px;
+  background: var(--linha);
+}
+.lateral .aba.ultima-fixada {
+  margin: 0 0 7px;
+}
+.lateral .aba.ultima-fixada::after {
+  left: 8px;
+  right: 8px;
+  top: auto;
+  bottom: -4px;
+  width: auto;
+  height: 1px;
+}
+/* Ctrl+W na fixada: balanca em vez de fechar */
+.aba.recusada {
+  animation: recusar 0.35s ease;
+}
+@keyframes recusar {
+  20%, 60% {
+    transform: translateX(-3px);
+  }
+  40%, 80% {
+    transform: translateX(3px);
+  }
+}
+
+/* Alto-falante na aba tocando som; clique silencia */
+.som-aba {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--texto-2);
+}
+.som-aba svg {
+  width: 14px;
+  height: 14px;
+}
+.som-aba:hover {
+  background: var(--hover);
+  color: var(--texto);
+}
+
 .aba.arrastando {
   z-index: 1;
   background: var(--aba-ativa);

@@ -57,6 +57,12 @@ type Aba = {
   video?: boolean;
   /** O video da aba esta na janelinha do picture-in-picture */
   pip?: boolean;
+  /** Fixada: pequena, no comeco da faixa, fora de grupo; o Ctrl+W nao fecha (grupos.ts juntar) */
+  fixada?: boolean;
+  /** Tocando som (mesmo silenciada): alto-falante na aba (som.rs) */
+  som?: boolean;
+  /** Silenciada; vale ate fechar a aba (volta a valer se a pagina for recriada) */
+  mudo?: boolean;
   /** Idioma de onde o tradutor disse que traduziu */
   idiomaOriginal?: string;
 };
@@ -66,7 +72,8 @@ type Atalho = { acao: string; id: string };
 type Divisao = D.Divisao;
 type Memoria = { totalMb: number; navegadorMb: number; abas: Record<string, number> };
 type Sessao = {
-  abas: { url: string; titulo: string; favicon?: string; g?: number; e?: string }[];
+  /** f: 1 = fixada */
+  abas: { url: string; titulo: string; favicon?: string; g?: number; e?: string; f?: 1 }[];
   ativa: number;
   divisao?: D.DivisaoSalva;
   grupos?: G.GrupoSalvo[];
@@ -225,6 +232,8 @@ export default function App() {
   const [busca, setBusca] = useState({ aberta: false, termo: "", atual: 0, total: 0 });
   const [memoria, setMemoria] = useState<Memoria | null>(null);
   const [arrastando, setArrastando] = useState("");
+  /** Aba fixada que recusou o Ctrl+W: balanca um instante */
+  const [recusada, setRecusada] = useState("");
   const [omni, setOmni] = useState<Omni | null>(null);
   const [selecionada, setSelecionada] = useState(0);
   /** Contas salvas para o site da aba ativa (sem senha: so id e usuario) */
@@ -315,6 +324,7 @@ export default function App() {
       criando.current.add(id);
       mudar(id, { criada: true, dormindo: false, carregando: true });
       await invoke("nova_aba", { id, url: aba.url, espaco: aba.espaco, anonima: aba.anonima });
+      if (aba.mudo) invoke("silenciar_aba", { id, mudo: true }); // pagina nova nasce com som
     }
   }
 
@@ -493,7 +503,7 @@ export default function App() {
     // O espaco pode ter sido excluido depois
     const espaco = espacos.some((e) => e.id === f.espaco) ? f.espaco : E.PADRAO.id;
     const { indice, grupo } = Fe.lugar(abas, f);
-    const aba = novaAba(f.url, { titulo: f.titulo, espaco, grupo, anonima: f.anonima || ANONIMA });
+    const aba = novaAba(f.url, { titulo: f.titulo, espaco, grupo, anonima: f.anonima || ANONIMA, fixada: f.fixada });
     const lista = G.juntar([...abas.slice(0, indice), aba, ...abas.slice(indice)]);
     estado.current.abas = lista;
     setAbas(lista);
@@ -552,7 +562,9 @@ export default function App() {
       case "reabrir-aba": return reabrirAba();
       case "dividir": return dividir();
       case "abas-laterais": return setVertical((v) => (localStorage.setItem(CHAVE_VERTICAL, v ? "0" : "1"), !v));
-      case "fechar-aba": return fechar(id);
+      case "fechar-aba": return estado.current.abas.find((a) => a.id === id)?.fixada ? recusarFechar(id) : fechar(id);
+      case "fixar-aba": return fixar(id);
+      case "silenciar-aba": return silenciar(id);
       case "descartar": return descartar(id);
       case "endereco": return focarBarra();
       case "buscar": return abrirBusca();
@@ -604,6 +616,28 @@ export default function App() {
     if (nova.every((a, i) => a === abas[i])) return;
     estado.current.abas = nova;
     setAbas(nova);
+  }
+
+  /** Fixa ou desafixa a aba: fixada vai para o fim das fixadas e sai do grupo; desafixada fica
+   *  logo depois delas (G.juntar) */
+  function fixar(id: string) {
+    const lista = G.juntar(estado.current.abas.map((a) => (a.id === id ? { ...a, fixada: !a.fixada, grupo: undefined } : a)));
+    estado.current.abas = lista;
+    setAbas(lista);
+  }
+
+  /** Silencia ou volta o som; aba sem pagina (dormindo descartada, sessao) guarda para quando criar */
+  function silenciar(id: string) {
+    const aba = estado.current.abas.find((a) => a.id === id);
+    if (!aba) return;
+    if (aba.criada) invoke("silenciar_aba", { id, mudo: !aba.mudo }); // o evento do WebView2 atualiza a aba
+    else mudar(id, { mudo: !aba.mudo });
+  }
+
+  /** Ctrl+W numa aba fixada: nao fecha, a aba balanca (fecha pelo botao direito ou clique do meio) */
+  function recusarFechar(id: string) {
+    setRecusada(id);
+    setTimeout(() => setRecusada((r) => (r === id ? "" : r)), 400);
   }
 
   /** Poe as abas no grupo (undefined = tira do grupo); o grupo fica junto na barra */
@@ -744,7 +778,8 @@ export default function App() {
             carregando: false,
             dormindo: true,
             criada: false,
-            grupo: typeof s.g === "number" ? grupos[s.g]?.id : undefined,
+            grupo: typeof s.g === "number" && s.f !== 1 ? grupos[s.g]?.id : undefined,
+            fixada: s.f === 1 || undefined,
             espaco: E.doEspaco(espacos, s.e),
           }),
         ),
@@ -804,6 +839,7 @@ export default function App() {
       favicon: a.favicon,
       g: salvos.indices[i],
       e: a.espaco === E.PADRAO.id ? undefined : a.espaco,
+      f: a.fixada ? 1 : undefined,
     })),
     ativa: guardadas.findIndex((a) => a.id === ativa),
     divisao: D.salvar(divisao, guardadas.map((a) => a.id)),
@@ -986,6 +1022,8 @@ export default function App() {
 
   function dicaAba(a: Aba) {
     const linhas = [a.titulo || a.url];
+    if (a.fixada) linhas.push("Aba fixada: o Ctrl+W não fecha (feche pelo botão direito)");
+    if (a.mudo) linhas.push("Som desligado");
     if (!a.criada) linhas.push("Pagina fechada para liberar memoria: recarrega quando voce voltar nela");
     else if (a.dormindo) linhas.push("Dormindo: libera memoria ate voce voltar nela");
     else if (memoria?.abas[a.id]) linhas.push(`Memoria: ${mb(memoria.abas[a.id])}`);
@@ -1027,13 +1065,21 @@ export default function App() {
     if (!aba) return null;
     return (
       <>
-        {item("Adicionar a um novo grupo", () => novoGrupo(id), <I.Mais />)}
-        {grupos
-          .filter((g) => g.id !== aba.grupo && abas.some((x) => x.grupo === g.id && x.espaco === aba.espaco))
-          .map((g) => (
-            <div key={g.id}>{item(<>Mover para {g.nome ? <b>{g.nome}</b> : "o grupo"}</>, fecharMenuE(() => agrupar([id], g.id)), bolinha(g))}</div>
-          ))}
-        {aba.grupo && item("Remover do grupo", fecharMenuE(() => agrupar([id], undefined)))}
+        {item(aba.fixada ? "Desafixar aba" : "Fixar aba", fecharMenuE(() => fixar(id)), <I.Alfinete />)}
+        {item(aba.mudo ? "Ativar o som da aba" : "Silenciar aba", fecharMenuE(() => silenciar(id)), aba.mudo ? <I.Som /> : <I.Mudo />)}
+        {/* Aba fixada fica fora dos grupos (desafixe para agrupar) */}
+        {!aba.fixada && (
+          <>
+            <div className="linha-menu" />
+            {item("Adicionar a um novo grupo", () => novoGrupo(id), <I.Mais />)}
+            {grupos
+              .filter((g) => g.id !== aba.grupo && abas.some((x) => x.grupo === g.id && x.espaco === aba.espaco))
+              .map((g) => (
+                <div key={g.id}>{item(<>Mover para {g.nome ? <b>{g.nome}</b> : "o grupo"}</>, fecharMenuE(() => agrupar([id], g.id)), bolinha(g))}</div>
+              ))}
+            {aba.grupo && item("Remover do grupo", fecharMenuE(() => agrupar([id], undefined)))}
+          </>
+        )}
         {espacos.length > 1 && <div className="linha-menu" />}
         {espacos
           .filter((e) => e.id !== aba.espaco)
@@ -1321,7 +1367,10 @@ export default function App() {
             (a.dormindo ? " dormindo" : "") +
             (a.id === arrastando ? " arrastando" : "") +
             (g ? " no-grupo" : "") +
-            (a.anonima && !ANONIMA ? " anonima" : "")
+            (a.anonima && !ANONIMA ? " anonima" : "") +
+            (a.fixada ? " fixada" : "") +
+            (a.fixada && !daVez[i + 1]?.fixada ? " ultima-fixada" : "") +
+            (a.id === recusada ? " recusada" : "")
           }
           data-tauri-drag-region="false"
           title={dicaAba(a)}
@@ -1362,6 +1411,18 @@ export default function App() {
             )}
           </span>
           <span className="titulo-aba">{a.titulo || a.url}</span>
+          {(a.som || a.mudo) && (
+            <button
+              className={"som-aba" + (a.mudo ? " mudo" : "")}
+              title={a.mudo ? "Ativar o som da aba" : "Silenciar aba"}
+              aria-label={a.mudo ? "Ativar o som da aba" : "Silenciar aba"}
+              aria-pressed={!!a.mudo}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => silenciar(a.id)}
+            >
+              {a.mudo ? <I.Mudo /> : <I.Som />}
+            </button>
+          )}
           <button
             className="fechar-aba"
             title="Fechar aba (Ctrl+W)"

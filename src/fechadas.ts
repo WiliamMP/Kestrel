@@ -8,6 +8,7 @@ export type Fechada = {
   espaco: string;
   grupo?: string;
   anonima?: boolean;
+  fixada?: boolean;
   /** Aba que vinha antes dela (para voltar ao mesmo lugar) */
   antes?: string;
   /** Posicao quando fechou (se a de antes tambem sumiu) */
@@ -16,7 +17,7 @@ export type Fechada = {
 
 export const MAX_FECHADAS = 25;
 
-type AbaMinima = { id: string; url: string; titulo: string; espaco: string; grupo?: string; anonima?: boolean };
+type AbaMinima = { id: string; url: string; titulo: string; espaco: string; grupo?: string; anonima?: boolean; fixada?: boolean };
 
 /** Guarda a aba `id` de `abas` no topo da lista (endereco vazio ou about:blank nao vale a pena) */
 export function guardar(lista: Fechada[], abas: AbaMinima[], id: string): Fechada[] {
@@ -26,6 +27,7 @@ export function guardar(lista: Fechada[], abas: AbaMinima[], id: string): Fechad
   const f: Fechada = { url: aba.url, titulo: aba.titulo, espaco: aba.espaco, indice: i };
   if (aba.grupo) f.grupo = aba.grupo;
   if (aba.anonima) f.anonima = true;
+  if (aba.fixada) f.fixada = true;
   if (i > 0) f.antes = abas[i - 1].id;
   return [f, ...lista].slice(0, MAX_FECHADAS);
 }

@@ -17,16 +17,21 @@ export type Cor = keyof typeof CORES;
 export const COR_CLARA: Cor[] = ["amarelo", "laranja"];
 
 export type Grupo = { id: string; nome: string; cor: Cor; recolhido: boolean };
-type ComGrupo = { id: string; grupo?: string };
+/** `fixada`: aba fixada (pequena, no comeco da faixa); nao entra em grupo */
+type ComGrupo = { id: string; grupo?: string; fixada?: boolean };
 
 /** Na sessao: as abas guardam o indice do grupo (os ids mudam a cada abertura) */
 export type GrupoSalvo = { nome: string; cor: Cor; recolhido: boolean };
 
-/** Abas do mesmo grupo ficam juntas, no lugar da primeira delas; o resto mantem a ordem. */
+/**
+ * Ordem da faixa: as fixadas primeiro (na ordem delas); depois as abas do mesmo grupo juntas, no
+ * lugar da primeira delas; o resto mantem a ordem.
+ */
 export function juntar<T extends ComGrupo>(abas: T[]): T[] {
   const vistos = new Set<string>();
-  const saida: T[] = [];
+  const saida: T[] = abas.filter((a) => a.fixada);
   for (const a of abas) {
+    if (a.fixada) continue;
     if (!a.grupo) saida.push(a);
     else if (!vistos.has(a.grupo)) {
       vistos.add(a.grupo);

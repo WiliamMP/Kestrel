@@ -15,6 +15,7 @@ mod padrao;
 mod painel;
 mod permissoes;
 mod pip;
+mod som;
 mod memoria;
 mod nativo;
 mod senhas;
@@ -175,6 +176,12 @@ pub struct EstadoAba {
     /// O video da aba esta na janelinha do picture-in-picture
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pip: Option<bool>,
+    /// A aba esta tocando som (mesmo silenciada) (som.rs)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub som: Option<bool>,
+    /// A aba esta silenciada
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mudo: Option<bool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -784,6 +791,7 @@ fn main() {
             salvar_pagina,
             leitura::modo_leitura,
             pip::picture_in_picture,
+            som::silenciar_aba,
             limpeza::limpar_dados,
             importar::perfis_de_outros_navegadores,
             importar::importar_de_navegador,

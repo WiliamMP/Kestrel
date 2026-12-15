@@ -183,3 +183,12 @@ export const Livro = () => (
 export const Pip = () => (
   <svg {...svg}><rect x="2" y="3" width="12" height="10" rx="1.5" /><rect x="8" y="8" width="4.5" height="3.5" rx=".6" fill="currentColor" /></svg>
 );
+export const Som = () => (
+  <svg {...svg}><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" /><path d="M10.6 5.6a3.4 3.4 0 0 1 0 4.8M12.4 3.8a6 6 0 0 1 0 8.4" /></svg>
+);
+export const Mudo = () => (
+  <svg {...svg}><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" /><path d="m10.5 6 3.5 4M14 6l-3.5 4" /></svg>
+);
+export const Alfinete = () => (
+  <svg {...svg}><path d="M5.5 2h5M6.5 2v4.5L4.5 9h7l-2-2.5V2M8 9v5" /></svg>
+);

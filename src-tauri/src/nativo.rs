@@ -237,6 +237,9 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
             &mut token,
         );
 
+        // Alto-falante na aba tocando som; clique silencia (som.rs)
+        crate::som::ligar(&core, &app, &id);
+
         // Tela cheia de video: a aba ocupa a janela inteira e a janela vai para tela cheia
         let (a, i) = (app.clone(), id.clone());
         let _ = core.add_ContainsFullScreenElementChanged(

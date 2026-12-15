@@ -13,6 +13,8 @@ export const ACOES = [
   { alvo: "nova-aba", titulo: "Nova aba", detalhe: "Ctrl+T" },
   { alvo: "fechar-aba", titulo: "Fechar aba", detalhe: "Ctrl+W" },
   { alvo: "reabrir-aba", titulo: "Reabrir aba fechada", detalhe: "Ctrl+Shift+T" },
+  { alvo: "fixar-aba", titulo: "Fixar ou desafixar aba", detalhe: "Aba pequena no começo, que o Ctrl+W não fecha" },
+  { alvo: "silenciar-aba", titulo: "Silenciar ou ativar o som da aba", detalhe: "Também no alto-falante da aba tocando som" },
   { alvo: "limpar-dados", titulo: "Limpar dados de navegação", detalhe: "Ctrl+Shift+Del" },
   { alvo: "aba-anonima", titulo: "Nova aba anônima", detalhe: "Não guarda histórico, cookies nem senhas" },
   { alvo: "janela-anonima", titulo: "Nova janela anônima", detalhe: "Ctrl+Shift+N" },

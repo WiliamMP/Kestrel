@@ -8,6 +8,8 @@ Kestrel é um navegador para Windows em Tauri 2 sobre o WebView2 (o Chromium do 
 
 - **Abas** em cima ou numa coluna à esquerda (Configurações ou paleta). Ctrl+T abre, Ctrl+W fecha, Ctrl+Tab e Ctrl+Shift+Tab trocam. As abas podem ser arrastadas para mudar a ordem. (`App.tsx`)
 - **Reabrir aba fechada (Ctrl+Shift+T)**: volta no mesmo lugar, espaço e grupo; também no menu ⋮, no menu da aba e na paleta. Guarda as 25 últimas, só na memória. (`fechadas.ts`)
+- **Fixar aba** (botão direito na aba, paleta): fica pequena, só o ícone, no começo da faixa (na lateral, com o título), fora de grupos e sem o X; o Ctrl+W não fecha (a aba balança), fecha pelo botão direito ou clique do meio. Fica fixada na sessão. (`grupos.ts` `juntar`)
+- **Silenciar aba**: alto-falante na aba que toca som; o clique silencia (riscado) e volta. Também no botão direito na aba e na paleta. Vale até fechar a aba, mesmo se ela for descartada e recriada. (`som.rs`)
 - **Grupos de abas** como os do Chrome: rótulo colorido, recolher e expandir. (`grupos.ts`)
 - **Espaços** (ex.: Pessoal e Trabalho): cada espaço tem cookies, logins e extensões separados, numa pasta própria do WebView2. (`espacos.ts`, `pasta_do_espaco` no `main.rs`)
 - **Tela dividida**: duas abas lado a lado, com divisória arrastável (clique duplo volta para o meio). (`divisao.ts`)
