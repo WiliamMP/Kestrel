@@ -251,3 +251,21 @@ export const Proxima = () => (
 export const Anterior = () => (
   <svg {...svg} width={14} height={14} strokeWidth={1.4}><path d="M12.4 3.4v9.2L6 8z" /><path d="M3.6 3.4v9.2" /></svg>
 );
+/** Painel do site: pagina sem https (o aviso "Nao seguro") */
+export const Aviso = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.5}><path d="M8 2.2 14.2 13H1.8z" /><path d="M8 6.4v3" /><path d="M8 11.3v.1" /></svg>
+);
+/** Painel do site: pagina deste computador (localhost, arquivo) */
+export const Info = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.5}><circle cx="8" cy="8" r="6" /><path d="M8 7.3v3.6" /><path d="M8 5.1v.1" /></svg>
+);
+export const Qr = () => (
+  <svg {...svg} strokeWidth={1.4}>
+    <rect x="2.5" y="2.5" width="4" height="4" rx=".6" /><rect x="9.5" y="2.5" width="4" height="4" rx=".6" /><rect x="2.5" y="9.5" width="4" height="4" rx=".6" />
+    <path d="M9.5 9.5h1.6v1.6M13.5 9.5v.1M9.5 13.5h.1M12.2 12.2h1.3v1.3" />
+  </svg>
+);
+/** Bloqueio de anuncios desligado no site */
+export const EscudoDesligado = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.5}><path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4Z" /><path d="m2.4 2.4 11.2 11.2" /></svg>
+);

@@ -293,6 +293,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
         let mut token = 0i64;
         crate::aplicar_tema(&core); // espaco e anonima tem perfil proprio
         crate::menu_pagina::ligar(&app, &id, &core); // botao direito: o menu e desenhado pela barra
+        crate::certificado::ligar(&app, &core); // certificado ruim: sem cadeado na barra
 
         // Frame principal da aba: liga os processos do WebView2 a aba (painel de memoria)
         if let Ok(core20) = core.cast::<ICoreWebView2_20>() {
@@ -561,14 +562,45 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
         let (a, i) = (app.clone(), id.clone());
         // Scriptlets do YouTube registrados nesta aba (scriptlets.rs)
         let scriptlets = std::sync::Arc::new(std::sync::Mutex::new(crate::scriptlets::Registro::default()));
+        // Ultimo endereco que a limpeza de rastreio abriu nesta aba (rastreio.rs)
+        let limpos = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
         let _ = core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |wv, args| {
                 if let Some(args) = args {
                     let mut uri = PWSTR::null();
                     args.Uri(&mut uri)?;
                     let uri = take_pwstr(uri);
+                    // Link com utm_, fbclid...: abre o mesmo endereco sem eles (rastreio.rs). Nao
+                    // mexe em voltar, avancar e recarregar.
+                    if crate::rastreio::LIGADO.load(Ordering::Relaxed) {
+                        if let Some(limpo) = crate::rastreio::limpar(&uri) {
+                            let nova = args.cast::<ICoreWebView2NavigationStartingEventArgs3>().map_or(true, |a3| {
+                                let mut tipo = COREWEBVIEW2_NAVIGATION_KIND::default();
+                                a3.NavigationKind(&mut tipo).is_ok() && tipo == COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT
+                            });
+                            // Formulario enviado (POST) nao vira GET: so ele leva Content-Type
+                            let mut corpo = BOOL::default();
+                            let post = args.RequestHeaders().and_then(|h| h.Contains(w!("Content-Type"), &mut corpo)).is_ok() && corpo.as_bool();
+                            // Site que volta a pedir o mesmo endereco com o rastreio: deixa (sem loop)
+                            let mut redirecionado = BOOL::default();
+                            let _ = args.IsRedirected(&mut redirecionado);
+                            let insiste = redirecionado.as_bool() && limpos.lock().unwrap().as_deref() == Some(limpo.as_str());
+                            if let (true, false, false, Some(w)) = (nova, post, insiste, a.get_webview(&i)) {
+                                *limpos.lock().unwrap() = Some(limpo.clone());
+                                args.SetCancel(true)?;
+                                com_core(&w, move |c| {
+                                    let _ = c.Navigate(&HSTRING::from(limpo));
+                                });
+                                return Ok(());
+                            }
+                        }
+                    }
+                    if limpos.lock().unwrap().as_deref() != Some(uri.as_str()) {
+                        *limpos.lock().unwrap() = None;
+                    }
                     if let Some(wv) = wv {
-                        crate::scriptlets::navegando(&wv, &scriptlets, &uri, crate::BLOQUEAR.load(Ordering::Relaxed));
+                        let ligado = crate::BLOQUEAR.load(Ordering::Relaxed) && !crate::bloqueio::liberado(&uri);
+                        crate::scriptlets::navegando(&wv, &scriptlets, &uri, ligado);
                     }
                     *navegando.lock().unwrap() = uri;
                 }

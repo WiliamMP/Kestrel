@@ -25,6 +25,7 @@ import * as Fi from "./favicons.ts";
 import * as LT from "./linha-do-tempo.ts";
 import * as I from "./icones.tsx";
 import * as K from "./teclas.ts";
+import * as Si from "./site.ts";
 import { tomDaBarra } from "./tom.ts";
 import * as T from "./traducao.ts";
 import * as S from "./sincronia.ts";
@@ -89,7 +90,26 @@ type Sessao = {
 };
 /** Menu do botao direito: de uma aba ou de um grupo (rotulo); ou o de trocar de espaco */
 /** `pasta`: pasta da barra de favoritos; `favs`: favoritos que nao couberam na barra */
-type Menu = { x: number; y: number; aba?: string; grupo?: string; espacos?: boolean; principal?: boolean; downloads?: boolean; pasta?: string; favs?: boolean; midia?: boolean; pagina?: MenuPagina };
+type Menu = {
+  x: number;
+  y: number;
+  aba?: string;
+  grupo?: string;
+  espacos?: boolean;
+  principal?: boolean;
+  downloads?: boolean;
+  pasta?: string;
+  favs?: boolean;
+  midia?: boolean;
+  pagina?: MenuPagina;
+  /** Painel do site (cadeado): conexao, bloqueio de anuncios no site e QR code (`qr`: aberto) */
+  site?: boolean;
+  qr?: boolean;
+  /** Lista das abas e janelas fechadas (menu de tres pontos) */
+  fechadas?: boolean;
+  /** Traducao do texto selecionado (botao direito); `texto` null = esperando o tradutor */
+  traducao?: { original: string; texto: string | null; idioma?: string };
+};
 /** Item do menu do botao direito que o WebView2 mostraria (menu_pagina.rs) */
 type ItemNativo = { id: number; nome: string; rotulo: string; atalho: string; tipo: "comando" | "marcar" | "separador" | "sub"; ativo: boolean; marcado: boolean; filhos: ItemNativo[] };
 /** Botao direito na pagina: a barra desenha o menu (x, y: px logicos da janela) */
@@ -328,6 +348,31 @@ const LARGURA_PREVIA = 260;
 const LARGURA_MIDIA = 320;
 /** Largura do menu do botao direito na pagina (styles.css .menu-pagina) */
 const LARGURA_PAGINA = 270;
+const LARGURA_SITE = 300;
+const LARGURA_TRADUCAO = 320;
+/** Titulo do botao do cadeado e textos do painel do site */
+const TITULO_SEGURANCA: Record<NonNullable<Si.Seguranca>, string> = {
+  segura: "Conexão segura",
+  "nao-segura": "Conexão não segura",
+  certificado: "Certificado inválido",
+  local: "Página deste computador",
+  arquivo: "Arquivo deste computador",
+};
+const TEXTOS_SEGURANCA: Record<NonNullable<Si.Seguranca>, [string, string]> = {
+  segura: ["Conexão segura", "O que você manda para este site (senhas, cartões, mensagens) vai criptografado: ninguém no caminho consegue ler."],
+  "nao-segura": [
+    "Conexão não segura",
+    "Este site não usa HTTPS. Não digite senhas nem dados de cartão: o que você manda pode ser lido ou alterado por outros na mesma rede.",
+  ],
+  certificado: [
+    "Certificado inválido",
+    "O certificado deste site não vale (venceu, é de outro site ou não é confiável). Alguém pode estar se passando por ele: não digite senhas nem dados de cartão.",
+  ],
+  local: ["Página deste computador", "Vem de um programa rodando neste computador (localhost), sem passar pela internet."],
+  arquivo: ["Arquivo deste computador", "Arquivo aberto do disco, sem passar pela internet."],
+};
+const larguraDoMenu = (m: Menu) =>
+  m.downloads ? LARGURA_DOWNLOADS : m.midia ? LARGURA_MIDIA : m.pagina ? LARGURA_PAGINA : m.site ? LARGURA_SITE : m.traducao ? LARGURA_TRADUCAO : 240;
 
 const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela />, aba: <I.Aba /> };
 const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio />, remota: <I.Sincronia /> };
@@ -532,6 +577,19 @@ export default function App() {
   const botaoMenu = useRef<HTMLButtonElement>(null);
   const botaoDownloads = useRef<HTMLButtonElement>(null);
   const botaoMidia = useRef<HTMLButtonElement>(null);
+  const botaoSite = useRef<HTMLButtonElement>(null);
+  const faixaAbas = useRef<HTMLDivElement>(null);
+  // Aba ativa sempre a vista no trilho (muitas abas: ele rola ate ela)
+  useEffect(() => {
+    const f = faixaAbas.current;
+    const el = f?.querySelector<HTMLElement>(".aba.ativa");
+    if (!f || !el || vertical) return;
+    const r = el.getBoundingClientRect();
+    const rf = f.getBoundingClientRect();
+    if (r.left < rf.left) f.scrollLeft -= rf.left - r.left + 8;
+    else if (r.right > rf.right) f.scrollLeft += r.right - rf.right + 8;
+    // So quando a ativa, a quantidade ou a janela muda: a pessoa pode rolar para ver as outras
+  }, [ativa, abas.length, vertical, largura]);
   /** Midia de cada aba (a pagina avisa); `ultimaMidia`: a aba que mudou por ultimo (o atalho de
    *  tocar/pausar vai para ela quando nada esta tocando) */
   const [midias, setMidias] = useState<Record<string, Midia>>({});
@@ -555,9 +613,27 @@ export default function App() {
         fachadas: config.fachadas,
         perguntarDownload: config.perguntarDownload,
         preencherFormularios: config.preencherFormularios,
+        semBloqueio: config.semBloqueio,
+        limparLinks: config.limparLinks,
       }),
-    [config.bloquear, config.dormirMin, config.confirmarSenha, config.fachadas, config.perguntarDownload, config.preencherFormularios],
+    [config.bloquear, config.dormirMin, config.confirmarSenha, config.fachadas, config.perguntarDownload, config.preencherFormularios, config.semBloqueio, config.limparLinks],
   );
+  /** A barra tambem muda a configuracao (painel do site); as outras janelas e as Configuracoes
+   *  ouvem o evento storage */
+  function gravarConfig(mudanca: Partial<C.Config>) {
+    const c = { ...C.ler(localStorage.getItem(C.CHAVE)), ...mudanca };
+    localStorage.setItem(C.CHAVE, JSON.stringify(c));
+    setConfig(c);
+  }
+  // Sites com certificado ruim (certificado.rs): o endereco e https, mas fica sem cadeado
+  const [certificados, setCertificados] = useState<string[]>([]);
+  useEffect(() => {
+    invoke<string[]>("certificados_ruins").then(setCertificados, (e) => console.warn("certificados:", e));
+    const desligar = listen<string[]>("certificados", ({ payload }) => setCertificados(payload));
+    return () => void desligar.then((f) => f());
+  }, []);
+  // QR code do endereco (qr.rs), gerado quando o painel do site pede
+  const [qr, setQr] = useState<{ url: string; svg: string } | null>(null);
   useEffect(() => void invoke("definir_tema", { tema: config.tema }), [config.tema]);
   // A foto nunca fica presa: pagina lenta ou que nao termina de carregar
   useEffect(() => {
@@ -1005,13 +1081,23 @@ export default function App() {
    *  fechou depois, volta a janela. */
   async function reabrirAba() {
     const janelas = janelasFechadas();
-    if (J.reabreJanela(janelas, fechadas.current[0]?.quando)) {
-      const [j, ...outras] = janelas;
-      localStorage.setItem(J.CHAVE_FECHADAS, JSON.stringify(outras));
-      return invoke("nova_janela", { sessao: j.sessao, focar: true }).catch((e) => console.warn("reabrir janela:", e));
-    }
-    const [f, ...resto] = fechadas.current;
-    if (!f) return;
+    if (J.reabreJanela(janelas, fechadas.current[0]?.quando)) return reabrirJanela(janelas[0].quando);
+    return reabrirFechada(fechadas.current[0]);
+  }
+
+  /** Janela da lista de fechadas (pelo momento em que fechou) */
+  async function reabrirJanela(quando: number) {
+    const janelas = janelasFechadas();
+    const j = janelas.find((x) => x.quando === quando);
+    if (!j) return;
+    localStorage.setItem(J.CHAVE_FECHADAS, JSON.stringify(janelas.filter((x) => x !== j)));
+    return invoke("nova_janela", { sessao: j.sessao, focar: true }).catch((e) => console.warn("reabrir janela:", e));
+  }
+
+  /** Aba da lista de fechadas: volta no mesmo lugar, espaco e grupo */
+  async function reabrirFechada(f: Fe.Fechada | undefined) {
+    if (!f || !fechadas.current.includes(f)) return;
+    const resto = fechadas.current.filter((x) => x !== f);
     fechadas.current = resto;
     setQuantasFechadas(resto.length);
     const { abas, espacos } = estado.current;
@@ -1167,6 +1253,12 @@ export default function App() {
       case "capturar": return capturar(false, id);
       case "capturar-inteira": return capturar(true, id);
       case "capturar-area": return capturarArea(id);
+      case "info-site": return abrirSite();
+      case "qr-code": return abrirSite(true);
+      case "fechadas-recentes": {
+        const r = botaoMenu.current?.getBoundingClientRect();
+        return r && setMenu({ x: r.right - 240, y: r.bottom, fechadas: true });
+      }
       case "downloads": return abrirDownloads();
       case "aba-anonima": return abrirAba(URL_NOVA_ABA, true, undefined, undefined, true);
       case "janela-anonima": return invoke("janela_anonima");
@@ -1389,11 +1481,14 @@ export default function App() {
   /** Copiar endereco (menu da aba). Sem a API da area de transferencia, pelo jeito antigo. */
   async function copiarEndereco(id: string) {
     const url = exibir(estado.current.abas.find((a) => a.id === id)?.url);
-    if (!url) return;
+    if (url) await copiarTexto(url);
+  }
+
+  async function copiarTexto(texto: string) {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(texto);
     } catch {
-      const campo = Object.assign(document.createElement("textarea"), { value: url });
+      const campo = Object.assign(document.createElement("textarea"), { value: texto });
       campo.style.cssText = "position:fixed;opacity:0";
       document.body.append(campo);
       campo.select();
@@ -1821,7 +1916,7 @@ export default function App() {
     else if (item.tipo === "aba") ativar(item.alvo);
     else if (item.tipo === "acao") {
       // Essas acoes ja levam o foco para onde precisa (campo de busca, barra, outra aba)
-      if (!["buscar", "buscar-abas", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "favoritos", "capturar", "capturar-area", "capturar-inteira", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
+      if (!["buscar", "buscar-abas", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "favoritos", "capturar", "capturar-area", "capturar-inteira", "dividir", "imprimir", "salvar-pagina", "leitura", "info-site", "qr-code", "fechadas-recentes"].includes(item.alvo))
         mostrar(estado.current.ativa, true);
       executar(item.alvo);
     } else abrirAba(item.alvo);
@@ -1971,7 +2066,8 @@ export default function App() {
   }
 
   const urlAtual = exibir(abaAtiva?.url);
-  const seguro = urlAtual.startsWith("https://");
+  const seguranca = Si.seguranca(urlAtual, certificados);
+  const semBloqueioAqui = Si.liberado(config.semBloqueio, urlAtual);
   const ehFavorito = favoritos.some((f) => f.url === urlAtual);
   const zoom = abaAtiva?.zoom ?? 1;
   const paginaDaWeb = H.guardavel(urlAtual);
@@ -2238,6 +2334,7 @@ export default function App() {
       <>
         {item(ANONIMA ? "Nova aba anônima" : "Nova aba", fecharMenuE(() => executar("nova-aba")), <I.Mais />, dica("nova-aba"))}
         {reabrir && item(reabrir, fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />, dica("reabrir-aba"))}
+        {reabrir && item("Fechadas recentemente", () => setMenu((m) => m && { ...m, principal: false, fechadas: true }), <I.Relogio />, "›")}
         {!ANONIMA && item("Nova aba anônima", fecharMenuE(() => executar("aba-anonima")), <I.Mascara />)}
         {item("Nova janela", fecharMenuE(() => executar("nova-janela")), <I.Janela />, dica("nova-janela"))}
         {item("Nova janela anônima", fecharMenuE(() => executar("janela-anonima")), <I.Mascara />, dica("janela-anonima"))}
@@ -2327,16 +2424,22 @@ export default function App() {
     if (alvo.tipo === "imagem" && alvo.fonte && /^(https?|data|blob):/i.test(alvo.fonte) && !alvo.fonte.startsWith("data:")) {
       const fonte = alvo.fonte;
       doKestrel("imagem-aba", "Abrir imagem em nova aba", () => abrirAtras(fonte, "", true, p.id), <I.Aba />);
+      if (/^https?:/i.test(fonte))
+        doKestrel("imagem-lens", "Pesquisar imagem no Google", () => abrirAba(`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(fonte)}`), <I.Lupa />, false);
     }
     const selecao = alvo.selecao?.replace(/\s+/g, " ").trim();
     const pesquisar = () => {
       if (!selecao) return;
       const curto = selecao.length > 24 ? selecao.slice(0, 23) + "…" : selecao;
       doKestrel("pesquisar", `Pesquisar “${curto}” no ${nomeDaPesquisa()}`, () => abrirAba(urlDaPesquisa(selecao)), <I.Lupa />, false);
+      doKestrel("traduzir", `Traduzir “${curto}”`, () => traduzirSelecao(selecao, p.x, p.y), <I.Traduzir />, false);
     };
+    // Copiar o link: sem utm_, fbclid... (Configuracoes > Privacidade)
+    const linkLimpo = config.limparLinks && link ? Si.limparLink(link) : null;
     let pesquisou = false;
     const nativo = (it: ItemNativo, chave: string, filho = false) => {
       if (NATIVOS_TROCADOS.has(it.nome) || ehDoEdge(it)) return;
+      if (it.nome === "copyLinkLocation" && linkLimpo) return doKestrel(chave, it.rotulo, () => copiarTexto(linkLimpo), <I.Link />);
       if (it.tipo === "separador") return separar(chave);
       // "Mais ferramentas": os itens dele entram no menu mesmo
       if (it.tipo === "sub" && it.nome === "moreTools") return it.filhos.forEach((f, i) => nativo(f, `${chave}-${i}`, filho));
@@ -2375,6 +2478,172 @@ export default function App() {
     }
     while (linhas.length && linhas.at(-1)!.chave.startsWith("sep")) linhas.pop();
     return linhas.map((l) => <Fragment key={l.chave}>{l.no}</Fragment>);
+  }
+
+  /** Painel do site embaixo do cadeado (ou do comeco da barra, editando) */
+  function abrirSite(comQr = false) {
+    const url = exibir(estado.current.abas.find((a) => a.id === estado.current.ativa)?.url);
+    if (!Si.seguranca(url, certificados)) return;
+    const r = (botaoSite.current ?? formulario.current)?.getBoundingClientRect();
+    const baixo = formulario.current?.getBoundingClientRect().bottom ?? r?.bottom ?? 0;
+    if (!r) return;
+    setMenu({ x: r.left - 4, y: baixo, site: true, qr: comQr });
+    if (comQr) gerarQr(url);
+  }
+
+  function gerarQr(url: string) {
+    if (qr?.url === url) return;
+    invoke<string>("qr_code", { texto: url }).then((svg) => setQr({ url, svg }), (e) => console.warn("qr code:", e));
+  }
+
+  /** Mesmos argumentos que o efeito manda ao mudar a configuracao */
+  const argsConfigurar = (c: C.Config) => ({
+    bloquear: c.bloquear,
+    dormirMin: c.dormirMin,
+    confirmarSenha: c.confirmarSenha,
+    fachadas: c.fachadas,
+    perguntarDownload: c.perguntarDownload,
+    preencherFormularios: c.preencherFormularios,
+    semBloqueio: c.semBloqueio,
+    limparLinks: c.limparLinks,
+  });
+
+  /** Liga ou desliga o bloqueio no site da aba; a pagina recarrega para valer (como no Brave) */
+  async function alternarBloqueioNoSite() {
+    const id = estado.current.ativa;
+    const url = exibir(estado.current.abas.find((a) => a.id === id)?.url);
+    const c = { ...C.ler(localStorage.getItem(C.CHAVE)), semBloqueio: Si.alternarSite(config.semBloqueio, url) };
+    gravarConfig({ semBloqueio: c.semBloqueio });
+    await invoke("configurar", argsConfigurar(c)).catch((e) => console.warn("configurar:", e));
+    recarregarAba(id);
+  }
+
+  function menuDoSite() {
+    if (!seguranca) return null;
+    const [titulo, explicacao] = TEXTOS_SEGURANCA[seguranca];
+    const web = seguranca !== "arquivo";
+    const n = abaAtiva?.bloqueados ?? 0;
+    return (
+      <>
+        <div className={"cabeca-site " + seguranca}>
+          <span className="icone-site">{seguranca === "segura" ? <I.Cadeado /> : seguranca === "local" || seguranca === "arquivo" ? <I.Info /> : <I.Aviso />}</span>
+          <span className="textos-site">
+            <b>{titulo}</b>
+            <span>{web ? Si.hostDoSite(urlAtual) : decodeURI(urlAtual.replace(/^file:\/+/i, ""))}</span>
+          </span>
+        </div>
+        <p className="texto-site">{explicacao}</p>
+        {web && (
+          <>
+            <div className="linha-menu" />
+            {config.bloquear ? (
+              <label className="chave-site">
+                <span className="icone-sugestao">{semBloqueioAqui ? <I.EscudoDesligado /> : <I.Escudo />}</span>
+                <span className="textos-site">
+                  <span>Bloquear anúncios e rastreadores</span>
+                  <small>{semBloqueioAqui ? "Desligado neste site" : n ? `${n} bloqueado${n > 1 ? "s" : ""} nesta página` : "Ligado neste site"}</small>
+                </span>
+                <input type="checkbox" role="switch" checked={!semBloqueioAqui} onChange={alternarBloqueioNoSite} />
+              </label>
+            ) : (
+              <p className="texto-site">O bloqueio de anúncios está desligado nas Configurações.</p>
+            )}
+          </>
+        )}
+        {seguranca !== "arquivo" && seguranca !== "local" && (
+          <>
+            <div className="linha-menu" />
+            {menu?.qr ? (
+              <div className="qr-site">
+                {qr?.url === urlAtual ? (
+                  <img src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(qr.svg)} alt={"QR code de " + urlAtual} width={176} height={176} />
+                ) : (
+                  <span className="espera-qr" />
+                )}
+                <small>Aponte a câmera do celular para abrir esta página</small>
+              </div>
+            ) : (
+              item("QR code da página", () => (setMenu((m) => m && { ...m, qr: true }), gerarQr(urlAtual)), <I.Qr />)
+            )}
+          </>
+        )}
+      </>
+    );
+  }
+
+  /** Abas e janelas fechadas, a mais recente primeiro; clicar reabre aquela */
+  function menuFechadas() {
+    const itens = [
+      ...fechadas.current.map((f) => ({ quando: f.quando ?? 0, aba: f })),
+      ...janelasFechadas().map((j) => ({ quando: j.quando, janela: j })),
+    ]
+      .sort((a, b) => b.quando - a.quando)
+      .slice(0, 15);
+    const voltar = () => setMenu((m) => m && { ...m, fechadas: false, principal: true });
+    return (
+      <>
+        {item(<>‹ Fechadas recentemente</>, voltar)}
+        <div className="linha-menu" />
+        {itens.map((x, i) => {
+          if ("aba" in x && x.aba) {
+            const f = x.aba;
+            return <div key={"a" + i} title={f.url}>{item(f.titulo || H.urlCurta(f.url), fecharMenuE(() => reabrirFechada(f)), iconeFav(f.url))}</div>;
+          }
+          const s = ("janela" in x ? x.janela?.sessao : null) as { abas?: { titulo?: string; url?: string }[] } | null;
+          const abasDela = Array.isArray(s?.abas) ? s.abas : [];
+          const quando = x.quando;
+          return (
+            <div key={"j" + i} title={abasDela.map((a) => a.titulo || a.url).slice(0, 10).join("\n")}>
+              {item(`Janela com ${abasDela.length} aba${abasDela.length === 1 ? "" : "s"}`, fecharMenuE(() => reabrirJanela(quando)), <I.Janela />)}
+            </div>
+          );
+        })}
+        {!itens.length && <p className="vazio-menu">Nenhuma aba fechada</p>}
+      </>
+    );
+  }
+
+  /** Texto selecionado traduzido (botao direito), no lugar do menu */
+  function traduzirSelecao(original: string, x: number, y: number) {
+    setMenu({ x, y, traducao: { original, texto: null } });
+    T.traduzirTextos([original], IDIOMA).then((r) =>
+      setMenu((m) =>
+        m?.traducao?.original === original
+          ? { ...m, traducao: { original, texto: r?.textos[0] ?? "", idioma: r?.idioma } }
+          : m,
+      ),
+    );
+  }
+
+  function menuTraducao(t: NonNullable<Menu["traducao"]>) {
+    const mesmo = !!t.idioma && t.idioma.split("-")[0] === IDIOMA;
+    return (
+      <div className="traducao-selecao">
+        <p className="original-traducao">{t.original}</p>
+        {t.texto === null ? (
+          <p className="texto-traducao esperando">Traduzindo…</p>
+        ) : t.texto ? (
+          <p className="texto-traducao">{mesmo ? `O texto já está em ${T.nomeDoIdioma(IDIOMA, IDIOMA)}.` : t.texto}</p>
+        ) : (
+          <p className="texto-traducao">Não deu para falar com o tradutor. Tente de novo daqui a pouco.</p>
+        )}
+        <div className="rodape-traducao">
+          <span title="Pelo Google Tradutor">{t.idioma && !mesmo ? `Do ${T.nomeDoIdioma(t.idioma, IDIOMA)}` : "Google Tradutor"}</span>
+          {!!t.texto && !mesmo && (
+            <button type="button" className="botao-texto" onClick={fecharMenuE(() => copiarTexto(t.texto ?? ""))}>
+              Copiar
+            </button>
+          )}
+          <button
+            type="button"
+            className="botao-texto"
+            onClick={fecharMenuE(() => abrirAba(`https://translate.google.com/?sl=auto&tl=${IDIOMA}&text=${encodeURIComponent(t.original)}&op=translate`))}
+          >
+            Abrir no tradutor
+          </button>
+        </div>
+      </div>
+    );
   }
 
   /** Atalho e paleta: tocar ou pausar a midia que esta tocando (a da aba ativa antes); nada
@@ -2626,6 +2895,15 @@ export default function App() {
         </button>
       )}
       {pesquisando && !achadas.length && <p className="sem-abas">Nenhuma aba com esse nome</p>}
+      {/* Trilho das abas: muitas abas rolam por dentro (o espaco e o + ficam no lugar) */}
+      <div
+        className="trilho-abas"
+        ref={faixaAbas}
+        onWheel={(e) => {
+          const f = e.currentTarget;
+          if (!vertical && Math.abs(e.deltaY) > Math.abs(e.deltaX)) f.scrollLeft += e.deltaY;
+        }}
+      >
       {naLista.flatMap((a, i) => {
         const g = pesquisando ? undefined : grupoDe(a.grupo);
         // Achadas em outro espaco: depois das deste, com um titulo
@@ -2751,6 +3029,7 @@ export default function App() {
         </div>
         )];
       })}
+      </div>
       {!pesquisando && (
         <button className="nova-aba" title="Nova aba (Ctrl+T)" onClick={() => executar("nova-aba")}>
           <I.Mais />
@@ -2885,10 +3164,24 @@ export default function App() {
 
         <div className="centro">
           <form className="omnibox" ref={formulario} onSubmit={enviarEndereco}>
-            {!editando && seguro && (
-              <span className="cadeado" title="Conexao segura">
-                <I.Cadeado />
-              </span>
+            {!editando && seguranca && (
+              <button
+                type="button"
+                ref={botaoSite}
+                className={"selo-site " + seguranca}
+                title={TITULO_SEGURANCA[seguranca] + " · informações do site"}
+                aria-label={TITULO_SEGURANCA[seguranca] + " · informações do site"}
+                aria-expanded={!!menu?.site}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => abrirSite()}
+              >
+                {seguranca === "segura" ? <I.Cadeado /> : seguranca === "local" || seguranca === "arquivo" ? <I.Info /> : (
+                  <>
+                    <I.Aviso />
+                    <span>Não seguro</span>
+                  </>
+                )}
+              </button>
             )}
             <input
               ref={endereco}
@@ -3012,11 +3305,29 @@ export default function App() {
               <I.Traduzir />
             </button>
           )}
-          {!!abaAtiva?.bloqueados && (
-              <span className="selo escudo" title={`${abaAtiva.bloqueados} anuncio(s)/rastreador(es) bloqueado(s) nesta pagina`}>
+          {!!abaAtiva?.bloqueados && !semBloqueioAqui && (
+              <button
+                type="button"
+                className="selo escudo"
+                title={`${abaAtiva.bloqueados} anúncio(s) e rastreador(es) bloqueado(s) nesta página`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => abrirSite()}
+              >
                 <I.Escudo />
                 {abaAtiva.bloqueados}
-              </span>
+              </button>
+            )}
+            {semBloqueioAqui && config.bloquear && !editando && (
+              <button
+                type="button"
+                className="selo escudo desligado"
+                title="Bloqueio de anúncios desligado neste site"
+                aria-label="Bloqueio de anúncios desligado neste site"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => abrirSite()}
+              >
+                <I.EscudoDesligado />
+              </button>
             )}
           </form>
 
@@ -3213,10 +3524,13 @@ export default function App() {
             }}
           />
           <div
-            className={"sugestoes menu-aba" + (menu.downloads ? " menu-downloads" : menu.midia ? " menu-midia" : menu.pagina ? " menu-pagina" : "")}
+            className={
+              "sugestoes menu-aba" +
+              (menu.downloads ? " menu-downloads" : menu.midia ? " menu-midia" : menu.pagina ? " menu-pagina" : menu.site ? " menu-site" : menu.traducao ? " menu-traducao" : "")
+            }
             ref={painel}
             style={{
-              left: Math.max(4, Math.min(menu.x, largura - (menu.downloads ? LARGURA_DOWNLOADS : menu.midia ? LARGURA_MIDIA : menu.pagina ? LARGURA_PAGINA : 240) - 4)),
+              left: Math.max(4, Math.min(menu.x, largura - larguraDoMenu(menu) - 4)),
               top: topoMenu ?? menu.y + 2,
               // Janela baixa: o menu vai ate o pe dela e rola por dentro
               maxHeight: `calc(100vh - ${(topoMenu ?? menu.y + 2) + MARGEM_MENU}px)`,
@@ -3237,6 +3551,12 @@ export default function App() {
                         ? menuMidia()
                         : menu.pagina
                           ? menuDaPagina(menu.pagina)
+                          : menu.site
+                            ? menuDoSite()
+                            : menu.fechadas
+                              ? menuFechadas()
+                              : menu.traducao
+                                ? menuTraducao(menu.traducao)
                       : menu.pasta
                         ? menuDaPasta(menu.pasta)
                         : menu.favs

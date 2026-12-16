@@ -50,6 +50,7 @@ export const ACOES_TECLADO: AcaoTeclado[] = [
   { acao: "nova-aba", titulo: "Nova aba", grupo: ABAS, padrao: [t("Ctrl+T")] },
   { acao: "fechar-aba", titulo: "Fechar aba", grupo: ABAS, padrao: [t("Ctrl+W")] },
   { acao: "reabrir-aba", titulo: "Reabrir aba fechada", grupo: ABAS, padrao: [t("Ctrl+Shift+T")] },
+  { acao: "fechadas-recentes", titulo: "Abas fechadas recentemente", grupo: ABAS, padrao: [] },
   { acao: "proxima-aba", titulo: "Próxima aba", grupo: ABAS, padrao: [t("Ctrl+Tab")] },
   { acao: "aba-anterior", titulo: "Aba anterior", grupo: ABAS, padrao: [t("Ctrl+Shift+Tab")] },
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ acao: `ir-aba-${n}`, titulo: `Ir para a aba ${n}`, grupo: ABAS, padrao: [t(`Ctrl+${n}`), t(`Ctrl+Num ${n}`)] })),
@@ -70,6 +71,8 @@ export const ACOES_TECLADO: AcaoTeclado[] = [
   { acao: "buscar", titulo: "Buscar na página", grupo: NAVEGAR, padrao: [t("Ctrl+F")] },
   { acao: "leitura", titulo: "Modo leitura", grupo: NAVEGAR, padrao: [t("F9")] },
   { acao: "traduzir", titulo: "Traduzir a página", grupo: NAVEGAR, padrao: [] },
+  { acao: "info-site", titulo: "Informações do site", grupo: NAVEGAR, padrao: [] },
+  { acao: "qr-code", titulo: "QR code da página", grupo: NAVEGAR, padrao: [] },
   { acao: "devtools", titulo: "Ferramentas do desenvolvedor", grupo: NAVEGAR, padrao: [t("F12"), t("Ctrl+Shift+I")] },
 
   { acao: "historico", titulo: "Histórico", grupo: PAGINAS, padrao: [t("Ctrl+H")] },

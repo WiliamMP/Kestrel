@@ -153,7 +153,16 @@
               <label for="bloquear">Bloquear anúncios e rastreadores<small>Barra os anúncios e esconde o espaço deles na página, com as listas EasyList, EasyPrivacy, EasyList Portuguese e as do uBlock Origin (atualizadas a cada 4 dias), inclusive as regras que procuram o anúncio pelo texto. No YouTube, tira também os anúncios dos vídeos, com os scripts do uBlock Origin Lite (atualizados todo dia). Vale para as páginas carregadas depois da mudança.</small></label>
               <input type="checkbox" role="switch" id="bloquear" />
             </li>
+            <li class="item">
+              <label for="limpar-links">Tirar o rastreio dos links<small>Ao abrir e ao copiar um link, tira do endereço os parâmetros que só servem para rastrear de onde você veio (utm_source, fbclid, gclid e parecidos). A página abre igual.</small></label>
+              <input type="checkbox" role="switch" id="limpar-links" />
+            </li>
           </ul>
+        </div>
+
+        <div class="bloco" data-por-item data-busca="exceção liberar permitir anúncios escudo">
+          <h2 id="secao-sem-bloqueio">Sites sem bloqueio de anúncios</h2>
+          <ul class="grupo" id="sem-bloqueio"></ul>
         </div>
 
         <div class="bloco" data-por-item data-busca="câmera microfone localização notificações">

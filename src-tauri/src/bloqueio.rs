@@ -122,10 +122,32 @@ fn decidir(m: &Engine, url: &str, pagina: &str, tipo: &str, metodo: &str) -> boo
     Request::new(url, pagina, tipo, metodo).is_ok_and(|r| m.check_network_request(&r).should_block())
 }
 
+/// Sites em que a pessoa desligou o bloqueio (painel do site na barra): o host sem "www.";
+/// vale tambem para os subdominios
+static LIBERADOS: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+/// Lista vinda da barra (Configuracoes). So hosts que parecem hosts, ate 2000.
+pub fn definir_liberados(sites: &[String]) {
+    let ok = |s: &&String| !s.is_empty() && s.len() <= 253 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b':' || b == b'[' || b == b']');
+    *LIBERADOS.write().unwrap() = sites.iter().filter(ok).take(2000).map(|s| s.to_ascii_lowercase()).collect();
+}
+
+/// A pagina e de um site sem bloqueio?
+pub fn liberado(pagina: &str) -> bool {
+    let lista = LIBERADOS.read().unwrap();
+    if lista.is_empty() {
+        return false;
+    }
+    let Some(h) = host(pagina) else { return false };
+    let h = h.to_ascii_lowercase();
+    let h = h.strip_prefix("www.").unwrap_or(&h);
+    lista.iter().any(|s| h == s || h.strip_suffix(s.as_str()).is_some_and(|r| r.ends_with('.')))
+}
+
 /// O pedido deve ser barrado? `pagina`: endereco da pagina da aba (decide o que e de terceiros
 /// e as regras so de um site). `metodo`: GET, POST... (regras com $method).
 pub fn bloquear(url: &str, pagina: &str, tipo: &str, metodo: &str) -> bool {
-    if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("ws")) {
+    if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("ws")) || liberado(pagina) {
         return false;
     }
     match motor() {
@@ -182,7 +204,7 @@ pub fn responder(fonte: &str, texto: &str, ligado: bool) -> Option<Option<String
     if p.navegador_cosmetico.is_none() && p.navegador_classes.is_none() {
         return None;
     }
-    let (Some(m), true) = (motor(), ligado) else { return Some(None) };
+    let (Some(m), true) = (motor(), ligado && !liberado(fonte)) else { return Some(None) };
     let Some(h) = host(fonte) else { return Some(None) };
     if p.navegador_cosmetico.is_some() {
         let (css, procedurais, generico, excecoes) = do_site(&m, fonte);
@@ -333,6 +355,18 @@ pub fn iniciar(pasta: PathBuf, atualizar: bool) {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn site_sem_bloqueio() {
+        definir_liberados(&["exemplo.com.br".into(), "mau site".into(), "LOCALHOST:3000".into()]);
+        assert!(liberado("https://www.exemplo.com.br/noticia"));
+        assert!(liberado("https://videos.exemplo.com.br/"));
+        assert!(!liberado("https://outroexemplo.com.br/"));
+        assert!(!liberado("https://exemplo.com/"));
+        assert!(!bloquear("https://doubleclick.net/x.js", "https://exemplo.com.br/", "script", "GET"));
+        definir_liberados(&[]);
+        assert!(!liberado("https://exemplo.com.br/"));
+    }
 
     #[test]
     fn dominios_da_lista_do_app() {

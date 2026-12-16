@@ -139,6 +139,7 @@ const recolhida = $<HTMLInputElement>("recolhida");
 const barraFavoritos = $<HTMLInputElement>("barra-favoritos");
 const preencher = $<HTMLInputElement>("preencher");
 const perguntarDownload = $<HTMLInputElement>("perguntar-download");
+const limparLinks = $<HTMLInputElement>("limpar-links");
 
 for (const [id, b] of Object.entries(BUSCAS)) busca.add(new Option(b.nome, id));
 for (const [id, nome] of Object.entries(C.TEMAS)) tema.add(new Option(nome, id));
@@ -162,6 +163,8 @@ function mostrar() {
   barraFavoritos.checked = localStorage.getItem(CHAVE_BARRA_FAVORITOS) === "1";
   preencher.checked = c.preencherFormularios;
   perguntarDownload.checked = c.perguntarDownload;
+  limparLinks.checked = c.limparLinks;
+  mostrarSemBloqueio(c.semBloqueio);
 }
 
 function gravar(mudanca: Partial<C.Config>) {
@@ -186,6 +189,46 @@ recolhida.onchange = () => localStorage.setItem(CHAVE_RECOLHIDA, recolhida.check
 barraFavoritos.onchange = () => localStorage.setItem(CHAVE_BARRA_FAVORITOS, barraFavoritos.checked ? "1" : "0");
 preencher.onchange = () => gravar({ preencherFormularios: preencher.checked });
 perguntarDownload.onchange = () => gravar({ perguntarDownload: perguntarDownload.checked });
+limparLinks.onchange = () => gravar({ limparLinks: limparLinks.checked });
+
+// Sites em que a pessoa desligou o bloqueio pelo painel do site (cadeado ou escudo da barra)
+function mostrarSemBloqueio(sites: string[]) {
+  const lista = $<HTMLUListElement>("sem-bloqueio");
+  const itens = sites.map((site) => {
+    const li = document.createElement("li");
+    li.className = "item";
+    const texto = document.createElement("span");
+    texto.className = "texto";
+    texto.append(site, Object.assign(document.createElement("small"), { textContent: "Anúncios e rastreadores liberados (também nos subdomínios)" }));
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "botao";
+    botao.textContent = "Bloquear de novo";
+    botao.title = "Vale a partir da próxima página carregada";
+    botao.onclick = () => {
+      const resto = C.ler(localStorage.getItem(C.CHAVE)).semBloqueio.filter((s) => s !== site);
+      gravar({ semBloqueio: resto });
+      mostrarSemBloqueio(resto);
+    };
+    li.append(texto, botao);
+    return li;
+  });
+  if (!itens.length) {
+    const li = document.createElement("li");
+    li.className = "item";
+    const texto = document.createElement("span");
+    texto.className = "texto";
+    texto.append(
+      "Nenhum site",
+      Object.assign(document.createElement("small"), {
+        textContent: "Se um site não funciona com o bloqueio, clique no cadeado ou no escudo da barra de endereço e desligue o bloqueio só nele. Os sites liberados aparecem aqui.",
+      }),
+    );
+    li.append(texto);
+    itens.push(li);
+  }
+  lista.replaceChildren(...itens);
+}
 // A janela de senhas e da barra (como a de sincronizacao)
 $<HTMLButtonElement>("abrir-senhas").onclick = () => localStorage.setItem(C.PEDIDO_SENHAS, String(Date.now()));
 

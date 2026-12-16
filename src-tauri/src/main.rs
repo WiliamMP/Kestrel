@@ -19,9 +19,12 @@ mod padrao;
 mod painel;
 mod permissoes;
 mod captura;
+mod certificado;
 mod pip;
 mod som;
 mod memoria;
+mod qr;
+mod rastreio;
 mod menu_pagina;
 mod midia;
 mod nativo;
@@ -857,8 +860,12 @@ fn configurar(
     fachadas: Option<bool>,
     perguntar_download: Option<bool>,
     preencher_formularios: Option<bool>,
+    sem_bloqueio: Option<Vec<String>>,
+    limpar_links: Option<bool>,
 ) {
     BLOQUEAR.store(bloquear, Ordering::Relaxed);
+    bloqueio::definir_liberados(&sem_bloqueio.unwrap_or_default());
+    rastreio::LIGADO.store(limpar_links != Some(false), Ordering::Relaxed);
     downloads::PERGUNTAR.store(perguntar_download == Some(true), Ordering::Relaxed);
     let preencher = preencher_formularios != Some(false);
     if PREENCHER.swap(preencher, Ordering::Relaxed) != preencher {
@@ -967,6 +974,8 @@ fn main() {
             captura::congelar_aba,
             captura::capturar_area,
             menu_pagina::escolher_no_menu,
+            qr::qr_code,
+            certificado::certificados_ruins,
             captura::capturar_pagina,
             limpeza::limpar_dados,
             importar::perfis_de_outros_navegadores,

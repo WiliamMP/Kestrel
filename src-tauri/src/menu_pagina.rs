@@ -107,7 +107,8 @@ unsafe fn alvo(a: &ICoreWebView2ContextMenuTarget) -> Value {
         "tipo": tipo,
         "editavel": sim(|b| a.IsEditable(b)),
         "link": talvez(sim(|b| a.HasLinkUri(b)), texto(|p| a.LinkUri(p))),
-        "fonte": talvez(sim(|b| a.HasSourceUri(b)), texto(|p| a.SourceUri(p))),
+        // HasSourceUri vem falso mesmo com o endereco da imagem preenchido: vale o endereco
+        "fonte": talvez(true, texto(|p| a.SourceUri(p))),
         "selecao": talvez(sim(|b| a.HasSelection(b)), selecao),
     })
 }

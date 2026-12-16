@@ -108,6 +108,22 @@ button:focus-visible {
   padding: 0 4px 0 8px;
 }
 
+/* Trilho das abas (em cima): rola por dentro quando nem as abas estreitas cabem */
+.trilho-abas {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.lateral .trilho-abas {
+  display: contents;
+}
+
 .aba {
   position: relative;
   flex: 0 1 232px;
@@ -183,6 +199,24 @@ button:focus-visible {
 }
 .fechar-aba:hover {
   background: var(--hover);
+}
+/* Aba estreita (muitas abas, janela pequena): como no Chrome, a de fundo fica so com o icone e a
+   ativa so com o X, centralizados; antes o X passava por cima da aba vizinha */
+.barra:not(.vertical) .aba:not(.fixada) {
+  container: aba / inline-size;
+  /* Com o container, o trilho nao ve o conteudo da aba: a largura cheia vem daqui */
+  width: 232px;
+}
+.barra:not(.vertical) .aba:not(.fixada):not(.ativa) {
+  min-width: 32px;
+}
+@container aba (max-width: 72px) {
+  .aba .titulo-aba,
+  .aba .som-aba,
+  .aba:not(.ativa) .fechar-aba,
+  .aba.ativa .icone-aba {
+    display: none;
+  }
 }
 
 .nova-aba {
@@ -314,10 +348,44 @@ button:focus-visible {
   box-shadow: 0 0 0 1px var(--acento), 0 0 0 4px var(--acento-fraco);
 }
 
-.cadeado {
+/* Cadeado (https), "Nao seguro" (http, certificado ruim) e (i) das paginas deste computador:
+   abre o painel do site */
+.selo-site {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  min-width: 24px;
+  margin: 0 6px 0 -6px;
+  padding: 0 5px;
+  justify-content: center;
+  border-radius: 7px;
   color: var(--texto-2);
-  margin-right: 8px;
-  display: grid;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.selo-site:hover,
+.selo-site[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--texto);
+}
+.selo-site.nao-segura,
+.selo-site.certificado {
+  padding: 0 8px 0 6px;
+}
+.selo-site.nao-segura span {
+  padding-right: 6px;
+  border-right: 1px solid var(--linha);
+  margin-right: -2px;
+}
+.selo-site.certificado {
+  color: #d70015;
+}
+:root.escuro .selo-site.certificado,
+.barra.tom-escuro .selo-site.certificado {
+  color: #ff6961;
 }
 
 .omnibox input {
@@ -681,6 +749,11 @@ button:focus-visible {
 }
 button.selo:hover {
   color: var(--texto);
+}
+.selo.escudo.desligado {
+  padding: 0 6px;
+  background: var(--hover);
+  color: var(--texto-2);
 }
 .escudo,
 .selo.chave {
@@ -1671,4 +1744,208 @@ button.selo.loja:hover {
   color: var(--texto-2);
   font-size: 12px;
   font-weight: 600;
+}
+
+/* ---------- painel do site (cadeado) ---------- */
+.menu-site {
+  width: 300px;
+  padding: 6px;
+}
+.cabeca-site {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 4px;
+}
+.icone-site {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--texto-2);
+}
+.cabeca-site.segura .icone-site {
+  background: rgba(52, 199, 89, 0.16);
+  color: #248a3d;
+}
+.cabeca-site.nao-segura .icone-site {
+  background: rgba(255, 149, 0, 0.16);
+  color: #c93400;
+}
+.cabeca-site.certificado .icone-site {
+  background: rgba(255, 59, 48, 0.14);
+  color: #d70015;
+}
+:root.escuro .cabeca-site.segura .icone-site {
+  color: #30d158;
+}
+:root.escuro .cabeca-site.nao-segura .icone-site {
+  color: #ffb340;
+}
+:root.escuro .cabeca-site.certificado .icone-site {
+  color: #ff6961;
+}
+.textos-site {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.textos-site > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--texto-2);
+  font-size: 12px;
+}
+.cabeca-site b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.texto-site {
+  margin: 4px 10px 8px;
+  color: var(--texto-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: normal;
+}
+.chave-site {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.chave-site:hover {
+  background: var(--hover);
+}
+.chave-site .textos-site {
+  flex: 1;
+}
+.chave-site small {
+  font-size: 11.5px;
+}
+/* Chave liga/desliga (mesmo desenho das Configuracoes, menor) */
+.chave-site input[role="switch"] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--linha);
+  box-shadow: inset 0 0 0 0.5px var(--linha);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+.chave-site input[role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s;
+}
+.chave-site input[role="switch"]:checked {
+  background: #34c759;
+}
+.chave-site input[role="switch"]:checked::after {
+  transform: translateX(14px);
+}
+.chave-site input[role="switch"]:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+.qr-site {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px 8px;
+}
+.qr-site img,
+.espera-qr {
+  width: 176px;
+  height: 176px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px var(--linha);
+}
+.qr-site small {
+  color: var(--texto-2);
+  font-size: 12px;
+}
+
+/* ---------- traducao do texto selecionado ---------- */
+.menu-traducao {
+  width: 320px;
+  padding: 0;
+}
+.traducao-selecao {
+  display: flex;
+  flex-direction: column;
+}
+.original-traducao {
+  margin: 0;
+  padding: 12px 14px 8px;
+  color: var(--texto-2);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.texto-traducao {
+  margin: 0;
+  padding: 0 14px 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.texto-traducao.esperando {
+  color: var(--texto-2);
+}
+.rodape-traducao {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px 6px 14px;
+  border-top: 0.5px solid var(--linha);
+  color: var(--texto-2);
+  font-size: 11.5px;
+}
+.rodape-traducao > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.botao-texto {
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  color: var(--acento);
+  font-size: 12px;
+  font-weight: 500;
+}
+.botao-texto:hover {
+  background: var(--hover);
 }

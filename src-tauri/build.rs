@@ -55,6 +55,8 @@ fn main() {
             "definir_teclas",
             "midia",
             "escolher_no_menu",
+            "qr_code",
+            "certificados_ruins",
             "perfis_de_outros_navegadores",
             "importar_de_navegador",
             "responder_permissao",
