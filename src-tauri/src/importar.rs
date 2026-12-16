@@ -1,5 +1,7 @@
-// Importar direto do perfil do Chrome e do Edge (Configuracoes). So le os arquivos do outro
-// navegador (copia para uma pasta temporaria antes, porque ele pode estar aberto):
+// Importar direto do perfil do Chrome, do Edge e do Firefox (Configuracoes). So le os arquivos do
+// outro navegador (copia para uma pasta temporaria antes, porque ele pode estar aberto):
+// - Firefox: favoritos e historico do SQLite "places.sqlite"; os perfis vem do "profiles.ini". As
+//   senhas dele ficam presas a ele (chave propria, as vezes com senha mestra): para elas, o CSV.
 // - favoritos: o JSON "Bookmarks";
 // - historico: o SQLite "History", pela winsqlite3.dll que vem no Windows (sem compilar SQLite);
 // - senhas, so do Edge: o SQLite "Login Data", com a chave do "Local State" aberta pela protecao
@@ -25,6 +27,7 @@ use windows::{
 pub enum Navegador {
     Chrome,
     Edge,
+    Firefox,
 }
 
 impl Navegador {
@@ -32,6 +35,7 @@ impl Navegador {
         match nome {
             "chrome" => Some(Self::Chrome),
             "edge" => Some(Self::Edge),
+            "firefox" => Some(Self::Firefox),
             _ => None,
         }
     }
@@ -39,20 +43,25 @@ impl Navegador {
         match self {
             Self::Chrome => "chrome",
             Self::Edge => "edge",
+            Self::Firefox => "firefox",
         }
     }
     fn nome(self) -> &'static str {
         match self {
             Self::Chrome => "Google Chrome",
             Self::Edge => "Microsoft Edge",
+            Self::Firefox => "Mozilla Firefox",
         }
     }
-    /// Pasta "User Data" do navegador
+    /// Pasta "User Data" do navegador (no Firefox, a que tem o profiles.ini)
     fn raiz(self) -> Option<PathBuf> {
+        if self == Self::Firefox {
+            return Some(PathBuf::from(std::env::var_os("APPDATA")?).join(r"Mozilla\Firefox"));
+        }
         let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
         Some(match self {
             Self::Chrome => local.join(r"Google\Chrome\User Data"),
-            Self::Edge => local.join(r"Microsoft\Edge\User Data"),
+            _ => local.join(r"Microsoft\Edge\User Data"),
         })
     }
     /// So o Edge: as senhas do Chrome novo sao presas a ele
@@ -79,6 +88,9 @@ fn ler_json(p: &Path) -> Option<Value> {
 
 /// Perfis do "Local State" que existem no disco (so os nomes de pasta que ele lista)
 fn perfis_de(nav: Navegador, raiz: &Path) -> Vec<PerfilExterno> {
+    if nav == Navegador::Firefox {
+        return perfis_do_firefox(raiz).into_iter().map(|(p, _)| p).collect();
+    }
     let Some(estado) = ler_json(&raiz.join("Local State")) else { return vec![] };
     let mut v: Vec<PerfilExterno> = estado["profile"]["info_cache"]
         .as_object()
@@ -99,9 +111,52 @@ fn perfis_de(nav: Navegador, raiz: &Path) -> Vec<PerfilExterno> {
     v
 }
 
+/// Secoes de um .ini: [Nome] e chave=valor
+fn ler_ini(texto: &str) -> Vec<(String, Vec<(String, String)>)> {
+    let mut secoes: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for linha in texto.lines().map(str::trim) {
+        if let Some(nome) = linha.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            secoes.push((nome.to_string(), Vec::new()));
+        } else if let (Some((k, v)), Some(s)) = (linha.split_once('='), secoes.last_mut()) {
+            s.1.push((k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    secoes
+}
+
+/// Perfis do profiles.ini do Firefox com o places.sqlite no disco, com a pasta de cada um. O
+/// perfil em uso (o "Default" da instalacao, ou o marcado Default=1) vem primeiro.
+fn perfis_do_firefox(raiz: &Path) -> Vec<(PerfilExterno, PathBuf)> {
+    let Ok(texto) = std::fs::read_to_string(raiz.join("profiles.ini")) else { return vec![] };
+    let secoes = ler_ini(texto.trim_start_matches('\u{feff}'));
+    let valor = |s: &[(String, String)], k: &str| s.iter().find(|(c, _)| c.eq_ignore_ascii_case(k)).map(|(_, v)| v.clone());
+    let em_uso: Vec<String> = secoes.iter().filter(|(n, _)| n.starts_with("Install")).filter_map(|(_, s)| valor(s, "Default")).collect();
+    let mut v: Vec<(bool, PerfilExterno, PathBuf)> = secoes
+        .iter()
+        .filter(|(n, _)| n.starts_with("Profile"))
+        .filter_map(|(_, s)| {
+            let caminho = valor(s, "Path").filter(|p| !p.is_empty())?;
+            let pasta = if valor(s, "IsRelative").as_deref() == Some("0") {
+                PathBuf::from(&caminho)
+            } else {
+                raiz.join(caminho.replace('/', "\\"))
+            };
+            if !pasta.join("places.sqlite").is_file() {
+                return None;
+            }
+            let principal = em_uso.contains(&caminho) || valor(s, "Default").as_deref() == Some("1");
+            let nome = valor(s, "Name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| caminho.clone());
+            let perfil = PerfilExterno { navegador: "firefox", nome_navegador: "Mozilla Firefox", pasta: caminho, nome, senhas: false };
+            Some((principal, perfil, pasta))
+        })
+        .collect();
+    v.sort_by(|a, b| (!a.0, &a.1.nome).cmp(&(!b.0, &b.1.nome)));
+    v.into_iter().map(|(_, p, d)| (p, d)).collect()
+}
+
 #[tauri::command]
 pub fn perfis_de_outros_navegadores() -> Vec<PerfilExterno> {
-    [Navegador::Chrome, Navegador::Edge]
+    [Navegador::Chrome, Navegador::Edge, Navegador::Firefox]
         .into_iter()
         .filter_map(|n| Some(perfis_de(n, &n.raiz()?)))
         .flatten()
@@ -158,6 +213,80 @@ pub fn ler_favoritos(json: &Value) -> Vec<Favorito> {
         }
     }
     saida
+}
+
+/// Favoritos do places.sqlite: linhas (id, tipo, pai, posicao, titulo, url, guid). Como no
+/// Chrome, a barra de favoritos fica sem pasta; o menu, os "Outros" e os do celular viram pasta.
+/// Tipo 1 e favorito, 2 e pasta (3, separador, fica de fora). "place:" (pesquisas salvas) nao entra.
+pub fn favoritos_do_firefox(linhas: &[(i64, i64, i64, i64, String, String, String)]) -> Vec<Favorito> {
+    use std::collections::HashMap;
+    let mut filhos: HashMap<i64, Vec<&(i64, i64, i64, i64, String, String, String)>> = HashMap::new();
+    for l in linhas {
+        filhos.entry(l.2).or_default().push(l);
+    }
+    for f in filhos.values_mut() {
+        f.sort_by_key(|l| l.3);
+    }
+    fn descer(
+        id: i64,
+        pasta: &mut Vec<String>,
+        filhos: &std::collections::HashMap<i64, Vec<&(i64, i64, i64, i64, String, String, String)>>,
+        saida: &mut Vec<Favorito>,
+    ) {
+        if pasta.len() > 30 {
+            return; // banco estragado (pasta dentro dela mesma)
+        }
+        for l in filhos.get(&id).into_iter().flatten() {
+            match l.1 {
+                1 if http(&l.5) => {
+                    let titulo = if l.4.trim().is_empty() { l.5.clone() } else { l.4.clone() };
+                    saida.push(Favorito { url: l.5.clone(), titulo, pasta: pasta.join(" / ") });
+                }
+                2 => {
+                    pasta.push(l.4.clone());
+                    descer(l.0, pasta, filhos, saida);
+                    pasta.pop();
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut saida = Vec::new();
+    for (guid, nome) in [("toolbar_____", None), ("menu________", Some("Menu de favoritos")), ("unfiled_____", Some("Outros favoritos")), ("mobile______", Some("Favoritos do celular"))] {
+        if let Some(raiz) = linhas.iter().find(|l| l.6 == guid) {
+            let mut pasta: Vec<String> = nome.map(|n| vec![n.to_string()]).unwrap_or_default();
+            descer(raiz.0, &mut pasta, &filhos, &mut saida);
+        }
+    }
+    saida
+}
+
+fn ler_favoritos_firefox(perfil: &Path) -> Result<Vec<Favorito>, String> {
+    let linhas = consultar(
+        &perfil.join("places.sqlite"),
+        "SELECT b.id, b.type, b.parent, b.position, COALESCE(b.title, ''), COALESCE(p.url, ''), COALESCE(b.guid, '') \
+         FROM moz_bookmarks b LEFT JOIN moz_places p ON p.id = b.fk",
+    )?;
+    let linhas: Vec<_> = linhas
+        .iter()
+        .filter(|l| l.len() == 7)
+        .map(|l| (l[0].int(), l[1].int(), l[2].int(), l[3].int(), l[4].texto().to_string(), l[5].texto().to_string(), l[6].texto().to_string()))
+        .collect();
+    Ok(favoritos_do_firefox(&linhas))
+}
+
+/// Historico do Firefox: a hora ja vem em microssegundos desde 1970
+fn ler_historico_firefox(perfil: &Path) -> Result<Vec<Visita>, String> {
+    let linhas = consultar(
+        &perfil.join("places.sqlite"),
+        "SELECT url, COALESCE(title, ''), visit_count, last_visit_date FROM moz_places \
+         WHERE hidden = 0 AND last_visit_date IS NOT NULL ORDER BY last_visit_date DESC LIMIT 3000",
+    )?;
+    Ok(linhas
+        .into_iter()
+        .filter(|l| l.len() == 4 && http(l[0].texto()))
+        .map(|l| Visita { url: l[0].texto().to_string(), titulo: l[1].texto().to_string(), visitas: l[2].int().max(1), ultima: (l[3].int() / 1000).max(0) })
+        .collect())
 }
 
 // ---------- SQLite (winsqlite3.dll do Windows) ----------
@@ -239,7 +368,8 @@ fn sqlite() -> Result<Sqlite, String> {
 /// Le linhas de um banco do outro navegador. Copia o arquivo antes: com o navegador aberto o
 /// original pode estar em uso, e a copia nao tem trava nenhuma.
 fn consultar(arquivo: &Path, sql: &str) -> Result<Vec<Vec<Valor>>, String> {
-    const SOMENTE_LEITURA: c_int = 1;
+    // A copia e nossa: abre para gravar, para o SQLite juntar o -wal (Firefox) ao banco
+    const LER_E_GRAVAR: c_int = 2;
     const LINHA: c_int = 100;
     const FIM: c_int = 101;
     let lib = sqlite()?;
@@ -248,12 +378,18 @@ fn consultar(arquivo: &Path, sql: &str) -> Result<Vec<Vec<Valor>>, String> {
     let copia = pasta.join("banco.sqlite");
     let r = (|| {
         std::fs::copy(arquivo, &copia).map_err(|e| format!("não deu para ler {}: {e}. Feche o navegador e tente de novo.", arquivo.display()))?;
+        // O que o navegador aberto ainda nao passou para o banco fica no -wal
+        let mut wal = arquivo.as_os_str().to_owned();
+        wal.push("-wal");
+        if Path::new(&wal).is_file() {
+            let _ = std::fs::copy(&wal, pasta.join("banco.sqlite-wal"));
+        }
         let nome = CString::new(copia.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
         let sql = CString::new(sql).map_err(|e| e.to_string())?;
         let mut linhas = Vec::new();
         unsafe {
             let mut db = std::ptr::null_mut();
-            if (lib.abrir)(nome.as_ptr(), &mut db, SOMENTE_LEITURA, std::ptr::null()) != 0 {
+            if (lib.abrir)(nome.as_ptr(), &mut db, LER_E_GRAVAR, std::ptr::null()) != 0 {
                 (lib.fechar)(db);
                 return Err("banco do navegador não abriu".into());
             }
@@ -408,6 +544,10 @@ pub struct Importacao {
 /// Perfil escolhido, so se estiver na lista do Local State (nada de caminho vindo de fora)
 fn perfil_valido(nav: Navegador, pasta: &str) -> Result<(PathBuf, PathBuf), String> {
     let raiz = nav.raiz().ok_or("sem pasta do usuário")?;
+    if nav == Navegador::Firefox {
+        let (_, dir) = perfis_do_firefox(&raiz).into_iter().find(|(p, _)| p.pasta == pasta).ok_or("perfil não encontrado")?;
+        return Ok((raiz, dir));
+    }
     if !perfis_de(nav, &raiz).iter().any(|p| p.pasta == pasta) {
         return Err("perfil não encontrado".into());
     }
@@ -427,7 +567,13 @@ pub async fn importar_de_navegador(
     let nav = Navegador::de(&navegador).ok_or("navegador desconhecido")?;
     let (raiz, perfil) = perfil_valido(nav, &pasta)?;
     let mut r = Importacao::default();
-    if favoritos {
+    if favoritos && nav == Navegador::Firefox {
+        let p = perfil.clone();
+        match tauri::async_runtime::spawn_blocking(move || ler_favoritos_firefox(&p)).await.map_err(|e| e.to_string())? {
+            Ok(f) => r.favoritos = f,
+            Err(e) => r.erros.push(format!("favoritos: {e}")),
+        }
+    } else if favoritos {
         match ler_json(&perfil.join("Bookmarks")) {
             Some(j) => r.favoritos = ler_favoritos(&j),
             None if !perfil.join("Bookmarks").exists() => {} // perfil sem favoritos
@@ -436,7 +582,8 @@ pub async fn importar_de_navegador(
     }
     if historico {
         let p = perfil.clone();
-        match tauri::async_runtime::spawn_blocking(move || ler_historico(&p)).await.map_err(|e| e.to_string())? {
+        let ler = if nav == Navegador::Firefox { ler_historico_firefox } else { ler_historico };
+        match tauri::async_runtime::spawn_blocking(move || ler(&p)).await.map_err(|e| e.to_string())? {
             Ok(h) => r.historico = h,
             Err(e) => r.erros.push(format!("histórico: {e}")),
         }
@@ -580,6 +727,86 @@ mod testes {
         std::fs::write(pasta.join("Bookmarks"), b"isto nao e um banco sqlite").unwrap();
         assert!(consultar(&pasta.join("Bookmarks"), "SELECT 1").is_err());
         let _ = std::fs::remove_dir_all(&pasta);
+    }
+
+    /// Um places.sqlite com o formato do Firefox: barra, menu, outros e uma pasta dentro
+    fn criar_places(caminho: &Path) {
+        criar_banco(
+            caminho,
+            &[
+                "CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, hidden INTEGER, last_visit_date INTEGER)",
+                "CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT, guid TEXT)",
+                "INSERT INTO moz_places VALUES (1, 'https://a.com/', 'Site A', 4, 0, 1704067200000000)",
+                "INSERT INTO moz_places VALUES (2, 'https://b.com/', NULL, 0, 0, 1704067300000000)",
+                "INSERT INTO moz_places VALUES (3, 'place:sort=8', 'Mais visitados', 0, 0, NULL)",
+                "INSERT INTO moz_places VALUES (4, 'https://escondida.com/', 'x', 1, 1, 1704067400000000)",
+                "INSERT INTO moz_places VALUES (5, 'https://nunca.com/', 'Nunca visitada', 0, 0, NULL)",
+                "INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, 0, '', 'root________')",
+                "INSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 0, 'menu', 'menu________')",
+                "INSERT INTO moz_bookmarks VALUES (3, 2, NULL, 1, 1, 'toolbar', 'toolbar_____')",
+                "INSERT INTO moz_bookmarks VALUES (4, 2, NULL, 1, 2, 'tags', 'tags________')",
+                "INSERT INTO moz_bookmarks VALUES (5, 2, NULL, 1, 3, 'unfiled', 'unfiled_____')",
+                "INSERT INTO moz_bookmarks VALUES (10, 1, 3, 3, 1, 'Mais visitados', 'g10')",
+                "INSERT INTO moz_bookmarks VALUES (11, 1, 1, 3, 0, 'A na barra', 'g11')",
+                "INSERT INTO moz_bookmarks VALUES (12, 2, NULL, 3, 2, 'Trabalho', 'g12')",
+                "INSERT INTO moz_bookmarks VALUES (13, 1, 2, 12, 0, '', 'g13')",
+                "INSERT INTO moz_bookmarks VALUES (14, 3, NULL, 3, 3, '', 'g14')",
+                "INSERT INTO moz_bookmarks VALUES (15, 1, 5, 5, 0, 'Nunca', 'g15')",
+                "INSERT INTO moz_bookmarks VALUES (16, 1, 1, 4, 0, 'tag', 'g16')",
+                "INSERT INTO moz_bookmarks VALUES (17, 1, 1, 2, 0, 'A no menu', 'g17')",
+            ],
+        );
+    }
+
+    #[test]
+    fn firefox_perfis_favoritos_e_historico() {
+        let raiz = std::env::temp_dir().join(format!("kestrel-firefox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&raiz);
+        for p in ["Profiles/aaa.default", "Profiles/bbb.default-release", "Profiles/ccc.vazio"] {
+            std::fs::create_dir_all(raiz.join(p)).unwrap();
+        }
+        std::fs::write(
+            raiz.join("profiles.ini"),
+            "\u{feff}[Install308046B0AF4A39CB]\r\nDefault=Profiles/bbb.default-release\r\n\r\n[Profile1]\r\nName=default\r\nIsRelative=1\r\nPath=Profiles/aaa.default\r\nDefault=1\r\n\r\n[Profile0]\r\nName=default-release\r\nIsRelative=1\r\nPath=Profiles/bbb.default-release\r\n\r\n[Profile2]\r\nName=sem banco\r\nIsRelative=1\r\nPath=Profiles/ccc.vazio\r\n\r\n[General]\r\nStartWithLastProfile=1\r\n",
+        )
+        .unwrap();
+        criar_places(&raiz.join("Profiles/aaa.default/places.sqlite"));
+        criar_places(&raiz.join("Profiles/bbb.default-release/places.sqlite"));
+        let perfis = perfis_do_firefox(&raiz);
+        // So os com places.sqlite; o em uso (Install) e o Default=1 primeiro, pelo nome
+        let nomes: Vec<&str> = perfis.iter().map(|(p, _)| p.nome.as_str()).collect();
+        assert_eq!(nomes, ["default", "default-release"]);
+        assert!(perfis.iter().all(|(p, _)| p.navegador == "firefox" && !p.senhas));
+        assert_eq!(perfis[1].1, raiz.join(r"Profiles\bbb.default-release"));
+
+        let dir = &perfis[1].1;
+        let f = ler_favoritos_firefox(dir).unwrap();
+        let v: Vec<(&str, &str, &str)> = f.iter().map(|f| (f.url.as_str(), f.titulo.as_str(), f.pasta.as_str())).collect();
+        assert_eq!(
+            v,
+            vec![
+                ("https://a.com/", "A na barra", ""),
+                ("https://b.com/", "https://b.com/", "Trabalho"),
+                ("https://a.com/", "A no menu", "Menu de favoritos"),
+                ("https://nunca.com/", "Nunca", "Outros favoritos"),
+            ]
+        );
+        let h = ler_historico_firefox(dir).unwrap();
+        let v: Vec<(&str, &str, i64, i64)> = h.iter().map(|x| (x.url.as_str(), x.titulo.as_str(), x.visitas, x.ultima)).collect();
+        assert_eq!(v, vec![("https://b.com/", "", 1, 1_704_067_300_000), ("https://a.com/", "Site A", 4, 1_704_067_200_000)]);
+        let _ = std::fs::remove_dir_all(&raiz);
+    }
+
+    /// Monta um Firefox falso em KESTREL_FALSO_FIREFOX (a pasta "Mozilla\Firefox" de um APPDATA
+    /// de teste): cargo test firefox_falso -- --ignored
+    #[test]
+    #[ignore]
+    fn firefox_falso() {
+        let raiz = PathBuf::from(std::env::var_os("KESTREL_FALSO_FIREFOX").expect("defina KESTREL_FALSO_FIREFOX"));
+        let _ = std::fs::remove_dir_all(&raiz);
+        std::fs::create_dir_all(raiz.join("Profiles/teste.default-release")).unwrap();
+        std::fs::write(raiz.join("profiles.ini"), "[Profile0]\r\nName=default-release\r\nIsRelative=1\r\nPath=Profiles/teste.default-release\r\nDefault=1\r\n").unwrap();
+        criar_places(&raiz.join("Profiles/teste.default-release/places.sqlite"));
     }
 
     /// Monta um Chrome e um Edge falsos em KESTREL_FALSO (uma pasta "Local AppData") para testar a

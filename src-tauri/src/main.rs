@@ -6,6 +6,7 @@
 
 mod bloqueio;
 mod downloads;
+mod escuro;
 mod fachada;
 mod foto;
 mod pressao;
@@ -29,6 +30,9 @@ mod menu_pagina;
 mod midia;
 mod nativo;
 mod senhas;
+mod enderecos;
+mod lateral;
+mod aplicativos;
 mod scriptlets;
 mod sincronia;
 mod tarefas;
@@ -52,13 +56,14 @@ use tauri::{
 };
 use webview2_com::{GetProcessExtendedInfosCompletedHandler, Microsoft::Web::WebView2::Win32::*, ShowSaveAsUICompletedHandler};
 use windows::core::Interface;
+use escuro::Ambiente;
 
 // Altura inicial da barra em px logicos (abas em cima: 38 + 44); depois a barra informa a dela
 pub(crate) const ALTURA_BARRA: u32 = 82;
 
 /// Fundo da aba: branco como em todo navegador. Pagina sem cor de fundo propria conta com
 /// isso (texto preto); fundo escuro no tema escuro deixava esse texto ilegivel.
-const FUNDO_ABA: Color = Color(255, 255, 255, 255);
+pub(crate) const FUNDO_ABA: Color = Color(255, 255, 255, 255);
 
 static PROXIMO_POPUP: AtomicU32 = AtomicU32::new(1);
 /// Configuracoes (a barra manda ao abrir e quando mudam)
@@ -106,7 +111,7 @@ pub(crate) fn perfil_de_teste() -> Option<PathBuf> {
 }
 
 /// Extensoes do Chrome descompactadas, uma pasta cada, em <dados do app>/extensoes (a pasta
-/// pode nao existir). Toda webview liga as extensoes (`browser_extensions_enabled`): as que
+/// pode nao existir). Toda webview liga as extensoes (`escuro::Ambiente`): as que
 /// dividem a pasta de dados precisam nascer com as mesmas opcoes do WebView2, senao a criacao
 /// falha. So as abas normais recebem extensao (anonima nao carrega).
 pub fn raiz_extensoes(app: &AppHandle) -> Option<PathBuf> {
@@ -240,28 +245,40 @@ pub(crate) fn tamanho(janela: &Window) -> LogicalSize<f64> {
         .unwrap_or(LogicalSize::new(1280.0, 800.0))
 }
 
-/// Area das abas: a janela menos a barra e a coluna de abas (ou a janela toda com video em tela cheia).
+/// Area das abas: a janela menos a barra, a coluna de abas e o painel lateral (ou a janela toda
+/// com video em tela cheia).
 fn area_abas(janela: &Window) -> (LogicalPosition<f64>, LogicalSize<f64>) {
     let tam = tamanho(janela);
     let l = janelas::layout(janela.label());
-    let (topo, lateral) = if l.tela_cheia { (0.0, 0.0) } else { (l.topo as f64, l.lateral as f64) };
+    let (topo, lateral, direita) = if l.tela_cheia { (0.0, 0.0, 0.0) } else { (l.topo as f64, l.lateral as f64, l.direita as f64) };
     (
         LogicalPosition::new(lateral, topo),
-        LogicalSize::new((tam.width - lateral).max(0.0), (tam.height - topo).max(0.0)),
+        LogicalSize::new((tam.width - lateral - direita).max(0.0), (tam.height - topo).max(0.0)),
     )
 }
 
 /// A barra cobre a janela toda, mas so recebe clique e aparece no formato dela (px logicos
 /// x, y, largura, altura): a faixa de cima (crescida pela lista aberta), a coluna de abas e,
-/// na tela dividida, a alca da divisoria (`divisoria` = x do vao entre as metades).
+/// na tela dividida, a alca da divisoria (`divisoria` = x do vao entre as metades) e o painel
+/// lateral (`direita` = coluna de icones mais o painel, `painel` = largura do painel): a coluna,
+/// o cabecalho do painel e a alca de arrastar na beira dele.
 /// Fora disso o Windows entrega o clique para a aba de baixo.
-fn formato_barra(largura: f64, altura: f64, topo: f64, lateral: f64, extra: f64, divisoria: Option<f64>) -> Vec<(f64, f64, f64, f64)> {
+fn formato_barra(largura: f64, altura: f64, topo: f64, lateral: f64, extra: f64, divisoria: Option<f64>, (direita, painel): (f64, f64)) -> Vec<(f64, f64, f64, f64)> {
     let mut r = vec![(0.0, 0.0, largura, (topo + extra).min(altura))];
     if lateral > 0.0 && altura > topo {
         r.push((0.0, topo, lateral, altura - topo));
     }
     if let (Some(x), true) = (divisoria, altura > topo) {
         r.push((x - ALCA, topo, VAO + 2.0 * ALCA, altura - topo));
+    }
+    if direita > painel && altura > topo {
+        let icones = direita - painel;
+        r.push((largura - icones, topo, icones, altura - topo));
+        if painel > 0.0 {
+            let x = largura - direita;
+            r.push((x, topo, painel, lateral::CABECALHO.min(altura - topo)));
+            r.push((x - 2.0 * ALCA, topo, 2.0 * ALCA + 1.0, altura - topo));
+        }
     }
     r
 }
@@ -339,8 +356,11 @@ pub fn ajustar_layout(janela: &Window) {
             let l = janelas::layout(janela.label());
             let janela = tamanho(janela);
             let _ = w.set_size(janela);
-            let formato = formato_barra(janela.width, janela.height, l.topo as f64, l.lateral as f64, l.extra as f64, vao);
+            let direita = if l.tela_cheia { (0.0, 0.0) } else { (l.direita as f64, l.painel as f64) };
+            let formato = formato_barra(janela.width, janela.height, l.topo as f64, l.lateral as f64, l.extra as f64, vao, direita);
             nativo::recortar(&w, formato);
+        } else if lateral::eh_lateral(w.label()) {
+            lateral::posicionar(janela.app_handle(), janela, &w);
         } else {
             let (pos, tam) = area_da_aba(janela, w.label());
             por_em(&w, pos, tam);
@@ -402,7 +422,7 @@ fn enderecos_pendentes(pendentes: tauri::State<Pendentes>) -> Vec<String> {
 
 /// Popup de aba anonima tambem e anonimo (o WebView2 exige o mesmo perfil da webview que abriu)
 /// `privada`: a webview que abriu e InPrivate; `anonima`: a aba e anonima (aba nova sai anonima)
-fn janela_nova(
+pub(crate) fn janela_nova(
     app: &AppHandle,
     aba: &str,
     url: Url,
@@ -423,7 +443,7 @@ fn janela_nova(
     }
     let popup = popup
         .theme(tema_da_janela())
-        .browser_extensions_enabled(true)
+        .ambiente()
         .incognito(privada)
         .window_features(features)
         .title(url.as_str())
@@ -464,6 +484,7 @@ fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str
     let privada = anonima && !hospede;
     let pasta = pasta_do_espaco(app, if hospede { ESPACO_PADRAO } else { espaco })?;
     let url = Url::parse(url).map_err(|e| e.to_string())?;
+    let inicial = url.to_string();
     let (app_popup, pasta_popup, id_popup) = (app.clone(), pasta.clone(), id.to_string());
     let mut builder = WebviewBuilder::new(id, WebviewUrl::External(url));
     if let Some(p) = pasta {
@@ -471,13 +492,14 @@ fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str
     }
     // Extensoes: postas depois de criar (extensoes::sincronizar), nao pelo extensions_path
     let builder = builder
-        .browser_extensions_enabled(true)
+        .ambiente()
         .background_color(FUNDO_ABA)
         // Nasce sem foco: quem decide e a barra (ativar_aba foca a pagina; Ctrl+T foca o endereco)
         .focused(false)
         .zoom_hotkeys_enabled(true) // Ctrl + roda / Ctrl +- dentro da pagina
         .incognito(privada)
         .initialization_script(if privada { "" } else { senhas::SCRIPT_CAPTURA }) // anonima nao salva nem preenche senha
+        .initialization_script(if privada { "" } else { enderecos::SCRIPT }) // nem endereco
         .initialization_script(include_str!("cor.js")) // a barra pega a cor da pagina
         .initialization_script(include_str!("idioma.js")) // a barra oferece traduzir
         .initialization_script(leitura::SCRIPT_LEGIVEL) // a barra oferece o modo leitura
@@ -536,7 +558,7 @@ fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str
     if let (false, Some(p)) = (privada, raiz_extensoes(app)) {
         nativo::com_core(&webview, move |core| extensoes::sincronizar(&core, p, true));
     }
-    nativo::ligar_eventos(&webview, privada, anonima, hospede);
+    nativo::ligar_eventos(&webview, privada, anonima, hospede, &inicial);
     foto::anonima(app, id, anonima);
     // A barra cobre a janela inteira (recortada): fica sempre por cima das abas
     if let Some(ui) = app.get_webview(&janelas::barra(janela.label())) {
@@ -655,6 +677,7 @@ pub fn esquecer_aba(app: &AppHandle, id: &str, foto: bool) {
     estado.hospedes.lock().unwrap().remove(id);
     estado.frames.lock().unwrap().retain(|_, aba| aba != id);
     senhas::esquecer_aba(app, id);
+    enderecos::esquecer_aba(app, id);
     traducao::esquecer_aba(app, id);
 }
 
@@ -771,13 +794,29 @@ async fn ajustar_divisao(webview: Webview, proporcao: f64) -> Result<(), String>
 /// Formato da barra: `topo` = altura da faixa de cima, `lateral` = largura da coluna de abas
 /// (0 = abas em cima), `extra` = quanto a faixa cresce por cima da aba (lista aberta).
 #[tauri::command]
-async fn layout_barra(webview: Webview, topo: u32, lateral: u32, extra: u32) -> Result<(), String> {
+/// `direita`, `painel` e `site`: o painel lateral (lateral.rs)
+async fn layout_barra(
+    webview: Webview,
+    topo: u32,
+    lateral: u32,
+    extra: u32,
+    direita: Option<u32>,
+    painel: Option<u32>,
+    site: Option<String>,
+) -> Result<(), String> {
     let janela = webview.window();
+    let site = site.filter(|s| lateral::site_valido(s).is_some());
+    if let Some(s) = &site {
+        lateral::garantir(webview.app_handle(), &janela, s)?;
+    }
     janelas::mudar_layout(janela.label(), |l| {
         l.topo = topo.min(200);
         l.lateral = lateral.min(600);
         // Menu do botao direito na coluna de abas pode abrir bem embaixo: a faixa cresce ate ele
         l.extra = extra.min(4000);
+        l.painel = if site.is_some() { painel.unwrap_or(0).min(2000) } else { 0 };
+        l.direita = direita.unwrap_or(0).min(2200).max(l.painel);
+        l.site = site;
     });
     ajustar_layout(&janela);
     Ok(())
@@ -922,12 +961,19 @@ async fn memoria(app: AppHandle) -> Result<memoria::Memoria, String> {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let anonima = args.iter().any(|a| a == ARG_ANONIMA);
+    // Site instalado como aplicativo (aplicativos.rs): processo proprio, so com a janela dele
+    let aplicativo = aplicativos::url_do_argumento(&args);
+    if let Some(u) = &aplicativo {
+        if !aplicativos::comecar(u) {
+            return; // ja estava aberto: foi para a frente
+        }
+    }
     let pasta = std::env::current_dir().unwrap_or_default();
     let mut builder = tauri::Builder::default();
     // Uma instancia so (a janela anonima e outro processo e fica de fora): abrir o Kestrel de
     // novo, ou um link de outro programa, vai para a ultima janela com foco. O perfil de teste
     // (so no build de desenvolvimento) tambem fica de fora: roda ao lado do Kestrel aberto.
-    if !anonima && perfil_de_teste().is_none() {
+    if !anonima && aplicativo.is_none() && perfil_de_teste().is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, pasta| {
             // Ctrl+N na janela anonima: janela nova aqui
             if args.iter().any(|a| a == janelas::ARG_NOVA_JANELA) {
@@ -954,6 +1000,8 @@ fn main() {
         .manage(Pendentes(std::sync::Mutex::new(padrao::enderecos_dos_argumentos(&args, &pasta))))
         .manage(Estado::default())
         .manage(senhas::Cofre::default())
+        .manage(enderecos::Enderecos::default())
+        .manage(lateral::Lateral::default())
         .manage(traducao::Traducoes::default())
         .manage(painel::Painel::default())
         .manage(foto::Fotos::default())
@@ -962,6 +1010,10 @@ fn main() {
             nova_aba, fechar_aba, ativar_aba, foto::foto_da_aba, foto::fotos_da_sessao, navegar, voltar, avancar, parar, recarregar, zoom, buscar,
             buscar_proximo, memoria, layout_barra, ajustar_divisao, senhas::contas_do_site, senhas::preencher,
             senhas::salvar_pendente, senhas::descartar_pendente, senhas::abrir_senhas, senhas::listar_senhas,
+            enderecos::preencher_endereco, enderecos::salvar_endereco_pendente, enderecos::descartar_endereco_pendente,
+            enderecos::abrir_enderecos, enderecos::listar_enderecos, enderecos::salvar_endereco, enderecos::excluir_endereco,
+            lateral::painel_recarregar, lateral::painel_endereco, lateral::painel_tirar,
+            aplicativos::preparar_app, aplicativos::instalar_app, aplicativos::listar_apps, aplicativos::remover_app, aplicativos::abrir_app,
             senhas::revelar_senha, senhas::salvar_conta, senhas::excluir_conta, senhas::importar_csv,
             senhas::popup_contas,
             senhas::sair_da_lista,
@@ -1030,9 +1082,16 @@ fn main() {
             downloads::pausar_download,
             zoom_exato,
             janelas::ir_para_aba,
-            janelas::mover_aba
+            janelas::mover_aba,
+            escuro::escurecer_sites,
+            escuro::reiniciar_kestrel
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            escuro::iniciar(app.handle()); // antes da primeira webview
+            if let Some(u) = &aplicativo {
+                aplicativos::abrir_janela(app.handle(), u)?;
+                return Ok(());
+            }
             janelas::criar(app.handle(), janelas::PRIMEIRA, None, None)?;
             // Bloqueio: motor do Brave com as listas (a janela anonima so usa o que a normal baixou)
             if let Some(p) = pasta_bloqueio(app.handle()) {
@@ -1115,16 +1174,24 @@ mod testes {
     #[test]
     fn formato_da_barra() {
         // Abas em cima: so a faixa, crescida pela lista aberta
-        assert_eq!(formato_barra(1280.0, 800.0, 82.0, 0.0, 0.0, None), vec![(0.0, 0.0, 1280.0, 82.0)]);
-        assert_eq!(formato_barra(1280.0, 800.0, 82.0, 0.0, 300.0, None), vec![(0.0, 0.0, 1280.0, 382.0)]);
+        let sem = (0.0, 0.0);
+        assert_eq!(formato_barra(1280.0, 800.0, 82.0, 0.0, 0.0, None, sem), vec![(0.0, 0.0, 1280.0, 82.0)]);
+        assert_eq!(formato_barra(1280.0, 800.0, 82.0, 0.0, 300.0, None, sem), vec![(0.0, 0.0, 1280.0, 382.0)]);
         // Tela dividida: a alca cobre o vao e 3 px de cada lado, da barra ate o fim
-        assert_eq!(formato_barra(1280.0, 800.0, 82.0, 0.0, 0.0, Some(639.0))[1], (636.0, 82.0, 8.0, 718.0));
+        assert_eq!(formato_barra(1280.0, 800.0, 82.0, 0.0, 0.0, Some(639.0), sem)[1], (636.0, 82.0, 8.0, 718.0));
         // Abas na lateral: faixa de cima + coluna ate o fim da janela
         assert_eq!(
-            formato_barra(1280.0, 800.0, 44.0, 240.0, 0.0, None),
+            formato_barra(1280.0, 800.0, 44.0, 240.0, 0.0, None, sem),
             vec![(0.0, 0.0, 1280.0, 44.0), (0.0, 44.0, 240.0, 756.0)]
         );
         // A lista nunca passa da janela
-        assert_eq!(formato_barra(1280.0, 300.0, 82.0, 0.0, 600.0, None)[0].3, 300.0);
+        assert_eq!(formato_barra(1280.0, 300.0, 82.0, 0.0, 600.0, None, sem)[0].3, 300.0);
+        // Painel lateral fechado: so a coluna de icones na direita
+        assert_eq!(formato_barra(1280.0, 800.0, 82.0, 0.0, 0.0, None, (44.0, 0.0))[1], (1236.0, 82.0, 44.0, 718.0));
+        // Aberto (400): coluna, cabecalho do painel e a alca na beira dele (6 px na aba + a linha)
+        assert_eq!(
+            formato_barra(1280.0, 800.0, 82.0, 0.0, 0.0, None, (444.0, 400.0))[1..],
+            [(1236.0, 82.0, 44.0, 718.0), (836.0, 82.0, 400.0, 36.0), (830.0, 82.0, 7.0, 718.0)]
+        );
     }
 }

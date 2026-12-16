@@ -6,7 +6,7 @@
   --hover: rgba(0, 0, 0, 0.05);
   --acento: #007aff;
   --campo: #fff;
-  color-scheme: light;
+  color-scheme: only light; /* "only": o escurecer dos sites (escuro.rs) nao pinta as paginas do Kestrel */
 }
 @media (prefers-color-scheme: dark) {
   :root {

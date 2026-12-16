@@ -1,4 +1,4 @@
-/* As alturas (4 + 40 por conta + 4, botao 36 + 1) tem de bater com posicao_popup no senhas.rs */
+/* As alturas (4 + 40 por conta + 4, botao 36 + 1, borda 1 + 1) tem de bater com posicao_popup no senhas.rs */
 :root {
   --fundo: #fbfbfd;
   --texto: #1d1d1f;
@@ -6,7 +6,7 @@
   --linha: rgba(0, 0, 0, 0.1);
   --hover: rgba(0, 0, 0, 0.055);
   --acento: #007aff;
-  color-scheme: light;
+  color-scheme: only light; /* "only": o escurecer dos sites (escuro.rs) nao pinta as paginas do Kestrel */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -101,4 +101,9 @@ body {
   font: 12px Consolas, "Cascadia Mono", monospace;
   letter-spacing: 0.5px;
   user-select: text;
+}
+
+/* Endereco: o detalhe e texto (rua, bairro, cidade), nao os pontos da senha */
+#contas li.endereco .pontos {
+  letter-spacing: 0;
 }

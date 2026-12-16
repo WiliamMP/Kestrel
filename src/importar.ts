@@ -1,9 +1,10 @@
-// Importar do Chrome e do Edge (importar.rs). A pagina de Configuracoes pede a lista de perfis e
+// Importar do Chrome, do Edge e do Firefox (importar.rs). A pagina de Configuracoes pede a lista de perfis e
 // a importacao pela barra (localStorage, como extensoes.ts); a barra junta favoritos e historico
 // no localStorage do app, e as senhas vao direto do Rust para o cofre.
 
-export type PerfilExterno = { navegador: "chrome" | "edge"; nome_navegador: string; pasta: string; nome: string; senhas: boolean };
-export type Escolha = { navegador: "chrome" | "edge"; pasta: string; favoritos: boolean; historico: boolean; senhas: boolean };
+export type Navegador = "chrome" | "edge" | "firefox";
+export type PerfilExterno = { navegador: Navegador; nome_navegador: string; pasta: string; nome: string; senhas: boolean };
+export type Escolha = { navegador: Navegador; pasta: string; favoritos: boolean; historico: boolean; senhas: boolean };
 export type Resultado = { favoritos: number; historico: number; senhas: number; senhasPresas: number; erros: string[] };
 
 export type PedidoImportar = { acao: "perfis" } | ({ acao: "importar" } & Escolha);
@@ -20,7 +21,14 @@ const objeto = (texto: string | null): Record<string, unknown> | null => {
     return null;
   }
 };
-const navegador = (v: unknown): v is "chrome" | "edge" => v === "chrome" || v === "edge";
+const navegador = (v: unknown): v is Navegador => v === "chrome" || v === "edge" || v === "firefox";
+
+/** Onde exportar as senhas que o Kestrel nao le direto (o CSV entra na pagina de senhas) */
+export function ajudaSenhas(n: Navegador): string {
+  if (n === "firefox")
+    return "O Firefox guarda as senhas com uma chave dele. Exporte em about:logins (menu ⋯, Exportar senhas) e importe o arquivo na página de senhas do Kestrel.";
+  return "O Chrome não deixa outros programas lerem as senhas dele. Exporte em chrome://password-manager/settings (Exportar senhas) e importe o arquivo na página de senhas do Kestrel.";
+}
 const numero = (v: unknown) => (typeof v === "number" && v >= 0 ? v : 0);
 
 export const gravarPedidoImportar = (p: PedidoImportar) => JSON.stringify({ ...p, t: Date.now() });

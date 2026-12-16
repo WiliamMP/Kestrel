@@ -6,6 +6,7 @@ import { BUSCAS, erroDoAtalho, nomeDoAtalho, prepararUrlDoAtalho, type AtalhoBus
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
+import * as Ap from "./aplicativos.ts";
 import * as L from "./limpeza.ts";
 import * as H from "./historico.ts";
 import * as LT from "./linha-do-tempo.ts";
@@ -144,6 +145,10 @@ const perguntarDownload = $<HTMLInputElement>("perguntar-download");
 const limparLinks = $<HTMLInputElement>("limpar-links");
 const avisosCookies = $<HTMLInputElement>("avisos-cookies");
 const apagarCookies = $<HTMLInputElement>("apagar-cookies");
+const escurecerSites = $<HTMLInputElement>("escurecer-sites");
+const painelLateral = $<HTMLInputElement>("painel-lateral");
+const reabrirEscuro = $<HTMLLIElement>("reabrir-escuro");
+const reabrirAgora = $<HTMLButtonElement>("reabrir-agora");
 const zoomPadrao = $<HTMLSelectElement>("zoom-padrao");
 /** Idioma das traducoes (o do Windows, igual a barra) */
 const IDIOMA = T.idiomaAlvo(navigator.language);
@@ -174,6 +179,8 @@ function mostrar() {
   limparLinks.checked = c.limparLinks;
   avisosCookies.checked = c.avisosCookies;
   apagarCookies.checked = c.apagarCookies;
+  escurecerSites.checked = c.escurecerSites;
+  painelLateral.checked = c.painelLateral;
   zoomPadrao.value = String(c.zoomPadrao);
   mostrarSemBloqueio(c.semBloqueio);
   mostrarTraducao(c);
@@ -207,6 +214,18 @@ perguntarDownload.onchange = () => gravar({ perguntarDownload: perguntarDownload
 limparLinks.onchange = () => gravar({ limparLinks: limparLinks.checked });
 avisosCookies.onchange = () => gravar({ avisosCookies: avisosCookies.checked });
 apagarCookies.onchange = () => gravar({ apagarCookies: apagarCookies.checked });
+escurecerSites.onchange = () => gravar({ escurecerSites: escurecerSites.checked });
+painelLateral.onchange = () => gravar({ painelLateral: painelLateral.checked });
+// A barra conta se a escolha ja vale; reabrir e com ela (a pagina nao fala com o Rust)
+const mostrarReabrir = () => (reabrirEscuro.hidden = localStorage.getItem(C.CHAVE_REABRIR) !== "1");
+mostrarReabrir();
+window.addEventListener("storage", (e) => {
+  if (e.key === C.CHAVE_REABRIR) mostrarReabrir();
+});
+reabrirAgora.onclick = () => {
+  reabrirAgora.disabled = true;
+  localStorage.setItem(C.PEDIDO_REABRIR, String(Date.now()));
+};
 zoomPadrao.onchange = () => gravar({ zoomPadrao: Number(zoomPadrao.value) });
 
 /** Item de lista com um texto pequeno embaixo e, se tiver, um botao */
@@ -343,6 +362,7 @@ function mostrarSemBloqueio(sites: string[]) {
 }
 // A janela de senhas e da barra (como a de sincronizacao)
 $<HTMLButtonElement>("abrir-senhas").onclick = () => localStorage.setItem(C.PEDIDO_SENHAS, String(Date.now()));
+$<HTMLButtonElement>("abrir-enderecos").onclick = () => localStorage.setItem(C.PEDIDO_ENDERECOS, String(Date.now()));
 
 // Zoom por site (zoom.ts): Redefinir volta o site para o zoom padrao; a barra aplica nas abas abertas
 const listaZooms = $<HTMLUListElement>("zooms");
@@ -729,6 +749,32 @@ function mostrarPadrao(texto: string | null) {
   erroPadrao.textContent = e.erro ? `Não deu certo: ${e.erro}` : "";
 }
 
+// Aplicativos instalados (sites com janela propria): a barra abre e remove (aplicativos.ts)
+const listaApps = $<HTMLUListElement>("aplicativos");
+const erroApps = $<HTMLParagraphElement>("erro-aplicativos");
+const pedirApps = (p: Ap.PedidoApps) => localStorage.setItem(Ap.PEDIDO_APPS, Ap.gravarPedidoApps(p));
+
+function mostrarApps(texto: string | null) {
+  const l = Ap.lerListaApps(texto);
+  if (!l) return;
+  const itens = l.lista.map((a) => {
+    const li = itemDaLista(a.titulo, a.url.replace(/^https?:\/\//, "").replace(/\/$/, ""), { texto: "Abrir", fazer: () => pedirApps({ acao: "abrir", id: a.id }) });
+    const remover = Object.assign(document.createElement("button"), { type: "button", className: "botao", textContent: "Remover" });
+    remover.title = "Tira o atalho da área de trabalho e do menu Iniciar";
+    remover.onclick = () => {
+      remover.disabled = true;
+      pedirApps({ acao: "remover", id: a.id });
+    };
+    li.append(remover);
+    return li;
+  });
+  if (!itens.length)
+    itens.push(itemDaLista("Nenhum site instalado", "No menu ⋮, \"Instalar como aplicativo…\" dá ao site uma janela própria e um atalho na área de trabalho e no menu Iniciar"));
+  listaApps.replaceChildren(...itens);
+  erroApps.hidden = !l.erro;
+  erroApps.textContent = l.erro ? `Não deu certo: ${l.erro}` : "";
+}
+
 botaoPadrao.onclick = () => {
   botaoPadrao.disabled = true;
   pedirPadrao({ acao: "tornar" });
@@ -757,7 +803,7 @@ function atualizarImportar() {
     ? ""
     : senhas
       ? "Vão para o cofre do Kestrel, protegido pela sua conta do Windows"
-      : "O Chrome não deixa outros programas lerem as senhas dele. Exporte em chrome://password-manager/settings (Exportar senhas) e importe o arquivo na página de senhas do Kestrel.";
+      : Im.ajudaSenhas(p.navegador);
   botaoImportar.disabled = !p || !!escolhaImportar || (!importarFavoritos.checked && !importarHistorico.checked && !importarSenhas.checked);
 }
 
@@ -766,7 +812,7 @@ function mostrarPerfis(perfis: Im.PerfilExterno[]) {
   perfilImportar.replaceChildren(
     ...(perfis.length
       ? perfis.map((p) => new Option(perfis.filter((x) => x.navegador === p.navegador).length > 1 ? `${p.nome_navegador} — ${p.nome}` : p.nome_navegador))
-      : [new Option("Nenhum perfil do Chrome ou do Edge encontrado")]),
+      : [new Option("Nenhum perfil do Chrome, do Edge ou do Firefox encontrado")]),
   );
   perfilImportar.disabled = !perfis.length;
   atualizarImportar();
@@ -899,6 +945,7 @@ botaoLimpar.onclick = () => {
 window.addEventListener("storage", (e) => {
   if (e.key === X.LISTA) mostrarExtensoes(e.newValue);
   else if (e.key === P.ESTADO_PADRAO) mostrarPadrao(e.newValue);
+  else if (e.key === Ap.LISTA_APPS) mostrarApps(e.newValue);
   else if (e.key === Pm.LISTA_PERMISSOES) mostrarPermissoes(e.newValue);
   else if (e.key === Im.RESPOSTA_IMPORTAR) {
     const r = Im.lerRespostaImportar(e.newValue);
@@ -925,4 +972,6 @@ irParaEndereco();
 mostrarExtensoes(localStorage.getItem(X.LISTA));
 pedir({ acao: "listar" });
 mostrarPadrao(localStorage.getItem(P.ESTADO_PADRAO));
+mostrarApps(localStorage.getItem(Ap.LISTA_APPS));
+pedirApps({ acao: "listar" });
 pedirPadrao({ acao: "ver" });

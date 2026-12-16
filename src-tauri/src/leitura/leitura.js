@@ -96,6 +96,8 @@ const botao = (texto, titulo, acao, classe) => {
 const temas = {};
 function aplicar(guardar) {
   const t = TEMAS[pref.tema];
+  // O escurecer dos sites (escuro.rs) pintaria o leitor tambem: o tema dele vale sozinho
+  host.style.setProperty("color-scheme", pref.tema === "escuro" ? "dark" : "only light");
   for (const [k, v] of Object.entries(t)) fundo.style.setProperty("--" + k, v);
   fundo.style.setProperty("--tamanho", pref.tamanho + "px");
   for (const [nome, b] of Object.entries(temas)) b.setAttribute("aria-pressed", String(nome === pref.tema));

@@ -5,17 +5,20 @@
 // - Os tres arquivos (as funcoes, as regras da lista "uBlock filters" e o fim) sao baixados do
 //   repositorio do uBlock Origin Lite no GitHub ao abrir e de novo todo dia, e guardados em
 //   <pasta do bloqueio>/scriptlets. Os tres tem que ser da mesma versao (o id no fim de cada um).
-// - So nas paginas do YouTube: a aba registra o script no WebView2 quando comeca a navegar para
-//   o YouTube e tira quando vai para outro site (nativo.rs, NavigationStarting). As outras abas
-//   nao carregam nada a mais.
+// - So nos sites com regra: o YouTube e os sites que a lista nomeia (uns 13 mil, quase todos por
+//   barrarem quem usa bloqueador ou por anuncio que vem por script). A aba registra o script no
+//   WebView2 quando comeca a navegar para um deles e tira quando vai para outro site (nativo.rs,
+//   NavigationStarting). As outras paginas nao carregam os ~700 KB. As poucas regras que valem
+//   para todo site ("*" na lista) ficam de fora nelas: nao pagam o peso.
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, RwLock},
     time::{Duration, SystemTime},
 };
 
-use webview2_com::{AddScriptToExecuteOnDocumentCreatedCompletedHandler, Microsoft::Web::WebView2::Win32::*};
+use webview2_com::{AddScriptToExecuteOnDocumentCreatedCompletedHandler, ExecuteScriptCompletedHandler, Microsoft::Web::WebView2::Win32::*};
 use windows::core::HSTRING;
 
 const BASE: &str = "https://raw.githubusercontent.com/uBlockOrigin/uBOL-home/main/chromium/rulesets/scripting/scriptlet/main/";
@@ -30,6 +33,93 @@ const VALIDADE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// O script pronto e um numero que muda quando ele muda (a aba registra de novo)
 static SCRIPT: RwLock<Option<(u64, Arc<String>)>> = RwLock::new(None);
+/// Os sites com regra na lista do script em uso
+static COM_REGRA: RwLock<Option<Arc<Sites>>> = RwLock::new(None);
+
+/// Sites com regra no ublock-filters.js: os nomes ("exemplo.com", que valem tambem para os
+/// subdominios), as entidades ("exemplo.*", com qualquer final) e as regras por expressao
+/// (o trecho que o nome precisa ter, a expressao do nome e, as vezes, a do caminho; expressao que
+/// o Rust nao entenda conta como sim: o proprio script confere de novo na pagina).
+#[derive(Default)]
+pub struct Sites {
+    nomes: HashSet<String>,
+    expressoes: Vec<Expressao>,
+}
+
+struct Expressao {
+    trecho: String,
+    nome: Option<regex::Regex>,
+    caminho: Option<regex::Regex>,
+}
+
+/// A lista `const <nome> = /* N */ [...];` do arquivo (uma linha so, em JSON)
+fn lista_do_arquivo(js: &str, nome: &str) -> Option<Vec<serde_json::Value>> {
+    let i = js.find(&format!("const {nome} = "))?;
+    let resto = &js[i..];
+    let ini = resto.find('[')?;
+    let fim = resto[ini..].find('\n').map_or(resto.len(), |f| ini + f);
+    serde_json::from_str(resto[ini..fim].trim_end().trim_end_matches(';')).ok()
+}
+
+pub fn sites_do_arquivo(js: &str) -> Option<Sites> {
+    let nomes: HashSet<String> = lista_do_arquivo(js, "scriptletHostnames")?
+        .iter()
+        .filter_map(|v| v.as_str())
+        .map(|n| n.trim_end_matches(">>").to_string()) // ">>": regra para as paginas dentro deste site
+        .filter(|n| !n.is_empty() && n != "*")
+        .collect();
+    let expressoes = lista_do_arquivo(js, "scriptletFromRegexes")
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|v| {
+            let re = |k: &str| v.get(k).and_then(|e| e.as_str()).and_then(|e| regex::Regex::new(e).ok());
+            Some(Expressao { trecho: v.get("needle")?.as_str()?.to_string(), nome: re("hn"), caminho: re("pn") })
+        })
+        .collect();
+    (!nomes.is_empty()).then_some(Sites { nomes, expressoes })
+}
+
+impl Sites {
+    /// Como o uBlock procura: o nome e os de cima ("a.b.com", "b.com", "com"), e cada um sem o
+    /// fim, rotulo a rotulo ("a.b.*", "a.*", "b.*")
+    pub fn tem(&self, host: &str, caminho: &str) -> bool {
+        let mut nomes = vec![host];
+        let mut h = host;
+        while let Some(p) = h.find('.') {
+            h = &h[p + 1..];
+            nomes.push(h);
+        }
+        if nomes.iter().any(|n| self.nomes.contains(*n)) {
+            return true;
+        }
+        for n in &nomes {
+            let mut e = *n;
+            while let Some(p) = e.rfind('.') {
+                e = &e[..p];
+                if self.nomes.contains(&format!("{e}.*")) {
+                    return true;
+                }
+            }
+        }
+        self.expressoes.iter().any(|e| {
+            e.caminho.as_ref().is_none_or(|re| re.is_match(caminho))
+                && nomes.iter().any(|n| n.contains(e.trecho.as_str()) && e.nome.as_ref().is_none_or(|re| re.is_match(n)))
+        })
+    }
+}
+
+/// Site da pagina com regra na lista (o YouTube sempre)
+pub fn com_regra(url: &str) -> bool {
+    if do_youtube(url) {
+        return true;
+    }
+    let Ok(u) = tauri::Url::parse(url) else { return false };
+    if !matches!(u.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(h) = u.host_str().map(|h| h.trim_end_matches('.').to_ascii_lowercase()) else { return false };
+    COM_REGRA.read().unwrap().as_ref().is_some_and(|s| s.tem(&h, u.path()))
+}
 
 fn host(url: &str) -> Option<String> {
     tauri::Url::parse(url).ok()?.host_str().map(|h| h.trim_end_matches('.').to_ascii_lowercase())
@@ -69,6 +159,7 @@ fn ler(pasta: &Path) -> Option<Vec<String>> {
 }
 
 fn usar(arquivos: &[String]) {
+    *COM_REGRA.write().unwrap() = arquivos.get(1).and_then(|a| sites_do_arquivo(a)).map(Arc::new);
     let mut s = SCRIPT.write().unwrap();
     let versao = s.as_ref().map_or(0, |(v, _)| *v) + 1;
     *s = Some((versao, Arc::new(juntar(arquivos))));
@@ -141,15 +232,34 @@ pub struct Registro {
     id: Option<String>,
 }
 
-/// A aba comeca a navegar para `url` (NavigationStarting): registra o script se for o YouTube
-/// e tira se nao for. O registro vale do documento novo em diante, inclusive este (o WebView2
+/// A aba comeca a navegar para `url` (NavigationStarting): registra o script se o site tem regra
+/// e tira se nao tem. O registro vale do documento novo em diante, inclusive este (o WebView2
 /// so cria o documento depois de responder ao NavigationStarting).
 pub fn navegando(core: &ICoreWebView2, registro: &Arc<Mutex<Registro>>, url: &str, ligado: bool) {
-    let quer = if ligado && do_youtube(url) { SCRIPT.read().unwrap().clone() } else { None };
+    registrar(core, registro, url, ligado, None);
+}
+
+/// Aba nova, que ja nasce carregando `url`: se precisar do script, para a carga e so carrega de
+/// novo quando ele estiver registrado (registrar leva dezenas de ms e um site rapido chegaria antes)
+pub fn aba_nova(core: &ICoreWebView2, registro: &Arc<Mutex<Registro>>, url: &str, ligado: bool) {
+    let (c, u) = (core.clone(), url.to_string());
+    // location.replace: a carga parada nao vira uma entrada a mais no Voltar
+    let depois: Box<dyn FnOnce()> = Box::new(move || unsafe {
+        let js = format!("location.replace({})", serde_json::to_string(&u).unwrap_or_default());
+        let _ = c.ExecuteScript(&HSTRING::from(js), &ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(()))));
+    });
+    if registrar(core, registro, url, ligado, Some(depois)) {
+        let _ = unsafe { core.Stop() };
+    }
+}
+
+/// Devolve se comecou um registro (e entao `depois` roda quando ele termina, deu certo ou nao)
+fn registrar(core: &ICoreWebView2, registro: &Arc<Mutex<Registro>>, url: &str, ligado: bool, depois: Option<Box<dyn FnOnce()>>) -> bool {
+    let quer = if ligado && com_regra(url) { SCRIPT.read().unwrap().clone() } else { None };
     let versao = quer.as_ref().map_or(0, |(v, _)| *v);
     let mut r = registro.lock().unwrap();
     if r.versao == versao {
-        return;
+        return false;
     }
     if let Some(id) = r.id.take() {
         unsafe {
@@ -157,10 +267,13 @@ pub fn navegando(core: &ICoreWebView2, registro: &Arc<Mutex<Registro>>, url: &st
         }
     }
     r.versao = versao;
-    let Some((versao, js)) = quer else { return };
+    let Some((versao, js)) = quer else { return false };
     let (reg, c) = (registro.clone(), core.clone());
+    let mut depois = depois;
     let feito = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |resultado, id| {
         let mut r = reg.lock().unwrap();
+        // A aba nao foi para outro lugar enquanto isso (se nao registrou, carrega sem o script)
+        let atual = r.versao == versao;
         if resultado.is_err() {
             if r.versao == versao {
                 r.versao = 0; // tenta de novo na proxima navegacao
@@ -171,11 +284,17 @@ pub fn navegando(core: &ICoreWebView2, registro: &Arc<Mutex<Registro>>, url: &st
             // A aba ja foi para outro site enquanto registrava
             let _ = unsafe { c.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id)) };
         }
+        drop(r);
+        if let (true, Some(f)) = (atual, depois.take()) {
+            f();
+        }
         Ok(())
     }));
     if unsafe { core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(js.as_str()), &feito) }.is_err() {
         r.versao = 0;
+        return false;
     }
+    true
 }
 
 #[cfg(test)]
@@ -195,6 +314,58 @@ mod testes {
         assert!(!do_youtube("https://youtube.com.example.org/"));
         assert!(!do_youtube("https://example.org/?u=youtube.com"));
         assert!(!do_youtube("about:blank"));
+    }
+
+    #[test]
+    fn sites_com_regra() {
+        let js = concat!(
+            "(function uBOL_scriptlets($SECRET_ID$) {\n",
+            "    const scriptletHostnames = /* 7 */ [\"*\",\"g.pl\",\"3sk.*\",\"exemplo.com.br\",\"embed.tv>>\",\"x.y.z\",\"bc.vc\"];\n",
+            "    const arglistRefs = /* 7 */ [\"1\",\"2\"];\n",
+            "    const scriptletFromRegexes = /* 4 */ [{\"needle\":\"-embed.com\",\"hn\":\"^moon(?:-[a-z0-9]+)?-embed\\\\.com$\"},\"70,71\",{\"needle\":\".\",\"hn\":\"^[0-9a-z]{5,8}\\\\.(art|cfd)$\"},\"72\"];\n",
+            "})(\"a05782b8-d754-4cc6-bab1-a2aa122effc5\");\n",
+        );
+        let s = sites_do_arquivo(js).expect("lista");
+        assert!(s.tem("g.pl", "/") && s.tem("www.g.pl", "/") && s.tem("a.b.g.pl", "/"));
+        assert!(!s.tem("og.pl", "/") && !s.tem("google.com", "/"), "o * nao vale (regras genericas ficam de fora)");
+        assert!(s.tem("3sk.com", "/") && s.tem("www.3sk.co.uk", "/") && s.tem("3sk.tv", "/"), "entidade: qualquer final");
+        assert!(!s.tem("a3sk.com", "/"));
+        assert!(s.tem("loja.exemplo.com.br", "/") && !s.tem("exemplo.com", "/"));
+        assert!(s.tem("player.embed.tv", "/"), "regra das paginas de dentro (>>) tambem registra");
+        assert!(s.tem("moon-abc1-embed.com", "/") && !s.tem("sun-embed.com", "/"), "por expressao");
+        assert!(s.tem("abcde.art", "/") && !s.tem("abcdefghijk.art", "/") && !s.tem("abc.art", "/"), "trecho \".\" so com a expressao");
+        // Expressao com caminho: so nas paginas dele
+        let js2 = concat!(
+            "const scriptletHostnames = /* 1 */ [\"g.pl\"];\n",
+            r#"const scriptletFromRegexes = /* 2 */ [{"needle":".","hn":"^[0-9a-z]{5,12}\\.[a-z]{3}$","pn":"^\\/e\\/[0-9A-Za-z]{10,15}\\b"},"73"];"#,
+            "\n",
+        );
+        let s2 = sites_do_arquivo(&js2).expect("lista");
+        assert!(s2.tem("abcdef.com", "/e/abcdefghijk1") && !s2.tem("abcdef.com", "/"));
+        // Sem a lista no arquivo: nada
+        assert!(sites_do_arquivo("(function uBOL_scriptlets() {})").is_none());
+    }
+
+    /// Com o arquivo baixado de verdade: KESTREL_SCRIPTLETS=<ublock-filters.js> cargo test lista_de_verdade -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn lista_de_verdade() {
+        let js = fs::read_to_string(std::env::var_os("KESTREL_SCRIPTLETS").expect("defina KESTREL_SCRIPTLETS")).unwrap();
+        let t = std::time::Instant::now();
+        let s = sites_do_arquivo(&js).expect("lista");
+        println!("{} nomes, {} expressoes, montado em {:?}", s.nomes.len(), s.expressoes.len(), t.elapsed());
+        let t = std::time::Instant::now();
+        let hosts = ["www.google.com", "github.com", "www.uol.com.br", "g1.globo.com", "www.reddit.com", "x.com", "www.twitch.tv", "pt.wikipedia.org"];
+        for _ in 0..1000 {
+            for h in hosts {
+                std::hint::black_box(s.tem(h, "/"));
+            }
+        }
+        println!("8000 consultas em {:?}", t.elapsed());
+        for h in hosts {
+            println!("{h}: {}", s.tem(h, "/"));
+        }
+        assert!(s.nomes.len() > 1000);
     }
 
     fn arquivo(i: usize, id: &str) -> String {

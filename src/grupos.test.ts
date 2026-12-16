@@ -55,3 +55,26 @@ test("sessao estragada nao quebra", () => {
   const [r] = restaurar([{ nome: 5, cor: "dourado", recolhido: "sim" } as never], novo);
   assert.deepEqual(r, { id: "x", nome: "", cor: "cinza", recolhido: false });
 });
+
+test("grupos salvos: guardar, ler e tirar", async () => {
+  const { lerSalvos, guardar, tirarSalvo, nomeDoSalvo } = await import("./grupos.ts");
+  const g1 = { id: "s1", nome: "Viagem", cor: "verde" as const, espaco: "padrao", quando: 1, abas: [{ url: "https://a.com/", titulo: "A" }, { url: "https://b.com/", titulo: "B" }] };
+  const g2 = { id: "s2", nome: "", cor: "azul" as const, espaco: "padrao", quando: 2, abas: [{ url: "https://c.com/", titulo: "Site C" }, { url: "https://d.com/", titulo: "D" }, { url: "https://e.com/", titulo: "E" }] };
+  let l = guardar(guardar([], g1), g2);
+  assert.deepEqual(l.map((g) => g.id), ["s2", "s1"]); // o mais novo primeiro
+  assert.deepEqual(lerSalvos(JSON.stringify(l)), l); // volta igual do localStorage
+  assert.equal(nomeDoSalvo(l[1]), "Viagem");
+  assert.equal(nomeDoSalvo(l[0]), "Site C e mais 2"); // sem nome: a primeira aba
+  l = guardar(l, { ...g1, nome: "Viagem 2" });
+  assert.deepEqual(l.map((g) => g.nome), ["Viagem 2", ""]); // o mesmo id nao repete
+  assert.deepEqual(tirarSalvo(l, "s1").map((g) => g.id), ["s2"]);
+  // Endereco que nao abre (javascript:, vazio) fica de fora; grupo sem nenhuma aba nao entra
+  const ruim = { ...g1, id: "s3", abas: [{ url: "javascript:alert(1)", titulo: "x" }, { url: "", titulo: "" }] };
+  assert.equal(guardar(l, ruim), l);
+  const misto = lerSalvos(JSON.stringify([{ ...g1, cor: "dourado", abas: [...g1.abas, { url: "javascript:1" }] }, "lixo", null, { id: "s1" }]));
+  assert.equal(misto.length, 1);
+  assert.equal(misto[0].cor, "cinza");
+  assert.equal(misto[0].abas.length, 2);
+  assert.deepEqual(lerSalvos("{quebrado"), []);
+  assert.deepEqual(lerSalvos(null), []);
+});

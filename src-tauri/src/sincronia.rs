@@ -7,6 +7,7 @@
 // manda os dela (`sincronizar`) e junta os dos outros (src/sincronia.ts); as senhas ficam aqui
 // (senhas.rs), e o Rust junta. Cada lado guarda quando cada coisa mudou e o que foi apagado: em
 // cada item vale a mudanca mais nova.
+use crate::escuro::Ambiente;
 use std::{
     collections::HashMap,
     hash::{Hash, Hasher},
@@ -645,7 +646,7 @@ pub async fn abrir_sincronia(app: AppHandle) -> Result<(), String> {
         janela = janela.data_directory(p); // so no teste (NAVEGADOR_PERFIL)
     }
     janela
-        .browser_extensions_enabled(true) // igual as abas (mesma pasta do WebView2)
+        .ambiente() // igual as abas (mesma pasta do WebView2)
         .title("Sincronização")
         .theme(crate::tema_da_janela())
         .inner_size(640.0, 680.0)

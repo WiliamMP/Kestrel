@@ -45,6 +45,9 @@ export const ACOES = [
   { alvo: "favoritos", titulo: "Favoritos", detalhe: "Organizar: editar, pastas, importar e exportar" },
   { alvo: "downloads", titulo: "Downloads", detalhe: "" },
   { alvo: "senhas", titulo: "Senhas", detalhe: "Gerenciar senhas salvas, verificar e exportar" },
+  { alvo: "enderecos", titulo: "Endereços", detalhe: "Endereços que preenchem formulários inteiros" },
+  { alvo: "painel-lateral", titulo: "Painel lateral", detalhe: "Sites fixos na direita da janela (WhatsApp, música...)" },
+  { alvo: "instalar-app", titulo: "Instalar como aplicativo", detalhe: "O site ganha janela própria e atalho na área de trabalho e no menu Iniciar" },
   { alvo: "sincronia", titulo: "Sincronização", detalhe: "Favoritos, histórico, senhas e abas entre os seus computadores" },
   { alvo: "zoom+", titulo: "Aumentar o zoom", detalhe: "Ctrl +" },
   { alvo: "zoom-", titulo: "Diminuir o zoom", detalhe: "Ctrl -" },
@@ -56,6 +59,8 @@ export const ACOES = [
   { alvo: "atualizacao", titulo: "Procurar atualização", detalhe: "Baixa e instala a versão nova do navegador" },
   { alvo: "configuracoes", titulo: "Configurações", detalhe: "Pesquisa, abas e bloqueio de anúncios" },
   { alvo: "tarefas", titulo: "Gerenciador de tarefas", detalhe: "Memória e processador de cada aba e extensão" },
+  { alvo: "ler-depois", titulo: "Ler depois", detalhe: "Guarda a página na lista de leitura" },
+  { alvo: "lista-leitura", titulo: "Lista de leitura", detalhe: "As páginas guardadas para ler depois, no modo leitura" },
 ];
 
 /** "Copia a imagem (Ctrl+Shift+S)"; so o atalho quando nao ha texto */

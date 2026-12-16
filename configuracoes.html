@@ -34,6 +34,12 @@
           <p class="aviso" id="erro-padrao" role="alert" hidden></p>
         </div>
 
+        <div class="bloco" data-busca="aplicativos instalar atalho área de trabalho menu iniciar app pwa">
+          <h2>Aplicativos instalados</h2>
+          <ul class="grupo" id="aplicativos"></ul>
+          <p class="aviso" id="erro-aplicativos" role="alert" hidden></p>
+        </div>
+
         <div class="bloco" data-busca="iniciar sessão restaurar">
           <h2>Ao abrir o navegador</h2>
           <ul class="grupo" role="radiogroup" aria-label="Ao abrir o navegador">
@@ -82,7 +88,7 @@
         <svg class="icone-secao" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" /><path d="M8 2.4v11.2A5.6 5.6 0 0 0 8 2.4z" fill="currentColor" /></svg>
         <h1>Aparência</h1>
 
-        <div class="bloco" data-busca="modo escuro claro noturno dark">
+        <div class="bloco" data-busca="modo escuro claro noturno dark escurecer forcar">
           <h2>Cores</h2>
           <ul class="grupo">
             <li class="item">
@@ -92,6 +98,24 @@
             <li class="item">
               <label for="cor-do-site">Barra com a cor do site<small>A barra pega a cor do topo da página aberta. Desligado, fica sempre na cor do tema.</small></label>
               <input type="checkbox" role="switch" id="cor-do-site" />
+            </li>
+            <li class="item">
+              <label for="escurecer-sites">Escurecer os sites sem tema escuro<small>O Kestrel pinta de escuro os sites que só têm a versão clara. Fotos e vídeos ficam como são. Vale ao reabrir o Kestrel.</small></label>
+              <input type="checkbox" role="switch" id="escurecer-sites" />
+            </li>
+            <li class="item" id="reabrir-escuro" hidden>
+              <span>Falta reabrir o Kestrel<small>As abas voltam como estão</small></span>
+              <button type="button" id="reabrir-agora">Reabrir agora</button>
+            </li>
+          </ul>
+        </div>
+
+        <div class="bloco" data-busca="painel lateral sidebar whatsapp spotify música telegram sites fixos">
+          <h2>Painel lateral</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="painel-lateral">Mostrar o painel lateral<small>Uma coluna na direita da janela com sites fixos, como WhatsApp e Spotify: o site abre ao lado da página e continua aberto quando o painel fecha. O “+” da coluna adiciona sites.</small></label>
+              <input type="checkbox" role="switch" id="painel-lateral" />
             </li>
           </ul>
         </div>
@@ -261,9 +285,13 @@
           </ul>
         </div>
 
-        <div class="bloco" data-busca="preenchimento automático autofill endereço cep telefone">
+        <div class="bloco" data-busca="preenchimento automático autofill endereço endereços cep telefone">
           <h2>Formulários</h2>
           <ul class="grupo">
+            <li class="item">
+              <span class="texto">Endereços salvos<small>Nome, endereço, CEP e telefone juntos: num campo de endereço, escolha um e o Kestrel preenche o formulário inteiro</small></span>
+              <button type="button" class="botao" id="abrir-enderecos">Abrir</button>
+            </li>
             <li class="item">
               <label for="preencher">Preencher endereços e contatos<small>O que você digita em formulários de cadastro e de compra (nome, endereço, CEP, telefone, e-mail) fica guardado em cada espaço e aparece como sugestão nos próximos formulários. Abas anônimas não guardam. Para apagar, use “Dados de formulários” em Limpar dados de navegação.</small></label>
               <input type="checkbox" role="switch" id="preencher" />
@@ -302,7 +330,7 @@
         </div>
 
         <div class="bloco">
-          <h2 id="secao-importar">Importar do Chrome ou do Edge</h2>
+          <h2 id="secao-importar">Importar do Chrome, do Edge ou do Firefox</h2>
           <ul class="grupo">
             <li class="item">
               <label for="importar-perfil">Perfil<small>Só lê o outro navegador, sem mudar nada nele. Favoritos e endereços que já existem não se repetem.</small></label>

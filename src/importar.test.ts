@@ -7,7 +7,7 @@ test("pedido e resposta da importacao", () => {
   assert.deepEqual(I.lerPedidoImportar(I.gravarPedidoImportar({ acao: "perfis" })), { acao: "perfis" });
   const p = { acao: "importar", navegador: "edge", pasta: "Profile 1", favoritos: true, historico: false, senhas: true } as const;
   assert.deepEqual(I.lerPedidoImportar(I.gravarPedidoImportar(p)), p);
-  assert.equal(I.lerPedidoImportar('{"acao":"importar","navegador":"firefox","pasta":"x"}'), null);
+  assert.equal(I.lerPedidoImportar('{"acao":"importar","navegador":"opera","pasta":"x"}'), null);
   const perfil = { navegador: "chrome", nome_navegador: "Google Chrome", pasta: "Default", nome: "Eu", senhas: false } as const;
   assert.deepEqual(I.lerRespostaImportar(I.gravarRespostaImportar({ perfis: [perfil, { x: 1 } as never] })), { perfis: [perfil] });
   const r = { favoritos: 2, historico: 10, senhas: 0, senhasPresas: 1, erros: ["x"] };
@@ -30,4 +30,13 @@ test("historico importado junta sem dobrar", () => {
   assert.deepEqual(final, [e("https://a.com/", 5, 300, "A"), e("https://c.com/", 1, 200), e("https://b.com/", 9, 50, "B")]);
   assert.equal(entraram, 1);
   assert.deepEqual(H.juntar(final, novos), { lista: final, entraram: 0 });
+});
+
+test("importar do firefox: o pedido passa e a ajuda das senhas e a dele", async () => {
+  const { lerPedidoImportar, gravarPedidoImportar, ajudaSenhas } = await import("./importar.ts");
+  const p = { acao: "importar", navegador: "firefox", pasta: "Profiles/abc.default-release", favoritos: true, historico: true, senhas: false } as const;
+  assert.deepEqual(lerPedidoImportar(gravarPedidoImportar(p)), p);
+  assert.equal(lerPedidoImportar(gravarPedidoImportar({ ...p, navegador: "opera" as "firefox" })), null);
+  assert.match(ajudaSenhas("firefox"), /about:logins/);
+  assert.match(ajudaSenhas("chrome"), /chrome:\/\/password-manager/);
 });

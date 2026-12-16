@@ -83,3 +83,66 @@ export function restaurar(salvos: GrupoSalvo[] | undefined, novoId: () => string
     recolhido: s?.recolhido === true,
   }));
 }
+
+// ---------- Grupos salvos ----------
+// "Salvar e fechar o grupo" guarda o grupo com as abas e fecha; reabrir traz tudo de volta (so a
+// primeira aba carrega) e tira da lista. Ficam no localStorage da barra (todas as janelas veem).
+
+export const CHAVE_SALVOS = "grupos-salvos";
+const MAX_SALVOS = 50;
+const MAX_ABAS = 100;
+
+export type AbaGuardada = { url: string; titulo: string };
+export type GrupoGuardado = { id: string; nome: string; cor: Cor; espaco: string; abas: AbaGuardada[]; quando: number };
+
+const texto = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+/** Le a lista gravada; o que estiver estragado fica de fora */
+export function lerSalvos(gravado: string | null): GrupoGuardado[] {
+  let v: unknown;
+  try {
+    v = JSON.parse(gravado ?? "[]");
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(v)) return [];
+  const vistos = new Set<string>();
+  return v.flatMap((g): GrupoGuardado[] => {
+    if (!g || typeof g !== "object") return [];
+    const o = g as Record<string, unknown>;
+    const id = texto(o.id, 60);
+    if (!id || vistos.has(id)) return [];
+    const abas = (Array.isArray(o.abas) ? o.abas : [])
+      .flatMap((a): AbaGuardada[] => {
+        const url = texto(a?.url, 4000);
+        return /^(https?|file|tauri):|^http:\/\/(tauri\.)?localhost/i.test(url) ? [{ url, titulo: texto(a?.titulo, 300) }] : [];
+      })
+      .slice(0, MAX_ABAS);
+    if (!abas.length) return [];
+    vistos.add(id);
+    return [{
+      id,
+      nome: texto(o.nome, 40),
+      cor: typeof o.cor === "string" && Object.hasOwn(CORES, o.cor) ? (o.cor as Cor) : "cinza",
+      espaco: texto(o.espaco, 40),
+      abas,
+      quando: typeof o.quando === "number" && Number.isFinite(o.quando) ? o.quando : 0,
+    }];
+  }).slice(0, MAX_SALVOS);
+}
+
+/** Guarda o grupo (o mais novo primeiro). Sem abas que valham, nao guarda. */
+export function guardar(lista: GrupoGuardado[], g: GrupoGuardado): GrupoGuardado[] {
+  const [novo] = lerSalvos(JSON.stringify([g]));
+  if (!novo) return lista;
+  return [novo, ...lista.filter((x) => x.id !== novo.id)].slice(0, MAX_SALVOS);
+}
+
+export const tirarSalvo = (lista: GrupoGuardado[], id: string) => lista.filter((g) => g.id !== id);
+
+/** Nome para mostrar: o dado pela pessoa ou, sem ele, o titulo da primeira aba */
+export function nomeDoSalvo(g: GrupoGuardado): string {
+  if (g.nome.trim()) return g.nome.trim();
+  const t = g.abas[0]?.titulo.trim() || g.abas[0]?.url || "";
+  return g.abas.length > 1 ? `${t} e mais ${g.abas.length - 1}` : t;
+}

@@ -9,6 +9,7 @@
 // "Apagar cookies ao fechar" (Configuracoes): ao fechar a ultima janela ela some na hora, os
 // cookies de todos os espacos saem (menos os dos sites que a pessoa manteve) e o navegador
 // fecha. Se o navegador cair antes, a marca no disco faz limpar ao abrir.
+use crate::escuro::Ambiente;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     mpsc, Arc, Mutex,
@@ -96,7 +97,7 @@ pub fn webview_do_espaco(app: &AppHandle, espaco: &str) -> Result<Webview, Strin
     let janela = janelas::principal(app).ok_or("janela principal nao existe")?;
     let label = format!("limpeza-{}", CONTADOR.fetch_add(1, Ordering::Relaxed));
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External("about:blank".parse().unwrap()))
-        .browser_extensions_enabled(true); // igual as abas: mesmas opcoes na mesma pasta
+        .ambiente(); // igual as abas: mesmas opcoes na mesma pasta
     if let Some(p) = crate::pasta_do_espaco(app, espaco)? {
         builder = builder.data_directory(p);
     }

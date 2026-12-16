@@ -2,6 +2,7 @@
 // uma webview por cima das abas, no perfil do espaco da aba ativa (cada espaco tem a sua copia
 // da extensao, com o seu login). Nasce pequena e cresce ate o tamanho do conteudo (no maximo
 // 800x600, o limite do Chrome); fecha quando perde o foco. Cada abertura carrega de novo.
+use crate::escuro::Ambiente;
 use std::{
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -108,7 +109,7 @@ pub async fn abrir_painel(
     let label = format!("{PREFIXO}{}", CONTADOR.fetch_add(1, Ordering::Relaxed));
     let pagina = aba.and_then(|a| app.get_webview(&a)).and_then(|w| w.url().ok());
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(endereco))
-        .browser_extensions_enabled(true) // igual as abas (mesma pasta do WebView2)
+        .ambiente() // igual as abas (mesma pasta do WebView2)
         .background_color(tauri::webview::Color(255, 255, 255, 255));
     if let Some(p) = pagina {
         builder = builder.initialization_script(script_aba_ativa(p.as_str(), titulo.as_deref().unwrap_or("")));

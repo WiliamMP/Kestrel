@@ -1,0 +1,63 @@
+/* Por cima do pagina-senhas.css: a linha do endereco tem duas linhas de texto e o formulario e
+   uma grade */
+
+.enderecos {
+  max-width: 860px;
+}
+
+.enderecos .item {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.endereco-texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.endereco-texto > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.endereco-titulo {
+  font-weight: 500;
+}
+.endereco-detalhe,
+.endereco-contato {
+  color: var(--texto-fraco);
+  font-size: 13px;
+}
+
+.enderecos .edicao {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 10px 8px;
+  padding: 10px 0;
+}
+.enderecos .edicao label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--texto-fraco);
+  min-width: 0;
+}
+.enderecos .edicao input {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+/* O anel de foco fica so no campo, nao no rotulo em volta */
+.enderecos .edicao label:focus-within {
+  outline: none;
+}
+.enderecos .edicao .botoes {
+  grid-column: 1 / -1;
+}
+.enderecos .edicao .botoes {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

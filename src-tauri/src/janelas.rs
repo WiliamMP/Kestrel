@@ -4,6 +4,7 @@
 // (a pagina nao recarrega: a webview muda de janela). Solta sobre a barra de outra janela, a aba
 // entra nela. A barra da janela mais antiga e a principal: cuida do que vale para o navegador
 // todo (pedidos das paginas do app, sincronizacao, atualizacao).
+use crate::escuro::Ambiente;
 use std::{
     collections::HashMap,
     sync::{
@@ -91,11 +92,16 @@ pub struct Layout {
     pub tela_cheia: bool,
     /// So fica guardada enquanto uma das duas e a aba ativa (as duas estao na tela)
     pub divisao: Option<Divisao>,
+    /// Painel lateral (lateral.rs): largura da coluna de icones mais a do painel aberto, a
+    /// largura do painel (0 = fechado) e o site aberto nele
+    pub direita: u32,
+    pub painel: u32,
+    pub site: Option<String>,
 }
 
 impl Default for Layout {
     fn default() -> Self {
-        Layout { topo: ALTURA_BARRA, lateral: 0, extra: 0, tela_cheia: false, divisao: None }
+        Layout { topo: ALTURA_BARRA, lateral: 0, extra: 0, tela_cheia: false, divisao: None, direita: 0, painel: 0, site: None }
     }
 }
 
@@ -211,7 +217,7 @@ pub fn criar(
     }
     let mut b = WebviewBuilder::new(barra(rotulo), WebviewUrl::App("index.html".into()))
         .transparent(true)
-        .browser_extensions_enabled(true); // igual as abas (mesma pasta do WebView2)
+        .ambiente(); // igual as abas (mesma pasta do WebView2)
     if crate::eh_anonima() {
         b = b.initialization_script("window.navegadorAnonima = true;");
     }

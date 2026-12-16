@@ -2077,6 +2077,7 @@ dependencies = [
  "flate2",
  "png 0.17.16",
  "qrcodegen",
+ "regex",
  "reqwest",
  "ring",
  "rustls",

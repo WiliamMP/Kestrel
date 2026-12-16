@@ -4,6 +4,7 @@
 // - a aba (site) so recebe a senha da propria origem, ao clicar em preencher;
 // - a barra recebe usuario e site, nunca a senha;
 // - a janela "Senhas" lista sem senha; mostrar/copiar pede o Windows Hello.
+use crate::escuro::Ambiente;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
@@ -138,6 +139,14 @@ pub struct EstadoPopup {
     contas: Vec<Resumo>,
     /// Campo de cadastro (senha nova): a senha forte que a lista oferece
     sugestao: Option<String>,
+    /// Campo de endereco (enderecos.rs): a lista mostra os enderecos salvos em vez das contas
+    enderecos: Vec<crate::enderecos::Resumo>,
+}
+
+impl EstadoPopup {
+    pub fn de_enderecos(aba: &str, enderecos: Vec<crate::enderecos::Resumo>) -> Self {
+        EstadoPopup { aba: aba.into(), enderecos, ..Default::default() }
+    }
 }
 
 /// Campo de login que a pagina avisou (px CSS da pagina, relativos a area visivel)
@@ -215,7 +224,8 @@ pub fn posicao_popup(c: &Campo, escala: f64, area: (f64, f64, f64, f64), linhas:
         return None; // a pagina manda o que quiser: numero estranho nao vira janela
     }
     let k = c.dpr / escala; // px CSS da pagina (com zoom) -> px logicos da janela
-    let altura = 8.0 + 40.0 * linhas.clamp(1, 5) as f64 + 37.0;
+    // Lista (4 + 40 por linha + 4), botao (36 + 1 da linha) e a borda da janela (1 em cima e 1 embaixo)
+    let altura = 8.0 + 40.0 * linhas.clamp(1, 5) as f64 + 37.0 + 2.0;
     let (ax, topo, aw, ah) = area;
     let largura = (c.w * k).max(280.0).min(aw);
     let x = ax + (c.x * k).clamp(0.0, (aw - largura).max(0.0));
@@ -671,7 +681,7 @@ pub fn abrir(dados: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
-fn arquivo(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn arquivo(app: &AppHandle) -> Result<PathBuf, String> {
     // So no build de teste: cofre separado, para testar sem tocar no cofre de verdade
     #[cfg(debug_assertions)]
     if let Some(p) = std::env::var_os("NAVEGADOR_COFRE") {
@@ -685,7 +695,7 @@ fn arquivo_apagadas(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(arquivo(app)?.with_extension("apagadas"))
 }
 
-fn gravar_cifrado(caminho: &std::path::Path, json: &[u8]) -> Result<(), String> {
+pub(crate) fn gravar_cifrado(caminho: &std::path::Path, json: &[u8]) -> Result<(), String> {
     let cifrado = proteger(json)?;
     let temporario = caminho.with_extension("tmp");
     std::fs::write(&temporario, cifrado).map_err(|e| e.to_string())?;
@@ -1033,17 +1043,15 @@ fn confirmar_login(pendentes: &mut HashMap<String, Pendente>, aba: &str, agora: 
 }
 
 /// A pagina avisou que o usuario clicou num campo de login (Some) ou saiu dele (None).
-fn campo(app: &AppHandle, aba_id: &str, fonte: &str, campo: Option<Campo>) {
-    let Some(c) = campo else {
-        if !app.state::<Cofre>().lista_com_foco.load(Ordering::Relaxed) {
-            esconder_popup(app);
-        }
-        return;
-    };
-    // So a aba visivel, e nunca com video em tela cheia
-    if janelas::em_tela_cheia(app, aba_id) || app.state::<Estado>().escondidas.lock().unwrap().contains_key(aba_id) {
-        return;
+/// O campo da pagina perdeu o foco: a lista some, menos se o foco foi para ela (seta para baixo)
+pub fn campo_saiu(app: &AppHandle) {
+    if !app.state::<Cofre>().lista_com_foco.load(Ordering::Relaxed) {
+        esconder_popup(app);
     }
+}
+
+fn campo(app: &AppHandle, aba_id: &str, fonte: &str, campo: Option<Campo>) {
+    let Some(c) = campo else { return campo_saiu(app) };
     let Some(origem) = origem_de(fonte) else { return };
     // Campo de senha de cadastro: a lista oferece uma senha forte (a mesma ate a aba usar)
     let (contas, sugestao) = if c.novo {
@@ -1064,11 +1072,23 @@ fn campo(app: &AppHandle, aba_id: &str, fonte: &str, campo: Option<Campo>) {
         }
         (contas, None)
     };
+    mostrar_lista(app, aba_id, &c, EstadoPopup { aba: aba_id.into(), contas, sugestao, enderecos: Vec::new() });
+}
+
+/// Mostra a lista embaixo do campo (contas, senha sugerida ou enderecos)
+pub fn mostrar_lista(app: &AppHandle, aba_id: &str, c: &Campo, estado: EstadoPopup) {
+    // So a aba visivel, e nunca com video em tela cheia
+    if janelas::em_tela_cheia(app, aba_id) || app.state::<Estado>().escondidas.lock().unwrap().contains_key(aba_id) {
+        return;
+    }
     let Some(janela) = janelas::janela_da_aba(app, aba_id) else { return };
     let (p, t) = area_da_aba(&janela, aba_id);
     let escala = janela.scale_factor().unwrap_or(1.0);
-    let Some((x, y, l, h)) = posicao_popup(&c, escala, (p.x, p.y, t.width, t.height), contas.len().max(1)) else { return };
-    let estado = EstadoPopup { aba: aba_id.into(), contas, sugestao };
+    let linhas = if estado.sugestao.is_some() { 1 } else { estado.contas.len() + estado.enderecos.len() };
+    let Some((x, y, l, h)) = posicao_popup(c, escala, (p.x, p.y, t.width, t.height), linhas.max(1)) else { return };
+    // Endereco e mais largo: o detalhe tem rua, bairro, cidade e CEP
+    let l = if estado.enderecos.is_empty() { l } else { l.max(360.0).min(t.width) };
+    let x = x.min(p.x + (t.width - l).max(0.0));
     *app.state::<Cofre>().popup.lock().unwrap() = estado.clone();
     // Criar webview dentro de um evento do WebView2 trava: vai para fora dele
     let app = app.clone();
@@ -1085,7 +1105,10 @@ fn campo(app: &AppHandle, aba_id: &str, fonte: &str, campo: Option<Campo>) {
                 {
                     let b = WebviewBuilder::new(POPUP, WebviewUrl::App("popup-senha.html".into()))
                         .background_color(tauri::webview::Color(41, 42, 45, 255))
-                        .browser_extensions_enabled(true); // igual as abas (mesma pasta do WebView2)
+                        // Sem foco: criada com foco, o campo da pagina perdia o foco e pedia para
+                        // fechar a lista na primeira vez que ela aparecia
+                        .focused(false)
+                        .ambiente(); // igual as abas (mesma pasta do WebView2)
                     match crate::pasta_do_espaco(&app, crate::ESPACO_PADRAO) {
                         Ok(Some(p)) => b.data_directory(p), // so no teste (NAVEGADOR_PERFIL)
                         _ => b,
@@ -1300,7 +1323,7 @@ pub async fn abrir_senhas(app: AppHandle) -> Result<(), String> {
         janela = janela.data_directory(p); // so no teste (NAVEGADOR_PERFIL)
     }
     janela
-        .browser_extensions_enabled(true) // igual as abas (mesma pasta do WebView2)
+        .ambiente() // igual as abas (mesma pasta do WebView2)
         .title("Senhas")
         .theme(crate::tema_da_janela())
         .inner_size(860.0, 620.0)
@@ -1577,11 +1600,11 @@ mod testes {
     fn popup() {
         let c = |x, y, w, h, dpr| Campo { x, y, w, h, dpr, novo: false, max: 0 };
         // embaixo do campo; zoom 125% na pagina com tela em 100% (px CSS * 1,25)
-        assert_eq!(posicao_popup(&c(100.0, 200.0, 300.0, 30.0, 1.25), 1.0, (0.0, 82.0, 1280.0, 718.0), 1), Some((125.0, 371.5, 375.0, 85.0)));
+        assert_eq!(posicao_popup(&c(100.0, 200.0, 300.0, 30.0, 1.25), 1.0, (0.0, 82.0, 1280.0, 718.0), 1), Some((125.0, 371.5, 375.0, 87.0)));
         // campo estreito: a lista tem 280 de largura; encostado na direita nao sai da janela
         assert_eq!(posicao_popup(&c(1200.0, 10.0, 50.0, 20.0, 1.0), 1.0, (0.0, 82.0, 1280.0, 718.0), 2).map(|p| (p.0, p.2)), Some((1000.0, 280.0)));
         // nao cabe embaixo: vai para cima do campo
-        assert_eq!(posicao_popup(&c(0.0, 680.0, 300.0, 30.0, 1.0), 1.0, (0.0, 82.0, 1280.0, 718.0), 1).map(|p| p.1), Some(675.0));
+        assert_eq!(posicao_popup(&c(0.0, 680.0, 300.0, 30.0, 1.0), 1.0, (0.0, 82.0, 1280.0, 718.0), 1).map(|p| p.1), Some(673.0));
         // lixo da pagina
         // Na metade direita da tela dividida: a lista anda junto com a aba e nao passa dela
         assert_eq!(posicao_popup(&c(100.0, 200.0, 300.0, 30.0, 1.0), 1.0, (641.0, 82.0, 639.0, 718.0), 1).map(|p| (p.0, p.2)), Some((741.0, 300.0)));

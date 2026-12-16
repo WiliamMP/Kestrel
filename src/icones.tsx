@@ -105,6 +105,20 @@ export const Chave = () => (
     <path d="m7.7 8.3 6-6M11.5 4.5l1.8 1.8M9.8 6.2l1.4 1.4" />
   </svg>
 );
+/** Endereco (alfinete de mapa) */
+export const Local = () => (
+  <svg {...svg} width={15} height={15} strokeWidth={1.4}>
+    <path d="M8 14.2s-4.6-4.3-4.6-7.6a4.6 4.6 0 0 1 9.2 0c0 3.3-4.6 7.6-4.6 7.6Z" />
+    <circle cx="8" cy="6.6" r="1.6" />
+  </svg>
+);
+/** Instalar como aplicativo: janela com uma seta para dentro */
+export const Instalar = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.4}>
+    <path d="M6 2.8H3.8a2 2 0 0 0-2 2v6.4a2 2 0 0 0 2 2h8.4a2 2 0 0 0 2-2V9" />
+    <path d="M12 1.8v6M9.6 5.6 12 8l2.4-2.4" />
+  </svg>
+);
 export const Estrela = () => (
   <svg {...svg}><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6L8 1.8Z" /></svg>
 );

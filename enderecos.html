@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Endereços</title>
+    <link rel="stylesheet" href="/src/pagina-historico.css" />
+    <link rel="stylesheet" href="/src/controles.css" />
+    <link rel="stylesheet" href="/src/pagina-senhas.css" />
+    <link rel="stylesheet" href="/src/pagina-enderecos.css" />
+  </head>
+  <body>
+    <main class="senhas enderecos">
+      <header>
+        <h1>Endereços</h1>
+        <input id="filtro" type="search" placeholder="Pesquisar endereços" spellcheck="false" />
+        <button id="adicionar" type="button">Adicionar</button>
+      </header>
+      <p class="dica">
+        Clique num campo de endereço de um site (CEP, rua, número...) e escolha um endereço: o Kestrel preenche o formulário
+        inteiro. Quando você envia um endereço novo num site, o Kestrel pergunta se salva. Ficam cifrados neste computador e
+        não vão na sincronização.
+      </p>
+      <p id="aviso" class="aviso" hidden></p>
+      <div id="lista"></div>
+    </main>
+    <script type="module" src="/src/pagina-enderecos.ts"></script>
+  </body>
+</html>

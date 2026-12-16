@@ -9,6 +9,9 @@ import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
 import * as L from "./limpeza.ts";
 import * as Le from "./leitura.ts";
+import * as Ld from "./ler-depois.ts";
+import * as Pl from "./painel-lateral.ts";
+import * as Ap from "./aplicativos.ts";
 import * as Pm from "./permissoes.ts";
 import * as Im from "./importar.ts";
 import * as B from "./downloads.ts";
@@ -107,10 +110,19 @@ type Menu = {
   qr?: boolean;
   /** Lista das abas e janelas fechadas (menu de tres pontos) */
   fechadas?: boolean;
+  /** Grupos salvos (menu de tres pontos) */
+  salvos?: boolean;
+  /** Lista de leitura (menu de tres pontos) */
+  paraLer?: boolean;
+  /** Recado curto (some sozinho): "Na lista de leitura" */
+  recado?: string;
   /** Traducao do texto selecionado (botao direito); `texto` null = esperando o tradutor */
   traducao?: { original: string; texto: string | null; idioma?: string };
   /** Painel da traducao da pagina (selo da barra): original, sempre traduzir, nunca neste site */
   traduzirPagina?: boolean;
+  /** Painel lateral: botao direito num site da coluna, ou o "+" (adicionar site) */
+  painelSite?: string;
+  painelAdicionar?: boolean;
 };
 /** Item do menu do botao direito que o WebView2 mostraria (menu_pagina.rs) */
 type ItemNativo = { id: number; nome: string; rotulo: string; atalho: string; tipo: "comando" | "marcar" | "separador" | "sub"; ativo: boolean; marcado: boolean; filhos: ItemNativo[] };
@@ -154,6 +166,10 @@ type Sugestao = { tipo: "ir" | "busca" | "historico" | "favorito" | "aba"; url: 
 type ContaSite = { id: string; origem: string; usuario: string };
 /** `salva`: senha forte usada no cadastro, ja salva (a barra so avisa) */
 type PedidoSalvar = { id: string; origem: string; usuario: string; atualizar: boolean; salva?: boolean };
+/** Endereco enviado num formulario que ainda nao esta salvo (enderecos.rs) */
+type PedidoEndereco = { id: string; texto: string };
+/** Instalar o site da aba como aplicativo (aplicativos.rs): nome editavel, depois o resultado */
+type PedidoApp = { id: string; url: string; titulo: string; estado: "nome" | "instalando" | "feito"; appId?: string; erro?: string };
 /** Resposta do capturar_pagina (captura.rs) */
 type Captura = { caminho: string; largura: number; altura: number; cortada: boolean; copiada: boolean };
 /** Captura de uma area: a parte visivel da aba congelada (captura.rs: congelar_aba) e onde a aba
@@ -446,6 +462,16 @@ async function atenderImportacao(p: Im.PedidoImportar | null) {
 }
 
 /** Pedido da pagina de Configuracoes (permissoes.ts): lista o que cada espaco guardou e redefine */
+/** Pedido da pagina de Configuracoes (aplicativos.ts): abrir ou remover um site instalado */
+async function atenderApps(p: Ap.PedidoApps | null) {
+  if (!p) return;
+  let erro: string | undefined;
+  if (p.acao === "abrir") await invoke("abrir_app", { id: p.id }).catch((e) => (erro = String(e)));
+  if (p.acao === "remover") await invoke("remover_app", { id: p.id }).catch((e) => (erro = String(e)));
+  const lista = await invoke<Ap.Aplicativo[]>("listar_apps").catch(() => []);
+  localStorage.setItem(Ap.LISTA_APPS, Ap.gravarListaApps({ lista, erro }));
+}
+
 async function atenderPermissoes(p: Pm.PedidoLista | null) {
   if (!p) return;
   const espacos = E.ler(localStorage.getItem(CHAVE_ESPACOS)).map((e) => e.id);
@@ -487,6 +513,8 @@ export default function App() {
   const [contas, setContas] = useState<ContaSite[]>([]);
   const [menuSenhas, setMenuSenhas] = useState(false);
   const [pedido, setPedido] = useState<PedidoSalvar | null>(null);
+  const [pedidoEndereco, setPedidoEndereco] = useState<PedidoEndereco | null>(null);
+  const [pedidoApp, setPedidoApp] = useState<PedidoApp | null>(null);
   const [abasRemotas, setAbasRemotas] = useState<S.AbasDeOutro[]>([]);
   /** Pede uma rodada de sincronizacao logo (a barra mudou os favoritos ela mesma) */
   const sincronizarEmBreve = useRef<() => void>(() => {});
@@ -557,6 +585,18 @@ export default function App() {
   useLayoutEffect(() => void document.documentElement.classList.toggle("escuro", sistemaEscuro || ANONIMA), [sistemaEscuro]);
   const divisoriaPendente = useRef<number | null>(null);
   const [todosGrupos, setGrupos] = useState<G.Grupo[]>([]);
+  /** Grupos salvos e fechados ("Salvar e fechar o grupo"); a janela anonima nao usa */
+  const [salvos, setSalvos] = useState(() => (ANONIMA ? [] : G.lerSalvos(localStorage.getItem(G.CHAVE_SALVOS))));
+  // Painel lateral (lateral.rs): os sites fixados valem para todas as janelas; o aberto e desta
+  const [sitesPainel, setSitesPainel] = useState(() => (ANONIMA ? [] : Pl.ler(localStorage.getItem(Pl.CHAVE))));
+  const [siteAberto, setSiteAberto] = useState<string | null>(null);
+  const [larguraPainel, setLarguraPainel] = useState(() => Number(localStorage.getItem(Pl.CHAVE_LARGURA)) || Pl.LARGURA_PADRAO);
+  /** Titulo e icone que o site do painel mostrou */
+  const [infoPainel, setInfoPainel] = useState<Record<string, { titulo?: string; favicon?: string }>>({});
+  /** Lista de leitura ("Ler depois"); a janela anonima nao usa */
+  const [paraLer, setParaLer] = useState(() => (ANONIMA ? [] : Ld.ler(localStorage.getItem(Ld.CHAVE))));
+  /** Abas abertas pela lista: entram no modo leitura quando a pagina mostra que tem artigo */
+  const lerAoAbrir = useRef(new Map<string, { url: string; quando: number }>());
   // Grupo sem aba (fechou ou tirou a ultima) some; nao apaga do estado para nao brigar com a restauracao
   const grupos = G.semVazios(todosGrupos, abas);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -654,6 +694,14 @@ export default function App() {
   // QR code do endereco (qr.rs), gerado quando o painel do site pede
   const [qr, setQr] = useState<{ url: string; svg: string } | null>(null);
   useEffect(() => void invoke("definir_tema", { tema: config.tema }), [config.tema]);
+  // Escurecer os sites: o Rust guarda para a proxima abertura e diz se ainda falta reabrir
+  useEffect(() => {
+    if (ANONIMA) return;
+    invoke<boolean>("escurecer_sites", { ligado: config.escurecerSites }).then(
+      (falta) => localStorage.setItem(C.CHAVE_REABRIR, falta ? "1" : "0"),
+      (e) => console.warn("escurecer:", e),
+    );
+  }, [config.escurecerSites]);
   // A foto nunca fica presa: pagina lenta ou que nao termina de carregar
   useEffect(() => {
     if (!foto || foto.saindo) return;
@@ -1278,6 +1326,15 @@ export default function App() {
         const r = botaoMenu.current?.getBoundingClientRect();
         return r && setMenu({ x: r.right - 240, y: r.bottom, fechadas: true });
       }
+      case "painel-lateral": return !ANONIMA && gravarConfig({ painelLateral: !config.painelLateral });
+      case "lista-leitura": {
+        const r = botaoMenu.current?.getBoundingClientRect();
+        return !ANONIMA && r && setMenu({ x: r.right - 240, y: r.bottom, paraLer: true });
+      }
+      case "ler-depois": {
+        const a = estado.current.abas.find((x) => x.id === id);
+        return a && !a.anonima && lerDepois(exibir(a.url) ?? "", a.titulo);
+      }
       case "downloads": return abrirDownloads();
       case "aba-anonima": return abrirAba(URL_NOVA_ABA, true, undefined, undefined, true);
       case "janela-anonima": return invoke("janela_anonima");
@@ -1289,6 +1346,8 @@ export default function App() {
       case "paleta": return abrirPaleta();
       case "buscar-abas": return buscarAbas();
       case "senhas": return invoke("abrir_senhas");
+      case "enderecos": return invoke("abrir_enderecos");
+      case "instalar-app": return ANONIMA ? undefined : prepararApp(id);
       case "sincronia": return ANONIMA ? undefined : invoke("abrir_sincronia");
       case "proxima-aba": return trocar(1);
       case "ir-ultima-aba": return irParaPosicao(Infinity);
@@ -1448,6 +1507,75 @@ export default function App() {
     for (const a of estado.current.abas.filter((x) => x.grupo === id)) await fechar(a.id);
   }
 
+  const gravarSalvos = (lista: G.GrupoGuardado[]) => {
+    localStorage.setItem(G.CHAVE_SALVOS, JSON.stringify(lista));
+    setSalvos(lista);
+  };
+
+  /** Guarda o grupo com as abas (menos as anonimas) e fecha. As abas nao entram no Ctrl+Shift+T:
+   *  voltam com o grupo. Grupo com todas as abas da janela: fica uma aba nova (a janela nao fecha). */
+  async function salvarEFecharGrupo(id: string) {
+    setMenu(null);
+    const g = grupoDe(id);
+    const dele = estado.current.abas.filter((a) => a.grupo === id);
+    const guardadas = dele.filter((a) => !a.anonima).map((a) => ({ url: a.url, titulo: a.titulo }));
+    if (ANONIMA || !g || !guardadas.length) return;
+    const agora = Date.now();
+    const lista = G.lerSalvos(localStorage.getItem(G.CHAVE_SALVOS));
+    const nova = G.guardar(lista, { id: `salvo-${agora.toString(36)}`, nome: g.nome, cor: g.cor, espaco: dele[0].espaco, abas: guardadas, quando: agora });
+    if (nova === lista) return;
+    gravarSalvos(nova);
+    if (estado.current.abas.every((a) => a.grupo === id)) await abrirAba(URL_NOVA_ABA);
+    for (const a of dele) await fechar(a.id, false);
+  }
+
+  /** Muda a lista de leitura a partir do gravado (outra janela pode ter mudado) */
+  const gravarParaLer = (mudar: (l: Ld.ParaLer[]) => Ld.ParaLer[]) => {
+    const l = mudar(Ld.ler(localStorage.getItem(Ld.CHAVE)));
+    localStorage.setItem(Ld.CHAVE, JSON.stringify(l));
+    setParaLer(l);
+  };
+
+  /** "Ler depois": poe na lista e avisa embaixo do botao de menu */
+  function lerDepois(url: string, titulo: string) {
+    if (ANONIMA || !/^https?:/i.test(url)) return;
+    gravarParaLer((l) => Ld.adicionar(l, url, titulo, Date.now()));
+    const r = botaoMenu.current?.getBoundingClientRect();
+    const recado = "Na lista de leitura";
+    if (r) setMenu({ x: r.right - 240, y: r.bottom, recado });
+    setTimeout(() => setMenu((m) => (m?.recado === recado ? null : m)), 2500);
+  }
+
+  /** Pagina da lista numa aba nova, marcada como lida; com artigo, ja no modo leitura */
+  async function abrirParaLer(p: Ld.ParaLer) {
+    setMenu(null);
+    gravarParaLer((l) => Ld.marcarLida(l, p.url));
+    const aba = novaAba(p.url, { titulo: p.titulo || H.urlCurta(p.url), espaco: espacoDaAtiva() });
+    lerAoAbrir.current.set(aba.id, { url: p.url, quando: Date.now() });
+    estado.current.abas = G.juntar([...estado.current.abas, aba]);
+    setAbas((lista) => G.juntar([...lista, aba]));
+    await invoke("nova_aba", { id: aba.id, url: p.url, espaco: aba.espaco, anonima: false });
+    await ativar(aba.id, true);
+  }
+
+  /** Grupo salvo volta no fim da janela, com o nome e a cor: so a primeira aba carrega (as
+   *  outras quando forem clicadas). Sai da lista; fechar de novo pelo menu do grupo guarda outra vez. */
+  async function abrirGrupoSalvo(s: G.GrupoGuardado) {
+    setMenu(null);
+    gravarSalvos(G.tirarSalvo(G.lerSalvos(localStorage.getItem(G.CHAVE_SALVOS)), s.id));
+    const { abas, espacos } = estado.current;
+    const espaco = espacos.some((e) => e.id === s.espaco) ? s.espaco : E.PADRAO.id;
+    const g: G.Grupo = { id: `grupo-${proximoNumero()}`, nome: s.nome, cor: s.cor, recolhido: false };
+    setGrupos((gs) => [...gs, g]);
+    const novas = s.abas.map((a) =>
+      novaAba(a.url, { titulo: a.titulo || H.urlCurta(a.url), carregando: false, dormindo: true, criada: false, grupo: g.id, espaco }),
+    );
+    const lista = G.juntar([...abas, ...novas]);
+    estado.current.abas = lista;
+    setAbas(lista);
+    await ativar(novas[0].id);
+  }
+
   /** Abas que "Fechar outras abas" ou "Fechar as abas à direita" fecham: do mesmo espaco, menos
    *  as fixadas (como no Chrome) */
   function abasParaFechar(id: string, quais: "outras" | "depois"): Aba[] {
@@ -1530,6 +1658,14 @@ export default function App() {
         // Voltou a carregar: o aviso de pagina caida sai
         if (m.travou === undefined && (m.carregando || m.url !== undefined)) m.travou = undefined;
         mudar(payload.id, m);
+        // Aberta pela lista de leitura: com artigo, entra no modo leitura (se ainda e a aba da vez
+        // e nao foi para outro site)
+        const pedidoLer = lerAoAbrir.current.get(payload.id);
+        if (pedidoLer && payload.url && Si.hostDoSite(payload.url) !== Si.hostDoSite(pedidoLer.url)) lerAoAbrir.current.delete(payload.id);
+        else if (pedidoLer && payload.legivel) {
+          lerAoAbrir.current.delete(payload.id);
+          if (Date.now() - pedidoLer.quando < 60_000 && estado.current.ativa === payload.id) executar("leitura", payload.id);
+        }
       }),
       // Tema e letra do modo leitura: valem para a proxima vez (leitura.js)
       listen<Le.PrefLeitura>("leitura-pref", ({ payload }) => {
@@ -1600,6 +1736,19 @@ export default function App() {
           setBusca((b) => ({ ...b, atual: payload.atual, total: payload.total }));
       }),
       listen<PedidoSalvar>("senha-capturada", ({ payload }) => setPedido(payload)),
+      listen<PedidoEndereco>("endereco-capturado", ({ payload }) => setPedidoEndereco(payload)),
+      listen<{ site: string; titulo?: string | null; favicon?: string | null }>("painel-lateral", ({ payload: p }) => {
+        setInfoPainel((m) => ({ ...m, [p.site]: { ...m[p.site], ...(p.titulo ? { titulo: p.titulo } : {}), ...(p.favicon ? { favicon: p.favicon } : {}) } }));
+        // O icone fica para o site, como o das abas (a coluna mostra na proxima vez que abrir)
+        if (p.favicon) {
+          const antes = Fi.ler(localStorage.getItem(Fi.CHAVE_FAVICONS));
+          const depois = Fi.guardar(antes, p.site, p.favicon);
+          if (depois !== antes) {
+            localStorage.setItem(Fi.CHAVE_FAVICONS, JSON.stringify(depois));
+            setFavicons(depois);
+          }
+        }
+      }),
       listen<Pm.PedidoPermissao>("permissao", ({ payload }) => {
         if (Pm.ehTipo(payload.tipo)) setPermissoes((l) => [...l, payload]);
       }),
@@ -1646,6 +1795,7 @@ export default function App() {
       else if (e.key === CHAVE_BARRA_FAVORITOS) setBarraFav(e.newValue === "1");
       else if (e.key === CHAVE_RECOLHIDA) setRecolhida(e.newValue === "1");
       else if (e.key === C.PEDIDO_SENHAS && e.newValue && atende) invoke("abrir_senhas");
+      else if (e.key === C.PEDIDO_ENDERECOS && e.newValue && atende) invoke("abrir_enderecos");
       else if (e.key === Fi.CHAVE_FAVICONS) setFavicons(Fi.ler(e.newValue));
       // Zoom de um site mudou noutra janela: as abas dele aqui acompanham
       else if (e.key === Z.CHAVE_ZOOM && !ANONIMA) {
@@ -1654,6 +1804,9 @@ export default function App() {
           if (a.criada && !a.anonima) aplicarZoom(a.id, Z.zoomDoSite(zooms, enderecoDaAba.current.get(a.id) ?? a.url, zoomPadrao.current));
       }
       else if (e.key === CHAVE_ESPACOS && !ANONIMA) setEspacos(E.ler(e.newValue));
+      else if (e.key === G.CHAVE_SALVOS && !ANONIMA) setSalvos(G.lerSalvos(e.newValue));
+      else if (e.key === Pl.CHAVE && !ANONIMA) setSitesPainel(Pl.ler(e.newValue));
+      else if (e.key === Ld.CHAVE && !ANONIMA) setParaLer(Ld.ler(e.newValue));
       // Lista de downloads limpa noutra janela (as outras recebem os mesmos downloads)
       else if (e.key === B.CHAVE && !ANONIMA) {
         const ficam = new Set(B.ler(e.newValue).map((d) => d.id));
@@ -1664,6 +1817,8 @@ export default function App() {
       } else if (e.key === S.CHAVE_ABAS && !ehPrincipal.current) setAbasRemotas(S.lerAbasDeOutros());
       else if (e.key === X.PEDIDO && atende) atenderExtensoes(X.lerPedido(e.newValue)).then(setExtensoes);
       else if (e.key === P.PEDIDO_PADRAO && atende) atenderPadrao(P.lerPedidoPadrao(e.newValue));
+      else if (e.key === Ap.PEDIDO_APPS && atende) atenderApps(Ap.lerPedidoApps(e.newValue));
+      else if (e.key === C.PEDIDO_REABRIR && e.newValue && atende) invoke("reiniciar_kestrel");
       else if (e.key === L.PEDIDO_LIMPEZA && atende) atenderLimpeza(L.lerPedidoLimpeza(e.newValue));
       else if (e.key === Pm.PEDIDO_PERMISSOES && atende) atenderPermissoes(Pm.lerPedidoLista(e.newValue));
       // A barra gravou os favoritos ela mesma: o evento storage nao chega aqui, entao rele
@@ -1811,20 +1966,20 @@ export default function App() {
   // Grava a sessao so quando muda o que importa (nao a cada evento de carregamento)
   // Aba anonima nao entra na sessao (fechou, sumiu)
   const guardadas = abas.filter((a) => !a.anonima);
-  const salvos = G.salvar(grupos, guardadas);
+  const gruposDaSessao = G.salvar(grupos, guardadas);
   const sessaoJson = JSON.stringify({
     abas: guardadas.map((a, i) => ({
       id: a.id,
       url: a.url,
       titulo: a.titulo,
       favicon: a.favicon,
-      g: salvos.indices[i],
+      g: gruposDaSessao.indices[i],
       e: a.espaco === E.PADRAO.id ? undefined : a.espaco,
       f: a.fixada ? 1 : undefined,
     })),
     ativa: guardadas.findIndex((a) => a.id === ativa),
     divisao: D.salvar(divisao, guardadas.map((a) => a.id)),
-    grupos: salvos.grupos,
+    grupos: gruposDaSessao.grupos,
   });
   useEffect(() => {
     // Sem abas = fechou a ultima: fica gravada a sessao de antes, com ela (volta ao reabrir, como no Chrome)
@@ -1861,6 +2016,9 @@ export default function App() {
   const permissaoDaVez = Pm.daVez(permissoes, ativa);
   const mostrarPermissao = permissaoDaVez.length > 0 && !sugestoes.length && !menuSenhas && paleta === null;
   const mostrarPedido = !!pedido && pedido.id === ativa && !sugestoes.length && !menuSenhas && paleta === null && !mostrarPermissao;
+  const mostrarPedidoEndereco =
+    !!pedidoEndereco && pedidoEndereco.id === ativa && !mostrarPedido && !sugestoes.length && !menuSenhas && paleta === null && !mostrarPermissao;
+  const mostrarPedidoApp = !!pedidoApp && pedidoApp.id === ativa && !mostrarPedido && !mostrarPedidoEndereco && !sugestoes.length && !menuSenhas && paleta === null;
 
   /** Permitir e bloquear ficam guardados no espaco; null fecha sem guardar */
   function responderPermissao(permitir: boolean | null) {
@@ -1950,6 +2108,14 @@ export default function App() {
     lerContas();
   }
 
+  async function responderEndereco(salvar: boolean) {
+    if (!pedidoEndereco) return;
+    setPedidoEndereco(null);
+    await invoke(salvar ? "salvar_endereco_pendente" : "descartar_endereco_pendente", { id: pedidoEndereco.id }).catch((e) =>
+      console.warn("endereco:", e),
+    );
+  }
+
   // Lista aberta: a webview da barra cresce por cima da aba. Ela e transparente,
   // entao a pagina continua aparecendo em volta da lista.
   // A barra cobre a janela toda, recortada no formato dela (faixa de cima, coluna de abas e a
@@ -1963,10 +2129,11 @@ export default function App() {
       foto || abaAtiva?.travou || area ? innerHeight : 0,
       c ? Math.ceil(c.getBoundingClientRect().bottom - topo) + SOMBRA_PAINEL : 0,
     );
-    const chave = `${topo}/${lateral}/${extra}`;
+    const painelPx = abertoNoPainel ? larguraDoPainel : 0;
+    const chave = `${topo}/${lateral}/${extra}/${direita}/${painelPx}/${abertoNoPainel}`;
     if (chave !== layout.current) {
       layout.current = chave;
-      invoke("layout_barra", { topo, lateral, extra });
+      invoke("layout_barra", { topo, lateral, extra, direita, painel: painelPx, site: abertoNoPainel }).catch((e) => console.warn("layout:", e));
     }
   });
 
@@ -2000,6 +2167,33 @@ export default function App() {
   function fecharPaineis() {
     setMenuSenhas(false);
     if (mostrarPedido) responderPedido(false);
+    if (mostrarPedidoEndereco) responderEndereco(false);
+    if (mostrarPedidoApp && pedidoApp.estado !== "instalando") setPedidoApp(null);
+  }
+
+  /** Instalar como aplicativo: o nome vem do site (manifesto ou titulo) e pode ser trocado */
+  async function prepararApp(id: string) {
+    try {
+      const p = await invoke<{ url: string; titulo: string }>("preparar_app", { id });
+      setPedidoApp({ id, url: p.url, titulo: p.titulo, estado: "nome" });
+    } catch (e) {
+      setPedidoApp({ id, url: "", titulo: "", estado: "feito", erro: String(e) });
+    }
+  }
+
+  async function instalarApp(e: React.FormEvent) {
+    e.preventDefault();
+    const p = pedidoApp;
+    if (!p || p.estado !== "nome" || !p.titulo.trim()) return;
+    setPedidoApp({ ...p, estado: "instalando", erro: undefined });
+    try {
+      const a = await invoke<Ap.Aplicativo>("instalar_app", { id: p.id, titulo: p.titulo });
+      setPedidoApp({ ...p, titulo: a.titulo, estado: "feito", appId: a.id });
+      const lista = await invoke<Ap.Aplicativo[]>("listar_apps").catch(() => []);
+      localStorage.setItem(Ap.LISTA_APPS, Ap.gravarListaApps({ lista }));
+    } catch (erro) {
+      setPedidoApp({ ...p, estado: "nome", erro: String(erro) });
+    }
   }
 
   // A lista flutua alinhada ao campo de endereco
@@ -2120,6 +2314,11 @@ export default function App() {
   }
   const dormindo = abas.filter((a) => a.dormindo).length;
   const lateral = vertical ? (recolhida ? LARGURA_RECOLHIDA : LARGURA_LATERAL) : 0;
+  // Painel lateral: a coluna de icones e, com um site aberto, o painel (a aba fica com o resto)
+  const comPainel = config.painelLateral && !ANONIMA;
+  const abertoNoPainel = comPainel && siteAberto && sitesPainel.some((s) => s.url === siteAberto) ? siteAberto : null;
+  const larguraDoPainel = Pl.larguraValida(larguraPainel, largura);
+  const direita = comPainel ? Pl.FAIXA + (abertoNoPainel ? larguraDoPainel : 0) : 0;
   // As duas abas da tela dividida, quando ela esta aparecendo
   const naTela = divisao && [divisao.esquerda, divisao.direita].includes(ativa) ? [divisao.esquerda, divisao.direita] : [];
 
@@ -2132,6 +2331,159 @@ export default function App() {
     else if (a.dormindo) partes.push("Dormindo");
     else if (memoria?.abas[a.id]) partes.push(`Memória: ${mb(memoria.abas[a.id])}`);
     return partes.join(" · ");
+  }
+
+  // ---------- painel lateral ----------
+
+  function gravarSitesPainel(lista: Pl.SitePainel[]) {
+    localStorage.setItem(Pl.CHAVE, JSON.stringify(lista));
+    setSitesPainel(lista);
+  }
+
+  /** Fixa o site no painel e ja abre */
+  function fixarNoPainel(site: Pl.SitePainel) {
+    const url = Pl.endereco(site.url);
+    if (!url) return;
+    gravarSitesPainel(Pl.adicionar(Pl.ler(localStorage.getItem(Pl.CHAVE)), site));
+    setSiteAberto(url);
+    setMenu(null);
+  }
+
+  function tirarDoPainel(url: string) {
+    gravarSitesPainel(Pl.tirar(Pl.ler(localStorage.getItem(Pl.CHAVE)), url));
+    if (siteAberto === url) setSiteAberto(null);
+    invoke("painel_tirar", { site: url }).catch((e) => console.warn("painel:", e));
+    setMenu(null);
+  }
+
+  async function painelNumaAba(url: string) {
+    const agora = await invoke<string>("painel_endereco", { site: url }).catch(() => url);
+    setMenu(null);
+    abrirAba(agora);
+  }
+
+  /** Nome fixado (o da sugestao ou o da pagina na hora de fixar) */
+  const tituloNoPainel = (s: Pl.SitePainel) => s.titulo || infoPainel[s.url]?.titulo || Pl.nomeDoSite(s.url);
+  const iconeNoPainel = (url: string, tamanho = 18) => {
+    const icone = infoPainel[url]?.favicon ?? Fi.doSite(favicons, url);
+    return icone ? (
+      <img src={icone} alt="" width={tamanho} height={tamanho} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
+    ) : (
+      <I.Globo />
+    );
+  };
+
+  /** Coluna de icones na direita e, com um site aberto, o cabecalho e a alca do painel */
+  function painelLateral() {
+    const aberto = sitesPainel.find((s) => s.url === abertoNoPainel);
+    return (
+      <>
+        <nav className="faixa-painel" style={{ top: topo }} aria-label="Painel lateral">
+          {sitesPainel.map((s) => (
+            <button
+              key={s.url}
+              className={"site-painel" + (s.url === abertoNoPainel ? " ativo" : "")}
+              title={tituloNoPainel(s)}
+              aria-pressed={s.url === abertoNoPainel}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setSiteAberto(s.url === abertoNoPainel ? null : s.url)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                const r = e.currentTarget.getBoundingClientRect();
+                setMenu({ x: r.left - 244, y: r.top - 2, painelSite: s.url });
+              }}
+            >
+              {iconeNoPainel(s.url)}
+            </button>
+          ))}
+          <button
+            className="site-painel mais"
+            title="Adicionar um site ao painel"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setMenu({ x: r.left - 244, y: r.top - 2, painelAdicionar: true });
+            }}
+          >
+            <I.Mais />
+          </button>
+        </nav>
+        {aberto && (
+          <>
+            <div className="cabecalho-painel" style={{ top: topo, right: Pl.FAIXA, width: larguraDoPainel }}>
+              <span className="icone-painel">{iconeNoPainel(aberto.url, 16)}</span>
+              {/* O titulo da pagina agora ("(3) WhatsApp": mensagens novas) */}
+              <span className="titulo-painel" title={aberto.url}>
+                {infoPainel[aberto.url]?.titulo || tituloNoPainel(aberto)}
+              </span>
+              <button className="botao-painel" title="Recarregar" onClick={() => invoke("painel_recarregar", { site: aberto.url, inicio: false })}>
+                <I.Recarregar />
+              </button>
+              <button className="botao-painel" title="Abrir numa aba" onClick={() => painelNumaAba(aberto.url)}>
+                <I.Aba />
+              </button>
+              <button className="botao-painel" title="Fechar o painel (o site continua aberto)" onClick={() => setSiteAberto(null)}>
+                <I.Fechar />
+              </button>
+            </div>
+            <div
+              className="alca-painel"
+              style={{ top: topo, right: direita - 1 }}
+              title="Arraste para mudar a largura"
+              onPointerDown={(e) => e.button === 0 && e.currentTarget.setPointerCapture(e.pointerId)}
+              onPointerMove={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) setLarguraPainel(Pl.larguraValida(window.innerWidth - Pl.FAIXA - e.clientX, window.innerWidth));
+              }}
+              onPointerUp={() => localStorage.setItem(Pl.CHAVE_LARGURA, String(larguraDoPainel))}
+              onDoubleClick={() => (setLarguraPainel(Pl.LARGURA_PADRAO), localStorage.setItem(Pl.CHAVE_LARGURA, String(Pl.LARGURA_PADRAO)))}
+            />
+          </>
+        )}
+      </>
+    );
+  }
+
+  function menuAdicionarAoPainel() {
+    const fixados = new Set(sitesPainel.map((s) => s.url));
+    const atual = abaAtiva && !abaAtiva.anonima ? Pl.endereco(abaAtiva.url) : null;
+    const desta = atual && !fixados.has(atual) && /^https?:/.test(atual) ? atual : null;
+    const sugestoes = Pl.SUGESTOES.filter((s) => !fixados.has(s.url));
+    return (
+      <>
+        <div className="titulo-submenu">Adicionar ao painel</div>
+        {desta && item("Esta página", () => fixarNoPainel({ url: desta, titulo: abaAtiva?.titulo ?? "" }), iconeFav(desta), Pl.nomeDoSite(desta))}
+        {sugestoes.map((s) => (
+          <Fragment key={s.url}>{item(s.titulo, () => fixarNoPainel(s), iconeFav(s.url))}</Fragment>
+        ))}
+        <form
+          className="campo-painel"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const campo = e.currentTarget.elements.namedItem("site") as HTMLInputElement;
+            const url = Pl.endereco(campo.value);
+            if (url) fixarNoPainel({ url, titulo: "" });
+            else campo.setCustomValidity("Digite um endereço, como web.whatsapp.com"), campo.reportValidity();
+          }}
+        >
+          <input name="site" placeholder="Outro site (ex.: web.whatsapp.com)" spellCheck={false} autoComplete="off" onInput={(e) => e.currentTarget.setCustomValidity("")} />
+        </form>
+      </>
+    );
+  }
+
+  function menuDoSiteDoPainel(url: string) {
+    const s = sitesPainel.find((x) => x.url === url);
+    if (!s) return null;
+    const aberto = url === abertoNoPainel;
+    return (
+      <>
+        <div className="titulo-submenu">{tituloNoPainel(s)}</div>
+        {item(aberto ? "Fechar o painel" : "Abrir no painel", () => (setSiteAberto(aberto ? null : url), setMenu(null)), aberto ? <I.Fechar /> : <I.Lateral />)}
+        {item("Abrir numa aba", () => painelNumaAba(url), <I.Aba />)}
+        {item("Voltar à página inicial do site", () => (invoke("painel_recarregar", { site: url, inicio: true }).catch(() => {}), setMenu(null)), <I.Recarregar />)}
+        {item("Tirar do painel", () => tirarDoPainel(url), <I.Lixeira />)}
+      </>
+    );
   }
 
   /** Previa da aba sob o mouse (previaEntrar) */
@@ -2212,6 +2564,7 @@ export default function App() {
         {item("Recarregar", fecharMenuE(() => recarregarAba(id)), <I.Recarregar />)}
         {item("Duplicar", fecharMenuE(() => duplicar(id)), <I.Duplicar />)}
         {exibir(aba.url) && item("Copiar endereço", fecharMenuE(() => copiarEndereco(id)), <I.Link />)}
+        {!ANONIMA && !aba.anonima && /^https?:/i.test(exibir(aba.url) ?? "") && item("Ler depois", () => lerDepois(exibir(aba.url) ?? "", aba.titulo), <I.Livro />)}
         <div className="linha-menu" />
         {item(aba.fixada ? "Desafixar aba" : "Fixar aba", fecharMenuE(() => fixar(id)), <I.Alfinete />)}
         {item(aba.mudo ? "Ativar o som da aba" : "Silenciar aba", fecharMenuE(() => silenciar(id)), aba.mudo ? <I.Som /> : <I.Mudo />)}
@@ -2273,6 +2626,8 @@ export default function App() {
         <div className="linha-menu" />
         {item("Nova aba no grupo", fecharMenuE(() => abrirAba(URL_NOVA_ABA, true, id)), <I.Mais />)}
         {item("Desagrupar", fecharMenuE(() => agrupar(ids, undefined)))}
+        {!ANONIMA && abas.some((a) => a.grupo === id && !a.anonima) &&
+          item("Salvar e fechar o grupo", () => salvarEFecharGrupo(id), <I.Pasta />)}
         {item("Fechar grupo", () => fecharGrupo(id), <I.Fechar />)}
       </>
     );
@@ -2358,6 +2713,8 @@ export default function App() {
         {item(ANONIMA ? "Nova aba anônima" : "Nova aba", fecharMenuE(() => executar("nova-aba")), <I.Mais />, dica("nova-aba"))}
         {reabrir && item(reabrir, fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />, dica("reabrir-aba"))}
         {reabrir && item("Fechadas recentemente", () => setMenu((m) => m && { ...m, principal: false, fechadas: true }), <I.Relogio />, "›")}
+        {salvos.length > 0 && item("Grupos salvos", () => setMenu((m) => m && { ...m, principal: false, salvos: true }), <I.Pasta />, "›")}
+        {!ANONIMA && item("Lista de leitura", () => setMenu((m) => m && { ...m, principal: false, paraLer: true }), <I.Livro />, <>{Ld.naoLidas(paraLer) || ""} ›</>)}
         {!ANONIMA && item("Nova aba anônima", fecharMenuE(() => executar("aba-anonima")), <I.Mascara />)}
         {item("Nova janela", fecharMenuE(() => executar("nova-janela")), <I.Janela />, dica("nova-janela"))}
         {item("Nova janela anônima", fecharMenuE(() => executar("janela-anonima")), <I.Mascara />, dica("janela-anonima"))}
@@ -2366,6 +2723,7 @@ export default function App() {
         {item("Favoritos", fecharMenuE(() => executar("favoritos")), <I.Estrela />, dica("favoritos"))}
         {item("Downloads", () => abrirDownloads(), <I.Baixar />, dica("downloads"))}
         {item("Senhas", fecharMenuE(() => executar("senhas")), <I.Chave />)}
+        {!ANONIMA && item("Painel lateral", fecharMenuE(() => executar("painel-lateral")), <I.Lateral />, config.painelLateral ? <I.Marca /> : dica("painel-lateral"))}
         {!ANONIMA && item("Sincronização", fecharMenuE(() => executar("sincronia")), <I.Sincronia />)}
         <div className="linha-menu" />
         {item("Abas na lateral", fecharMenuE(() => executar("abas-laterais")), <I.Lateral />, ligado(vertical))}
@@ -2408,6 +2766,7 @@ export default function App() {
         {item("Capturar a página inteira", fecharMenuE(() => executar("capturar-inteira")), <I.Captura />, dica("capturar-inteira"))}
         {item("Imprimir…", fecharMenuE(() => executar("imprimir")), <I.Impressora />, "Ctrl+P")}
         {item("Salvar página como…", fecharMenuE(() => executar("salvar-pagina")), <I.Baixar />, "Ctrl+S")}
+        {!ANONIMA && paginaDaWeb && item("Instalar como aplicativo…", fecharMenuE(() => executar("instalar-app")), <I.Instalar />, dica("instalar-app"))}
         {item("Gerenciador de tarefas", fecharMenuE(() => executar("tarefas")), <I.Chip />, dica("tarefas"))}
         {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, dica("devtools"))}
         {item("Configurações", fecharMenuE(() => executar("configuracoes")), <I.Engrenagem />)}
@@ -2443,6 +2802,7 @@ export default function App() {
     if (link) {
       doKestrel("link-aba", "Abrir link em nova aba", () => abrirAtras(link, "", true, p.id), <I.Aba />);
       if (!ANONIMA) doKestrel("link-anonima", "Abrir link em aba anônima", () => abrirAtras(link, "", true, p.id, true), <I.Mascara />);
+      if (!ANONIMA && /^https?:/i.test(link)) doKestrel("link-ler", "Ler o link depois", () => lerDepois(link, ""), <I.Livro />, false);
       separar("link");
     }
     if (alvo.tipo === "imagem" && alvo.fonte && /^(https?|data|blob):/i.test(alvo.fonte) && !alvo.fonte.startsWith("data:")) {
@@ -2623,6 +2983,77 @@ export default function App() {
           );
         })}
         {!itens.length && <p className="vazio-menu">Nenhuma aba fechada</p>}
+      </>
+    );
+  }
+
+  /** Lista de leitura: guardar a pagina atual, abrir (no modo leitura) e tirar */
+  function menuParaLer(voltar: (() => void) | null) {
+    const url = exibir(abaAtiva?.url);
+    const daWeb = /^https?:/i.test(url ?? "") && !abaAtiva?.anonima;
+    return (
+      <>
+        {voltar && item(<>‹ Lista de leitura</>, voltar)}
+        {voltar && <div className="linha-menu" />}
+        {daWeb && url && !Ld.tem(paraLer, url) && item("Adicionar esta página", () => lerDepois(url, abaAtiva?.titulo ?? ""), <I.Mais />, dica("ler-depois"))}
+        {daWeb && url && Ld.tem(paraLer, url) && item("Tirar esta página da lista", () => gravarParaLer((l) => Ld.tirar(l, url)), <I.Fechar />)}
+        {daWeb && paraLer.length > 0 && <div className="linha-menu" />}
+        {paraLer.map((p) => (
+          <div key={p.url} className={"linha-salvo" + (p.lida ? " lida" : "")} title={`${p.titulo}\n${p.url}`}>
+            {item(
+              p.titulo || H.urlCurta(p.url),
+              () => abrirParaLer(p),
+              iconeFav(p.url),
+              <button
+                className="tirar-salvo"
+                title="Tirar da lista"
+                aria-label={"Tirar da lista: " + (p.titulo || p.url)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  gravarParaLer((l) => Ld.tirar(l, p.url));
+                }}
+              >
+                <I.Fechar />
+              </button>,
+            )}
+          </div>
+        ))}
+        {!paraLer.length && <p className="vazio-menu">Nada para ler. Use “Ler depois” no menu da aba ou no botão direito de um link.</p>}
+      </>
+    );
+  }
+
+  /** Grupos salvos: clicar reabre; o X apaga sem abrir */
+  function menuSalvos() {
+    const voltar = () => setMenu((m) => m && { ...m, salvos: false, principal: true });
+    return (
+      <>
+        {item(<>‹ Grupos salvos</>, voltar)}
+        <div className="linha-menu" />
+        {salvos.map((s) => (
+          <div key={s.id} className="linha-salvo" title={s.abas.map((a) => a.titulo || a.url).slice(0, 12).join("\n")}>
+            {item(
+              G.nomeDoSalvo(s),
+              () => abrirGrupoSalvo(s),
+              bolinha(s),
+              <>
+                {s.abas.length} aba{s.abas.length === 1 ? "" : "s"}
+                <button
+                  className="tirar-salvo"
+                  title="Apagar o grupo salvo"
+                  aria-label={"Apagar o grupo salvo " + G.nomeDoSalvo(s)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    gravarSalvos(G.tirarSalvo(G.lerSalvos(localStorage.getItem(G.CHAVE_SALVOS)), s.id));
+                  }}
+                >
+                  <I.Fechar />
+                </button>
+              </>,
+            )}
+          </div>
+        ))}
+        {!salvos.length && <p className="vazio-menu">Nenhum grupo salvo</p>}
       </>
     );
   }
@@ -3194,7 +3625,7 @@ export default function App() {
           style={{
             top: topo,
             left: lateral,
-            width: `calc(100vw - ${lateral}px)`,
+            width: `calc(100vw - ${lateral + direita}px)`,
             height: `calc(100vh - ${topo}px)`,
           }}
           onPointerDown={() => tirarFoto(foto.id)}
@@ -3204,7 +3635,7 @@ export default function App() {
       {area && <SelecaoArea area={area} terminar={terminarArea} />}
 
       {abaAtiva?.travou && (
-        <div className="aba-travou" style={{ top: topo, left: lateral }}>
+        <div className="aba-travou" style={{ top: topo, left: lateral, right: direita }}>
           <div className="cartao-travou" role="alert">
             <I.Travou tamanho={44} />
             <h2>{abaAtiva.travou === "parou" ? "A página não está respondendo" : "A página parou de funcionar"}</h2>
@@ -3540,7 +3971,18 @@ export default function App() {
 
       {barraFav && (
         <div className="barra-favoritos" ref={faixaFav}>
-          {itensBarraFav.length === 0 && (
+          {salvos.map((s) => (
+            <button
+              key={s.id}
+              className="grupo-fav"
+              style={corDoGrupo(s)}
+              title={`Abrir o grupo salvo (${s.abas.length} aba${s.abas.length === 1 ? "" : "s"}):\n${s.abas.map((a) => a.titulo || a.url).slice(0, 12).join("\n")}`}
+              onClick={() => abrirGrupoSalvo(s)}
+            >
+              {G.nomeDoSalvo(s)}
+            </button>
+          ))}
+          {itensBarraFav.length === 0 && !salvos.length && (
             <span className="vazio-fav">Para os favoritos aparecerem aqui, clique na estrela da barra de endereço.</span>
           )}
           {itensBarraFav.map((x, i) =>
@@ -3607,18 +4049,20 @@ export default function App() {
       {divisao && naTela.length > 0 && (
         <div
           className="divisoria"
-          style={{ left: D.posicaoDivisoria(largura, lateral, divisao.proporcao) - 3 }}
+          style={{ left: D.posicaoDivisoria(largura - direita, lateral, divisao.proporcao) - 3 }}
           title="Arraste para mudar o tamanho (duplo clique: meio a meio)"
           onPointerDown={(e) => e.button === 0 && e.currentTarget.setPointerCapture(e.pointerId)}
           onPointerMove={(e) => {
             if (e.currentTarget.hasPointerCapture(e.pointerId))
-              moverDivisoria(D.proporcaoDoPonteiro(e.clientX, window.innerWidth, lateral));
+              moverDivisoria(D.proporcaoDoPonteiro(e.clientX, window.innerWidth - direita, lateral));
           }}
           onDoubleClick={() => moverDivisoria(0.5)}
         />
       )}
 
-      {(menuSenhas || mostrarPedido) && <div className="em-volta" onMouseDown={fecharPaineis} />}
+      {comPainel && painelLateral()}
+
+      {(menuSenhas || mostrarPedido || mostrarPedidoEndereco || mostrarPedidoApp) && <div className="em-volta" onMouseDown={fecharPaineis} />}
 
       {menu && (
         <>
@@ -3660,8 +4104,23 @@ export default function App() {
                           ? menuDaPagina(menu.pagina)
                           : menu.site
                             ? menuDoSite()
+                            : menu.painelAdicionar
+                              ? menuAdicionarAoPainel()
+                              : menu.painelSite
+                                ? menuDoSiteDoPainel(menu.painelSite)
                             : menu.fechadas
                               ? menuFechadas()
+                              : menu.salvos
+                                ? menuSalvos()
+                                : menu.paraLer
+                                  ? menuParaLer(menu.principal === false ? () => setMenu((m) => m && { ...m, paraLer: false, principal: true }) : null)
+                                  : menu.recado
+                                    ? (
+                                        <>
+                                          <p className="recado-menu"><I.Marca /> {menu.recado}</p>
+                                          {item("Ver a lista de leitura", () => setMenu((m) => m && { ...m, recado: undefined, paraLer: true }), <I.Livro />)}
+                                        </>
+                                      )
                               : menu.traducao
                                 ? menuTraducao(menu.traducao)
                                 : menu.traduzirPagina
@@ -3820,6 +4279,79 @@ export default function App() {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {mostrarPedidoEndereco && (
+        <div className="sugestoes" ref={painel} style={posicaoPainel}>
+          <div className="pedido-senha">
+            <I.Local />
+            <span className="texto-pedido">
+              Salvar o endereço <b>{pedidoEndereco.texto}</b>?
+            </span>
+            <button className="pedido-botao principal" onClick={() => responderEndereco(true)}>
+              Salvar
+            </button>
+            <button className="pedido-botao" onClick={() => responderEndereco(false)}>
+              Agora não
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mostrarPedidoApp && (
+        <div className="sugestoes" ref={painel} style={posicaoPainel}>
+          {pedidoApp.estado === "feito" ? (
+            <div className="pedido-senha">
+              <I.Instalar />
+              <span className="texto-pedido">
+                {pedidoApp.erro ? (
+                  <>Não deu para instalar: {pedidoApp.erro}</>
+                ) : (
+                  <>
+                    <b>{pedidoApp.titulo}</b> foi instalado. O atalho está na área de trabalho e no menu Iniciar.
+                  </>
+                )}
+              </span>
+              {pedidoApp.appId && (
+                <button
+                  className="pedido-botao principal"
+                  onClick={() => {
+                    invoke("abrir_app", { id: pedidoApp.appId }).catch((e) => console.warn("abrir app:", e));
+                    setPedidoApp(null);
+                  }}
+                >
+                  Abrir
+                </button>
+              )}
+              <button className="pedido-botao" onClick={() => setPedidoApp(null)}>
+                OK
+              </button>
+            </div>
+          ) : (
+            <form className="pedido-senha" onSubmit={instalarApp}>
+              <I.Instalar />
+              <span className="texto-pedido curto">Instalar como aplicativo</span>
+              <input
+                className="campo-app"
+                aria-label="Nome do aplicativo"
+                autoFocus
+                spellCheck={false}
+                maxLength={60}
+                value={pedidoApp.titulo}
+                disabled={pedidoApp.estado === "instalando"}
+                onChange={(e) => setPedidoApp({ ...pedidoApp, titulo: e.target.value })}
+                onKeyDown={(e) => e.key === "Escape" && setPedidoApp(null)}
+              />
+              <button className="pedido-botao principal" type="submit" disabled={pedidoApp.estado === "instalando" || !pedidoApp.titulo.trim()}>
+                {pedidoApp.estado === "instalando" ? "Instalando…" : "Instalar"}
+              </button>
+              <button className="pedido-botao" type="button" disabled={pedidoApp.estado === "instalando"} onClick={() => setPedidoApp(null)}>
+                Cancelar
+              </button>
+            </form>
+          )}
+          {pedidoApp.estado === "nome" && pedidoApp.erro && <p className="erro-app">Não deu para instalar: {pedidoApp.erro}</p>}
         </div>
       )}
 

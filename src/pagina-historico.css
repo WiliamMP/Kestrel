@@ -14,7 +14,7 @@
   --ok-borda: #34c759;
   --erro: #fdecec;
   --erro-borda: #ff3b30;
-  color-scheme: light;
+  color-scheme: only light; /* "only": o escurecer dos sites (escuro.rs) nao pinta as paginas do Kestrel */
 }
 @media (prefers-color-scheme: dark) {
   :root {

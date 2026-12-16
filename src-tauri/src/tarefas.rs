@@ -3,6 +3,7 @@
 // pagina sao ligados as abas pelo frame principal de cada aba (o mesmo jeito do painel de
 // memoria). Encerrar so vale para processo de pagina ou de extensao: a aba mostra "A pagina
 // parou de funcionar" com o botao de recarregar.
+use crate::escuro::Ambiente;
 use std::{
     collections::{HashMap, HashSet},
     sync::{LazyLock, Mutex},
@@ -350,7 +351,7 @@ pub async fn abrir_tarefas(app: AppHandle) -> Result<(), String> {
         janela = janela.data_directory(p); // so no teste (NAVEGADOR_PERFIL)
     }
     janela
-        .browser_extensions_enabled(true) // igual as abas (mesma pasta do WebView2)
+        .ambiente() // igual as abas (mesma pasta do WebView2)
         .title("Gerenciador de tarefas")
         .theme(crate::tema_da_janela())
         .inner_size(640.0, 520.0)

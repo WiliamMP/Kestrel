@@ -4,15 +4,20 @@
 // pessoa usar.
 // Teclado: seta para baixo no campo traz o foco para ca; setas escolhem, Enter preenche,
 // Esc ou Tab voltam para o campo.
+// Num campo de endereco (enderecos.rs) a mesma lista mostra os enderecos salvos: escolher um
+// preenche o formulario inteiro.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-type Estado = { aba: string; contas: { id: string; usuario: string }[]; sugestao?: string | null };
+type Endereco = { id: string; titulo: string; detalhe: string };
+type Estado = { aba: string; contas: { id: string; usuario: string }[]; sugestao?: string | null; enderecos?: Endereco[] };
 
 const lista = document.getElementById("contas")!;
+const gerenciar = document.getElementById("gerenciar")!;
 let estado: Estado = { aba: "", contas: [] };
-/** Itens da lista: a senha sugerida (cadastro) ou as contas */
-const itens = () => (estado.sugestao ? 1 : estado.contas.length);
+const enderecos = () => estado.enderecos ?? [];
+/** Itens da lista: a senha sugerida (cadastro), os enderecos ou as contas */
+const itens = () => (estado.sugestao ? 1 : enderecos().length || estado.contas.length);
 let selecionada = -1;
 /** O foco veio para a lista (seta no campo); so assim perder o foco fecha a lista */
 let comTeclado = false;
@@ -25,6 +30,7 @@ function marcar(i: number) {
 
 function preencher(i: number) {
   if (estado.sugestao) invoke("usar_senha_forte", { id: estado.aba });
+  else if (enderecos().length) invoke("preencher_endereco", { id: estado.aba, endereco: enderecos()[i].id });
   else invoke("preencher", { id: estado.aba, conta: estado.contas[i].id });
 }
 
@@ -47,7 +53,11 @@ function desenhar(e: Estado) {
   comTeclado = false;
   const linhas = e.sugestao
     ? [linha("Usar senha forte", e.sugestao, "sugestao")]
-    : e.contas.map((c) => linha(c.usuario || "(sem usuário)", "••••••••"));
+    : e.enderecos?.length
+      ? e.enderecos.map((d) => linha(d.titulo, d.detalhe, "endereco"))
+      : e.contas.map((c) => linha(c.usuario || "(sem usuário)", "••••••••"));
+  if (e.enderecos?.length) linhas.forEach((li, i) => (li.title = e.enderecos![i].detalhe));
+  gerenciar.textContent = e.enderecos?.length ? "Gerenciar endereços" : "Gerenciar senhas";
   if (e.sugestao) linhas[0].title = "O Kestrel salva a senha nas Senhas";
   linhas.forEach((li, i) => {
     // pointerdown e nao click: ao apertar, o campo da pagina perde o foco e a lista some
@@ -59,9 +69,9 @@ function desenhar(e: Estado) {
   lista.replaceChildren(...linhas);
 }
 
-document.getElementById("gerenciar")!.onpointerdown = (ev) => {
+gerenciar.onpointerdown = (ev) => {
   ev.preventDefault();
-  invoke("abrir_senhas");
+  invoke(enderecos().length ? "abrir_enderecos" : "abrir_senhas");
 };
 
 addEventListener("keydown", (e) => {

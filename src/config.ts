@@ -7,6 +7,7 @@ import { lerSites } from "./site.ts";
 export const CHAVE = "config";
 /** Configuracoes pede a janela de senhas (a barra abre) */
 export const PEDIDO_SENHAS = "senhas-abrir";
+export const PEDIDO_ENDERECOS = "enderecos-abrir";
 /** Minutos ate a aba fora de vista dormir; 0 = nunca */
 export const DORMIR = [5, 15, 30, 60, 0] as const;
 /** Tema da barra, das paginas do app e o que os sites recebem (prefers-color-scheme) */
@@ -55,7 +56,16 @@ export type Config = {
   apagarCookies: boolean;
   /** Sites que continuam conectados com apagarCookies ligado (site.ts) */
   manterCookies: string[];
+  /** Escurecer os sites sem tema escuro; vale ao reabrir (escuro.rs) */
+  escurecerSites: boolean;
+  /** Coluna de sites na direita da janela (painel lateral; lateral.rs) */
+  painelLateral: boolean;
 };
+
+/** A barra grava "1" quando o escurecer escolhido ainda nao vale (falta reabrir) */
+export const CHAVE_REABRIR = "escurecer-reabrir";
+/** A pagina de Configuracoes pede para reabrir o Kestrel (o valor muda a cada pedido) */
+export const PEDIDO_REABRIR = "reabrir-pedido";
 
 /** Codigos de idioma gravados que ainda valem ("en", "zh"), sem repetir */
 function lerIdiomas(v: unknown): string[] {
@@ -77,7 +87,7 @@ function lerAtalhos(v: unknown): AtalhoBusca[] {
   return ok;
 }
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [] };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -111,5 +121,7 @@ export function ler(json: string | null): Config {
     nuncaTraduzir: lerSites(o.nuncaTraduzir),
     apagarCookies: de("apagarCookies", (v) => typeof v === "boolean"),
     manterCookies: lerSites(o.manterCookies),
+    escurecerSites: de("escurecerSites", (v) => typeof v === "boolean"),
+    painelLateral: de("painelLateral", (v) => typeof v === "boolean"),
   };
 }

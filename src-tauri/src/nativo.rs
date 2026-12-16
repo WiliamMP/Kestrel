@@ -286,9 +286,11 @@ fn pedido_bloqueado(
     Ok(bloqueio::bloquear(uri, &pagina, bloqueio::tipo(contexto, principal), &take_pwstr(metodo)))
 }
 
-pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: bool) {
+/// `inicial`: o endereco com que a aba nasceu (ela ja esta indo para ele)
+pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: bool, inicial: &str) {
     let app = webview.app_handle().clone();
     let id = webview.label().to_string();
+    let inicial = inicial.to_string();
     let _ = webview.with_webview(move |pw| unsafe {
         let controller = pw.controller();
         let ambiente = pw.environment();
@@ -415,6 +417,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                             None if crate::pip::mensagem(&a, &i, &texto) => {}
                             None if crate::midia::mensagem(&a, &i, &texto) => {}
                             None if crate::traducao::mensagem(&a, &i, &texto) => {}
+                            None if !privada && crate::enderecos::mensagem(&a, &i, &texto) => {}
                             None => senhas::mensagem(&a, &i, &fonte, &texto),
                         }
                     }
@@ -563,8 +566,14 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
 
         // Pagina nova zera o contador de bloqueados
         let (a, i) = (app.clone(), id.clone());
-        // Scriptlets do YouTube registrados nesta aba (scriptlets.rs)
+        // Scriptlets do uBlock registrados nesta aba (scriptlets.rs). A aba nova ja nasce indo para
+        // o endereco dela, antes destes eventos: o do endereco inicial entra aqui, antes de a
+        // pagina chegar (senao o YouTube aberto direto numa aba nova carregava sem eles)
         let scriptlets = std::sync::Arc::new(std::sync::Mutex::new(crate::scriptlets::Registro::default()));
+        {
+            let ligado = crate::BLOQUEAR.load(Ordering::Relaxed) && !crate::bloqueio::liberado(&inicial);
+            crate::scriptlets::aba_nova(&core, &scriptlets, &inicial, ligado);
+        }
         // Ultimo endereco que a limpeza de rastreio abriu nesta aba (rastreio.rs)
         let limpos = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
         let _ = core.add_NavigationStarting(
@@ -838,11 +847,14 @@ pub fn mostrar(app: &AppHandle, webview: &Webview) {
     crate::foto::apareceu(app, webview.label());
     let _ = webview.show();
     trazer_para_frente(webview);
-    // A barra e o que abre por cima dela (painel de extensao, lista de senhas) seguem no topo
+    // O painel lateral, a barra e o que abre por cima dela (painel de extensao, lista de senhas)
+    // seguem no topo, nessa ordem: os menus da barra abrem por cima do painel lateral
     let outras: Vec<_> = webview.window().webviews().into_iter().filter(|w| !w.label().starts_with("aba-")).collect();
-    let barra = |w: &&Webview| janelas::eh_barra(w.label());
-    for w in outras.iter().filter(barra).chain(outras.iter().filter(|w| !barra(w))) {
-        trazer_para_frente(w);
+    let nivel = |w: &Webview| if crate::lateral::eh_lateral(w.label()) { 0 } else if janelas::eh_barra(w.label()) { 1 } else { 2 };
+    for n in 0..3 {
+        for w in outras.iter().filter(|w| nivel(w) == n) {
+            trazer_para_frente(w);
+        }
     }
     nivel_memoria(webview, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
     com_core(webview, |c| unsafe {
