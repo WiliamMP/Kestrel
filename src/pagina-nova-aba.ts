@@ -4,7 +4,7 @@
 // quaisquer: so textContent, nunca innerHTML.
 import "./links-do-app.ts";
 import * as C from "./config.ts";
-import { resolverEndereco, usarBusca } from "./endereco.ts";
+import { resolverEndereco, usarAtalhos, usarBusca } from "./endereco.ts";
 import * as F from "./favoritos.ts";
 import * as H from "./historico.ts";
 import { monograma, site } from "./monograma.ts";
@@ -109,7 +109,9 @@ let novaAba = false;
 destino.addEventListener("keydown", (e) => (novaAba = e.key === "Enter" && (e.ctrlKey || e.shiftKey)));
 busca.onsubmit = (e) => {
   e.preventDefault();
-  usarBusca(C.ler(localStorage.getItem(C.CHAVE)).busca);
+  const config = C.ler(localStorage.getItem(C.CHAVE));
+  usarBusca(config.busca);
+  usarAtalhos(config.atalhosBusca);
   const url = resolverEndereco(destino.value);
   const webview = (window as unknown as { chrome?: { webview?: { postMessage(m: string): void } } }).chrome?.webview;
   if (!url || !webview) return;

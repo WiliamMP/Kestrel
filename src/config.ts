@@ -1,6 +1,6 @@
 // Configuracoes do navegador: gravadas no localStorage da barra ("config"). A pagina de
 // Configuracoes (aba, mesma origem) grava; a barra ouve o evento storage e aplica.
-import { BUSCAS, type Busca } from "./endereco.ts";
+import { BUSCAS, erroDoAtalho, type AtalhoBusca, type Busca } from "./endereco.ts";
 
 export const CHAVE = "config";
 /** Configuracoes pede a janela de senhas (a barra abre) */
@@ -31,9 +31,25 @@ export type Config = {
   perguntarDownload: boolean;
   /** O WebView2 guarda e sugere enderecos, telefones e e-mails nos formularios */
   preencherFormularios: boolean;
+  /** Atalhos de busca da pessoa ("yt gatos"); comeca sem nenhum */
+  atalhosBusca: AtalhoBusca[];
 };
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true };
+/** Atalhos guardados que ainda valem (repetido ou quebrado sai), no maximo 50 */
+function lerAtalhos(v: unknown): AtalhoBusca[] {
+  if (!Array.isArray(v)) return [];
+  const ok: AtalhoBusca[] = [];
+  for (const x of v) {
+    if (!x || typeof x !== "object") continue;
+    const { nome, palavra, url } = x as Record<string, unknown>;
+    if (typeof nome !== "string" || typeof palavra !== "string" || typeof url !== "string") continue;
+    const a = { nome: nome.slice(0, 40), palavra, url };
+    if (!erroDoAtalho(a, ok) && ok.length < 50) ok.push(a);
+  }
+  return ok;
+}
+
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [] };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -57,5 +73,6 @@ export function ler(json: string | null): Config {
     corDoSite: de("corDoSite", (v) => typeof v === "boolean"),
     perguntarDownload: de("perguntarDownload", (v) => typeof v === "boolean"),
     preencherFormularios: de("preencherFormularios", (v) => typeof v === "boolean"),
+    atalhosBusca: lerAtalhos(o.atalhosBusca),
   };
 }

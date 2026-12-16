@@ -229,3 +229,15 @@ export const Continuar = () => (
     <path d="M5 3.2v9.6L12.6 8z" />
   </svg>
 );
+/** Aba aberta (sugestao "Ir para a aba") */
+export const Aba = () => (
+  <svg {...svg} strokeWidth={1.4}><rect x="1.8" y="4.6" width="12.4" height="8.6" rx="1.6" /><path d="M1.8 6.2V4.4c0-.9.7-1.6 1.6-1.6h3.4l1 1.8" /></svg>
+);
+/** Duplicar aba */
+export const Duplicar = () => (
+  <svg {...svg} strokeWidth={1.4}><rect x="5.2" y="5.2" width="8.6" height="8.6" rx="1.8" /><path d="M10.8 5.2V3.6c0-.8-.6-1.4-1.4-1.4H3.6c-.8 0-1.4.6-1.4 1.4v5.8c0 .8.6 1.4 1.4 1.4h1.6" /></svg>
+);
+/** Copiar o endereco (corrente) */
+export const Link = () => (
+  <svg {...svg} strokeWidth={1.5}><path d="M6.8 9.2a2.8 2.8 0 0 0 4 0l2.2-2.2a2.8 2.8 0 0 0-4-4l-.9.9" /><path d="M9.2 6.8a2.8 2.8 0 0 0-4 0L3 9a2.8 2.8 0 0 0 4 4l.9-.9" /></svg>
+);

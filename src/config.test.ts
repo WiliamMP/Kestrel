@@ -11,7 +11,7 @@ test("ler: vazio, quebrado ou estranho fica no padrao", () => {
 });
 
 test("ler: valores validos ficam", () => {
-  const c = { busca: "duckduckgo", bloquear: false, dormirMin: 0, restaurar: false, atualizarSozinho: false, confirmarSenha: false, fachadas: false, tema: "escuro", corDoSite: false, perguntarDownload: true, preencherFormularios: false };
+  const c = { busca: "duckduckgo", bloquear: false, dormirMin: 0, restaurar: false, atualizarSozinho: false, confirmarSenha: false, fachadas: false, tema: "escuro", corDoSite: false, perguntarDownload: true, preencherFormularios: false, atalhosBusca: [{ nome: "", palavra: "w", url: "https://pt.wikipedia.org/w/index.php?search=%s" }] };
   assert.deepEqual(ler(JSON.stringify(c)), c);
   assert.equal(ler('{"dormirMin":60}').dormirMin, 60);
 });
@@ -22,4 +22,12 @@ test("usarBusca troca o mecanismo do texto que nao e endereco", () => {
   assert.equal(busca.nome, "Bing");
   usarBusca("google");
   assert.equal(resolverEndereco("delphi"), "https://www.google.com/search?q=delphi");
+});
+
+test("ler: atalhos de busca comecam vazios; quebrados e repetidos saem", () => {
+  assert.deepEqual(ler(null).atalhosBusca, []);
+  assert.deepEqual(ler('{"atalhosBusca":"yt"}').atalhosBusca, []);
+  const yt = { nome: "YouTube", palavra: "yt", url: "https://www.youtube.com/results?search_query=%s" };
+  const gravado = [yt, { ...yt, nome: "Outro", palavra: "YT" }, { nome: "x", palavra: "a b", url: "https://x.com/?q=%s" }, { palavra: "z" }, 3, null, { nome: "Sem", palavra: "s", url: "https://x.com" }];
+  assert.deepEqual(ler(JSON.stringify({ atalhosBusca: gravado })).atalhosBusca, [yt]);
 });

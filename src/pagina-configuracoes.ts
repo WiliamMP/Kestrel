@@ -2,7 +2,7 @@
 // a barra aplica pelo evento storage (a busca, o bloqueio, o tempo de dormir, a lateral, o tema e a atualizacao).
 // As extensoes vao por pedido e resposta, tambem pelo localStorage (extensoes.ts).
 // Como os Ajustes do Mac: secoes na lateral (uma por vez) e uma busca que procura em todas.
-import { BUSCAS, type Busca } from "./endereco.ts";
+import { BUSCAS, erroDoAtalho, nomeDoAtalho, prepararUrlDoAtalho, type AtalhoBusca, type Busca } from "./endereco.ts";
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
@@ -228,6 +228,114 @@ function mostrarZooms() {
     itens.push(li);
   }
   listaZooms.replaceChildren(...itens);
+}
+
+// Atalhos de busca (endereco.ts): na barra, "yt gatos" pesquisa gatos no endereco do atalho yt.
+// Comeca sem nenhum: a pessoa cria os dela. Editar troca o item por um formulario.
+const listaAtalhos = $<HTMLUListElement>("atalhos");
+/** Atalho no formulario: a posicao na lista, -1 = um novo, null = nenhum */
+let editandoAtalho: number | null = null;
+
+function criar<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...filhos: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...filhos);
+  return e;
+}
+const botao = (texto: string, acao: () => void, classe = "botao") => criar("button", { type: "button", className: classe, textContent: texto, onclick: acao });
+const lerAtalhos = () => C.ler(localStorage.getItem(C.CHAVE)).atalhosBusca;
+
+function editarAtalho(i: number | null) {
+  editandoAtalho = i;
+  mostrarAtalhos();
+}
+
+function itemAtalho(a: AtalhoBusca, i: number): HTMLLIElement {
+  const detalhe = criar("small", { className: "detalhe-atalho", textContent: `${a.palavra} · ${a.url}`, title: a.url });
+  return criar(
+    "li",
+    { className: "item" },
+    criar("span", { className: "texto" }, nomeDoAtalho(a), detalhe),
+    criar(
+      "span",
+      { className: "acoes-atalho" },
+      botao("Editar", () => editarAtalho(i)),
+      botao("Remover", () => {
+        gravar({ atalhosBusca: lerAtalhos().filter((_, j) => j !== i) });
+        editarAtalho(null);
+      }),
+    ),
+  );
+}
+
+function formularioAtalho(a: AtalhoBusca, i: number): HTMLLIElement {
+  const campo = (rotulo: string, props: Record<string, unknown>, classe = "campo") => {
+    const input = criar("input", { spellcheck: false, autocomplete: "off", ...props });
+    return [input, criar("label", { className: classe }, criar("span", { className: "rotulo", textContent: rotulo }), input)] as const;
+  };
+  const [nome, campoNome] = campo("Nome", { value: a.nome, placeholder: "Ex.: YouTube", maxLength: 40 });
+  const [palavra, campoPalavra] = campo("Atalho", { value: a.palavra, placeholder: "Ex.: yt", maxLength: 20 });
+  const [url, campoUrl] = campo("Endereço da busca", { value: a.url, placeholder: "Ex.: https://www.youtube.com/results?search_query=%s" }, "campo largo");
+  const erro = criar("p", { className: "erro" });
+  erro.setAttribute("role", "alert");
+  const salvar = () => {
+    const novo = { nome: nome.value.trim(), palavra: palavra.value.trim(), url: prepararUrlDoAtalho(url.value) };
+    const lista = lerAtalhos();
+    const problema = erroDoAtalho(novo, lista.filter((_, j) => j !== i));
+    if (problema) return void (erro.textContent = problema);
+    if (i < 0 || i >= lista.length) lista.push(novo);
+    else lista[i] = novo;
+    gravar({ atalhosBusca: lista });
+    editarAtalho(null);
+  };
+  for (const c of [nome, palavra, url])
+    c.onkeydown = (e) => {
+      if (e.key === "Enter") salvar();
+      else if (e.key === "Escape") {
+        e.preventDefault();
+        editarAtalho(null);
+      }
+    };
+  requestAnimationFrame(() => nome.focus());
+  return criar(
+    "li",
+    { className: "item editando" },
+    criar(
+      "div",
+      { className: "edicao-atalho" },
+      campoNome,
+      campoPalavra,
+      campoUrl,
+      criar("small", {
+        className: "ajuda-atalho",
+        textContent: "Pesquise kestrel no site, copie o endereço da página de resultados e cole aqui: o Kestrel põe o que você pesquisar no lugar do kestrel (ou escreva %s nesse lugar).",
+      }),
+      criar("div", { className: "botoes" }, erro, botao("Cancelar", () => editarAtalho(null)), botao("Salvar", salvar, "botao principal")),
+    ),
+  );
+}
+
+function mostrarAtalhos() {
+  const atalhos = lerAtalhos();
+  if (editandoAtalho !== null && editandoAtalho >= atalhos.length) editandoAtalho = -1;
+  const itens = atalhos.map((a, i) => (i === editandoAtalho ? formularioAtalho(a, i) : itemAtalho(a, i)));
+  if (editandoAtalho === -1) itens.push(formularioAtalho({ nome: "", palavra: "", url: "" }, -1));
+  else
+    itens.push(
+      criar(
+        "li",
+        { className: "item" },
+        criar(
+          "span",
+          { className: "texto" },
+          atalhos.length ? "Adicionar outro atalho" : "Nenhum atalho de busca",
+          criar("small", {
+            textContent: "Na barra de endereço, a palavra do atalho e um espaço pesquisam direto num site: com o atalho yt para o YouTube, “yt gatos” pesquisa gatos no YouTube.",
+          }),
+        ),
+        botao("Adicionar", () => editarAtalho(-1)),
+      ),
+    );
+  listaAtalhos.replaceChildren(...itens);
 }
 
 // Sincronizacao: a janela propria cuida de tudo (a senha nao passa pelo localStorage); aqui so o
@@ -523,10 +631,15 @@ window.addEventListener("storage", (e) => {
     if (r) terminouLimpeza(r.erros);
   }
   else if (e.key === Z.CHAVE_ZOOM) mostrarZooms();
-  else mostrar();
+  else {
+    mostrar();
+    // Mudou em outra aba de Configuracoes: a lista acompanha (o formulario aberto fica)
+    if (e.key === C.CHAVE && editandoAtalho === null) mostrarAtalhos();
+  }
 });
 mostrar();
 mostrarZooms();
+mostrarAtalhos();
 irParaEndereco();
 mostrarExtensoes(localStorage.getItem(X.LISTA));
 pedir({ acao: "listar" });

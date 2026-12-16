@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EventCallback } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { busca as motor, pareceEndereco, resolverEndereco, usarBusca } from "./endereco.ts";
+import { busca as motor, pareceEndereco, resolverEndereco, rotuloDaBusca, termoDaBusca, usarAtalhos, usarBusca } from "./endereco.ts";
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
@@ -17,7 +17,7 @@ import * as Fe from "./fechadas.ts";
 import * as D from "./divisao";
 import * as E from "./espacos.ts";
 import * as G from "./grupos.ts";
-import { filtrarAbas, montarPaleta, type ItemPaleta, type TipoItem } from "./paleta.ts";
+import { filtrarAbas, montarPaleta, type AbaPaleta, type ItemPaleta, type TipoItem } from "./paleta.ts";
 import * as H from "./historico.ts";
 import * as J from "./janelas.ts";
 import * as Z from "./zoom.ts";
@@ -89,14 +89,16 @@ type Sessao = {
 /** Menu do botao direito: de uma aba ou de um grupo (rotulo); ou o de trocar de espaco */
 /** `pasta`: pasta da barra de favoritos; `favs`: favoritos que nao couberam na barra */
 type Menu = { x: number; y: number; aba?: string; grupo?: string; espacos?: boolean; principal?: boolean; downloads?: boolean; pasta?: string; favs?: boolean };
-type Sugestao = { tipo: "ir" | "busca" | "historico" | "favorito"; url: string; titulo: string; detalhe: string };
+/** `aba`: aba aberta (id; `janela` se for de outra janela), escolher vai para ela */
+type Sugestao = { tipo: "ir" | "busca" | "historico" | "favorito" | "aba"; url: string; titulo: string; detalhe: string; id?: string; janela?: string };
 /** O que o usuario digitou na barra (null = lista de sugestoes fechada) */
 type ContaSite = { id: string; origem: string; usuario: string };
 /** `salva`: senha forte usada no cadastro, ja salva (a barra so avisa) */
 type PedidoSalvar = { id: string; origem: string; usuario: string; atualizar: boolean; salva?: boolean };
 /** Resposta do capturar_pagina (captura.rs) */
 type Captura = { caminho: string; largura: number; altura: number; cortada: boolean; copiada: boolean };
-type Omni = { digitado: string; hist: H.Entrada[]; fav: F.Favorito[]; completar: { exibir: string; url: string } | null };
+/** `abas`: abas abertas que batem com o digitado (sem a ativa), desta janela e das outras */
+type Omni = { digitado: string; hist: H.Entrada[]; fav: F.Favorito[]; abas: AbaPaleta[]; completar: { exibir: string; url: string } | null };
 
 const janela = getCurrentWindow();
 const estaBarra = getCurrentWebview();
@@ -157,17 +159,33 @@ function lerSessoes(): Sessao[] {
 
 const mb = (n: number) => `${Math.round(n)} MB`;
 
-// Primeira linha = o que o Enter faz (completar do historico, endereco ou busca); depois o historico
+/** Abas abertas nas sugestoes da barra: no maximo estas, e so com 2 letras ou mais digitadas */
+const ABAS_NA_BARRA = 3;
+
+// Primeira linha = o que o Enter faz (completar do historico, endereco, busca ou atalho de busca);
+// depois as abas abertas que batem ("Ir para a aba", como no Chrome), os favoritos e o historico
 function montarSugestoes(o: Omni): Sugestao[] {
   const t = o.digitado.trim();
   const lista: Sugestao[] = [];
   if (o.completar) lista.push({ tipo: "historico", url: o.completar.url, titulo: H.urlCurta(o.completar.url), detalhe: "" });
   if (pareceEndereco(t)) lista.push({ tipo: "ir", url: resolverEndereco(t), titulo: t, detalhe: "Ir para o endereço" });
-  else lista.push({ tipo: "busca", url: resolverEndereco(t), titulo: t, detalhe: `Pesquisar no ${motor.nome}` });
-  for (const f of o.fav) lista.push({ tipo: "favorito", url: f.url, titulo: f.titulo || H.urlCurta(f.url), detalhe: H.urlCurta(f.url) });
-  for (const e of o.hist) lista.push({ tipo: "historico", url: e.url, titulo: e.titulo || H.urlCurta(e.url), detalhe: H.urlCurta(e.url) });
+  else lista.push({ tipo: "busca", url: resolverEndereco(t), titulo: termoDaBusca(t), detalhe: rotuloDaBusca(t) });
+  for (const a of o.abas)
+    lista.push({
+      tipo: "aba",
+      url: a.url,
+      titulo: a.titulo || H.urlCurta(a.url),
+      detalhe: `Ir para a aba${a.janela ? " de outra janela" : ""} · ${H.urlCurta(a.url)}`,
+      id: a.id,
+      ...(a.janela ? { janela: a.janela } : {}),
+    });
+  // Site que ja esta aberto: fica so a linha da aba
+  const abertas = new Set(o.abas.map((a) => a.url));
+  for (const f of o.fav) if (!abertas.has(f.url)) lista.push({ tipo: "favorito", url: f.url, titulo: f.titulo || H.urlCurta(f.url), detalhe: H.urlCurta(f.url) });
+  for (const e of o.hist) if (!abertas.has(e.url)) lista.push({ tipo: "historico", url: e.url, titulo: e.titulo || H.urlCurta(e.url), detalhe: H.urlCurta(e.url) });
   const vistas = new Set<string>();
-  return lista.filter((s) => !vistas.has(s.url) && !!vistas.add(s.url)).slice(0, 8);
+  const chave = (s: Sugestao) => (s.tipo === "aba" ? `aba:${s.id}` : s.url);
+  return lista.filter((s) => !vistas.has(chave(s)) && !!vistas.add(chave(s))).slice(0, 8);
 }
 
 /** Altura da barra e largura da coluna de abas: tem de bater com --altura-barra e .lateral no styles.css */
@@ -186,7 +204,7 @@ const SOMBRA_PAINEL = 26;
 /** Largura da previa da aba (styles.css .previa-aba) */
 const LARGURA_PREVIA = 260;
 
-const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela /> };
+const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela />, aba: <I.Aba /> };
 const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio />, remota: <I.Sincronia /> };
 /** Uma rodada de sincronizacao a cada (ms); mudou um favorito: logo depois */
 const SINCRONIA_A_CADA = 2 * 60_000;
@@ -389,6 +407,7 @@ export default function App() {
   const botaoMenu = useRef<HTMLButtonElement>(null);
   const botaoDownloads = useRef<HTMLButtonElement>(null);
   usarBusca(config.busca);
+  usarAtalhos(config.atalhosBusca);
   useEffect(
     () =>
       void invoke("configurar", {
@@ -1138,6 +1157,73 @@ export default function App() {
     for (const a of estado.current.abas.filter((x) => x.grupo === id)) await fechar(a.id);
   }
 
+  /** Abas que "Fechar outras abas" ou "Fechar as abas à direita" fecham: do mesmo espaco, menos
+   *  as fixadas (como no Chrome) */
+  function abasParaFechar(id: string, quais: "outras" | "depois"): Aba[] {
+    const { abas } = estado.current;
+    const aba = abas.find((a) => a.id === id);
+    if (!aba) return [];
+    const doEspaco = abas.filter((a) => a.espaco === aba.espaco);
+    const i = doEspaco.findIndex((a) => a.id === id);
+    return (quais === "outras" ? doEspaco.filter((a) => a.id !== id) : doEspaco.slice(i + 1)).filter((a) => !a.fixada);
+  }
+
+  /** Cada uma entra na lista do Ctrl+Shift+T. A ativa indo embora: vai antes para a do menu, para
+   *  nao abrir paginas que vao fechar em seguida. */
+  async function fecharVarias(id: string, quais: "outras" | "depois") {
+    const alvo = abasParaFechar(id, quais);
+    if (alvo.some((a) => a.id === estado.current.ativa)) await ativar(id);
+    for (const a of alvo) await fechar(a.id);
+  }
+
+  /** Recarregar pelo menu da aba. Pagina fechada para liberar memoria (ou ainda nao aberta):
+   *  carrega escondida, sem ir para a aba. */
+  function recarregarAba(id: string) {
+    const aba = estado.current.abas.find((a) => a.id === id);
+    if (!aba) return;
+    if (aba.travou) return void recuperar(id);
+    if (aba.criada || criando.current.has(id)) return void invoke("recarregar", { id }).catch((e) => console.warn("recarregar:", e));
+    criando.current.add(id);
+    zoomDaAba.current.delete(id);
+    mudar(id, { criada: true, dormindo: false, carregando: true });
+    const atras = id !== estado.current.ativa;
+    invoke("nova_aba", { id, url: aba.url, espaco: aba.espaco, anonima: aba.anonima, atras })
+      .then(() => (aba.mudo ? invoke("silenciar_aba", { id, mudo: true }) : undefined))
+      .then(() => (atras ? undefined : mostrar(id, false)))
+      .catch((e) => console.warn("recarregar:", e));
+  }
+
+  /** Duplicar (menu da aba): a mesma pagina numa aba nova logo depois, no mesmo grupo e espaco,
+   *  que fica ativa (como no Chrome) */
+  async function duplicar(id: string) {
+    const { abas } = estado.current;
+    const i = abas.findIndex((a) => a.id === id);
+    const origem = abas[i];
+    if (!origem) return;
+    const aba = novaAba(origem.url, { espaco: origem.espaco, anonima: origem.anonima, grupo: origem.fixada ? undefined : origem.grupo });
+    const lista = G.juntar([...abas.slice(0, i + 1), aba, ...abas.slice(i + 1)]);
+    estado.current.abas = lista;
+    setAbas(lista);
+    await invoke("nova_aba", { id: aba.id, url: aba.url, espaco: aba.espaco, anonima: aba.anonima });
+    await ativar(aba.id);
+  }
+
+  /** Copiar endereco (menu da aba). Sem a API da area de transferencia, pelo jeito antigo. */
+  async function copiarEndereco(id: string) {
+    const url = exibir(estado.current.abas.find((a) => a.id === id)?.url);
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const campo = Object.assign(document.createElement("textarea"), { value: url });
+      campo.style.cssText = "position:fixed;opacity:0";
+      document.body.append(campo);
+      campo.select();
+      document.execCommand("copy");
+      campo.remove();
+    }
+  }
+
   useEffect(() => {
     const desligar = [
       listen<MudancaAba>("aba", ({ payload }) => {
@@ -1674,7 +1760,31 @@ export default function App() {
 
   function enviarEndereco(e: React.FormEvent) {
     e.preventDefault();
-    irPara(sugestoes[selecionada]?.url ?? resolverEndereco(texto));
+    escolherSugestao(sugestoes[selecionada]);
+  }
+
+  /** Linha da lista da barra (ou Enter sem lista): abre o endereco; numa aba aberta, vai para ela */
+  function escolherSugestao(s: Sugestao | undefined) {
+    if (s?.tipo !== "aba" || !s.id) return irPara(s?.url ?? resolverEndereco(texto));
+    setEditando(false);
+    setOmni(null);
+    endereco.current?.blur();
+    if (s.janela) invoke("ir_para_aba", { janela: s.janela, id: s.id }).catch((e) => console.warn("ir para aba:", e));
+    else ativar(s.id);
+  }
+
+  /** Abas abertas que batem com o digitado na barra: desta janela (menos a ativa e as abas novas
+   *  vazias) e das outras; a anonima nao mostra as das outras janelas */
+  function abasParaSugerir(texto: string): AbaPaleta[] {
+    if (texto.trim().length < 2) return [];
+    const { abas, ativa } = estado.current;
+    const daqui = abas.filter((a) => a.id !== ativa).map((a) => ({ id: a.id, titulo: a.titulo, url: exibir(a.url) }));
+    const deFora = ANONIMA
+      ? []
+      : J.outrasJanelas(Object.keys(localStorage), (c) => localStorage.getItem(c), janela.label).flatMap((o) =>
+          o.abas.map((a) => ({ id: a.id, titulo: a.titulo, url: exibir(a.url), janela: o.janela })),
+        );
+    return filtrarAbas(texto, [...daqui, ...deFora].filter((a) => a.url)).slice(0, ABAS_NA_BARRA);
   }
 
   function digitar(e: React.ChangeEvent<HTMLInputElement>) {
@@ -1683,7 +1793,7 @@ export default function App() {
     const hist = v.trim() ? H.sugerir(v, H.ler(), Date.now()) : [];
     // Completa no proprio campo como o Chrome; a parte completada fica selecionada
     const completar = apagando ? null : H.autocompletar(v, hist);
-    setOmni(v.trim() ? { digitado: v, hist, fav: F.sugerir(v, favoritos), completar } : null);
+    setOmni(v.trim() ? { digitado: v, hist, fav: F.sugerir(v, favoritos), abas: abasParaSugerir(v), completar } : null);
     setSelecionada(0);
     setTexto(completar ? completar.exibir : v);
     if (completar) requestAnimationFrame(() => endereco.current?.setSelectionRange(v.length, completar.exibir.length));
@@ -1800,8 +1910,14 @@ export default function App() {
   function menuDaAba(id: string) {
     const aba = abas.find((a) => a.id === id);
     if (!aba) return null;
+    const fecharOutras = abasParaFechar(id, "outras").length > 0;
+    const fecharDepois = abasParaFechar(id, "depois").length > 0;
     return (
       <>
+        {item("Recarregar", fecharMenuE(() => recarregarAba(id)), <I.Recarregar />)}
+        {item("Duplicar", fecharMenuE(() => duplicar(id)), <I.Duplicar />)}
+        {exibir(aba.url) && item("Copiar endereço", fecharMenuE(() => copiarEndereco(id)), <I.Link />)}
+        <div className="linha-menu" />
         {item(aba.fixada ? "Desafixar aba" : "Fixar aba", fecharMenuE(() => fixar(id)), <I.Alfinete />)}
         {item(aba.mudo ? "Ativar o som da aba" : "Silenciar aba", fecharMenuE(() => silenciar(id)), aba.mudo ? <I.Som /> : <I.Mudo />)}
         {/* Aba fixada fica fora dos grupos (desafixe para agrupar) */}
@@ -1835,6 +1951,8 @@ export default function App() {
         <div className="linha-menu" />
         {reabrir && item(reabrir, fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />)}
         {item("Fechar aba", fecharMenuE(() => fechar(id)), <I.Fechar />)}
+        {fecharOutras && item("Fechar outras abas", fecharMenuE(() => fecharVarias(id, "outras")))}
+        {fecharDepois && item(vertical ? "Fechar as abas abaixo" : "Fechar as abas à direita", fecharMenuE(() => fecharVarias(id, "depois")))}
       </>
     );
   }
@@ -2955,11 +3073,11 @@ export default function App() {
           <div>
             {sugestoes.map((s, i) => (
               <div
-                key={s.url}
+                key={s.tipo === "aba" ? `aba:${s.id}` : s.url}
                 className={"sugestao" + (i === selecionada ? " selecionada" : "")}
                 onMouseDown={(e) => e.preventDefault()} // nao tira o foco da barra
                 onMouseEnter={() => setSelecionada(i)}
-                onClick={() => irPara(s.url)}
+                onClick={() => escolherSugestao(s)}
               >
                 <span className="icone-sugestao">{ICONE_SUGESTAO[s.tipo]}</span>
                 <span className="titulo-sugestao">{s.titulo}</span>

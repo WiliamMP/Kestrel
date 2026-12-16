@@ -1,6 +1,6 @@
 // Paleta do Ctrl+K: um campo so para trocar de aba, rodar uma acao do navegador ou abrir
 // favorito/historico/endereco/busca (em aba nova, para nao perder a pagina atual).
-import { busca, pareceEndereco, resolverEndereco } from "./endereco.ts";
+import { pareceEndereco, resolverEndereco, rotuloDaBusca, termoDaBusca } from "./endereco.ts";
 import * as F from "./favoritos.ts";
 import * as H from "./historico.ts";
 
@@ -53,10 +53,11 @@ const normal = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLower
 const tem = (alvo: string, termos: string[]) => termos.every((t) => normal(alvo).includes(t));
 const termosDe = (texto: string) => normal(texto.trim()).split(/\s+/).filter(Boolean);
 
-/** Abas cujo titulo ou endereco tem todas as palavras, em qualquer ordem e sem acento */
+/** Abas cujo titulo ou endereco tem todas as palavras, em qualquer ordem e sem acento. O "https://"
+ *  e o "www." nao contam ("tt" nao acha todas as abas pelo "http"). */
 export function filtrarAbas<T extends { titulo: string; url: string }>(texto: string, abas: T[]): T[] {
   const termos = termosDe(texto);
-  return abas.filter((a) => tem(a.titulo + " " + a.url, termos));
+  return abas.filter((a) => tem(a.titulo + " " + a.url.replace(/^[a-z]+:\/\/(www\.)?/i, ""), termos));
 }
 
 export function montarPaleta(
@@ -97,6 +98,6 @@ export function montarPaleta(
   const final: ItemPaleta =
     pareceEndereco(t)
       ? { tipo: "ir", titulo: t, detalhe: "Abrir em nova aba", alvo: resolverEndereco(t) }
-      : { tipo: "busca", titulo: t, detalhe: `Pesquisar no ${busca.nome}`, alvo: busca.url + encodeURIComponent(t) };
+      : { tipo: "busca", titulo: termoDaBusca(t), detalhe: rotuloDaBusca(t), alvo: resolverEndereco(t) };
   return [...unicos.slice(0, limite - 1), final];
 }

@@ -216,6 +216,77 @@ small {
   font-size: 13px;
 }
 
+/* Atalhos de busca: nome e o atalho com o endereco embaixo; editar vira formulario no lugar */
+.detalhe-atalho {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.acoes-atalho {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+.config .item.editando {
+  padding: 12px 16px;
+}
+.edicao-atalho {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 10px;
+  min-width: 0;
+}
+.edicao-atalho .campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.edicao-atalho .largo,
+.edicao-atalho .ajuda-atalho,
+.edicao-atalho .botoes {
+  grid-column: 1 / -1;
+}
+.edicao-atalho .rotulo {
+  font-size: 12px;
+  color: var(--texto-fraco);
+}
+.edicao-atalho input {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  outline: none;
+  transition: box-shadow 0.15s;
+}
+.edicao-atalho input::placeholder {
+  color: var(--texto-fraco);
+}
+.edicao-atalho input:focus {
+  box-shadow: 0 0 0 1px var(--destaque), 0 0 0 4px var(--destaque-fraco);
+}
+/* O anel do campo ja mostra o foco (sem o contorno dos rotulos de caixa de marcar) */
+.edicao-atalho .campo:focus-within,
+.edicao-atalho input:focus-visible {
+  outline: none;
+}
+.edicao-atalho .botoes {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.edicao-atalho .erro {
+  flex: 1;
+  margin: 0;
+  color: var(--erro-borda);
+  font-size: 12px;
+}
+
 @media (max-width: 760px) {
   body.com-secoes {
     grid-template-columns: 200px minmax(0, 1fr);
