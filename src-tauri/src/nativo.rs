@@ -1,7 +1,7 @@
 // Tudo que fala direto com o WebView2 de uma aba: eventos que o Tauri nao expoe,
 // bloqueio de anuncios, tela cheia, busca na pagina, zoom e aba dormindo.
 use std::{
-    sync::atomic::Ordering,
+    sync::{atomic::Ordering, Mutex, RwLock},
     time::{Duration, Instant},
 };
 
@@ -20,7 +20,7 @@ use windows::{
         Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR},
         System::Com::IStream,
         UI::{
-            Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_SHIFT, VK_TAB},
+            Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT, VK_TAB},
             WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE},
         },
     },
@@ -36,8 +36,79 @@ const DESCARTAR_APOS: Duration = Duration::from_secs(30 * 60);
 
 const NIVEIS_ZOOM: [f64; 15] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
+/// Tecla de atalho que a barra manda (teclas.ts): codigo de tecla virtual e modificadoras
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct TeclaAcao {
+    pub vk: u32,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub acao: String,
+}
+
+/// Os atalhos que a pessoa usa (Configuracoes). Antes da barra mandar: os padrao (acao_padrao).
+static TECLAS: RwLock<Option<Vec<TeclaAcao>>> = RwLock::new(None);
+
+/// A barra manda a tabela inteira ao abrir e quando a pessoa troca um atalho
+#[tauri::command]
+pub fn definir_teclas(teclas: Vec<TeclaAcao>) -> Result<(), String> {
+    let nome_ok = |a: &str| !a.is_empty() && a.len() <= 30 && a.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'+');
+    if teclas.len() > 300 || teclas.iter().any(|t| t.vk == 0 || t.vk > 254 || !nome_ok(&t.acao)) {
+        return Err("tabela de atalhos invalida".into());
+    }
+    *TECLAS.write().unwrap() = Some(teclas);
+    Ok(())
+}
+
 /// Atalhos que a pagina nao recebe: viram acao na barra.
-pub fn acao_do_atalho(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> {
+pub fn acao_do_atalho(vk: u32, ctrl: bool, alt: bool, shift: bool) -> Option<String> {
+    if let Some(tabela) = TECLAS.read().unwrap().as_ref() {
+        return tabela.iter().find(|t| t.vk == vk && t.ctrl == ctrl && t.alt == alt && t.shift == shift).map(|t| t.acao.clone());
+    }
+    if alt {
+        return None;
+    }
+    acao_padrao(vk, ctrl, shift).map(String::from)
+}
+
+/// Configuracoes gravando um atalho novo: a proxima tecla com Ctrl, Alt ou F vai para a pagina
+/// dela em vez de virar acao. Vale para aquela aba, uma tecla so, por ate 30 s.
+static GRAVANDO: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+const GRAVAR_POR: Duration = Duration::from_secs(30);
+
+fn gravar_tecla(id: &str, ligar: bool) {
+    let mut g = GRAVANDO.lock().unwrap();
+    if ligar {
+        *g = Some((id.to_string(), Instant::now()));
+    } else if g.as_ref().is_some_and(|(i, _)| i == id) {
+        *g = None;
+    }
+}
+
+/// A aba esta gravando: a tecla e dela (e para de gravar)
+fn tecla_gravada(id: &str) -> bool {
+    let mut g = GRAVANDO.lock().unwrap();
+    match g.as_ref() {
+        Some((i, desde)) if i == id && desde.elapsed() < GRAVAR_POR => {
+            *g = None;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `{"navegadorGravarTecla":true}` das Configuracoes
+fn pedido_de_gravar(texto: &str) -> Option<bool> {
+    serde_json::from_str::<serde_json::Value>(texto).ok()?.get("navegadorGravarTecla")?.as_bool()
+}
+
+/// Teclas sozinhas que nao viram atalho: Shift, Ctrl, Alt e a do Windows
+fn so_modificadora(vk: u32) -> bool {
+    matches!(vk, 0x10..=0x12 | 0x5B..=0x5D | 0xA0..=0xA5)
+}
+
+/// Os atalhos de sempre (teclas.ts tem a mesma lista)
+pub fn acao_padrao(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> {
     if vk == 0x7B && !ctrl && !shift {
         return Some("devtools"); // F12
     }
@@ -300,6 +371,11 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                     let fonte = take_pwstr(fonte);
                     if args.TryGetWebMessageAsString(&mut texto).is_ok() {
                         let texto = take_pwstr(texto);
+                        // Configuracoes gravando um atalho: a proxima tecla vai para a pagina
+                        if let (true, Some(ligar)) = (crate::pagina_do_app(&fonte), pedido_de_gravar(&texto)) {
+                            gravar_tecla(&i, ligar);
+                            return Ok(());
+                        }
                         // Clique do meio num link (abrir-atras.js): a aba que vier em seguida fica atras
                         if texto == AVISO_ATRAS {
                             crate::avisou_atras(&i);
@@ -332,6 +408,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                             Some(cor) => emitir_parcial(&a, &i, |e| e.cor = Some(cor)),
                             None if crate::leitura::mensagem(&a, &i, &texto) => {}
                             None if crate::pip::mensagem(&a, &i, &texto) => {}
+                            None if crate::midia::mensagem(&a, &i, &texto) => {}
                             None if crate::traducao::mensagem(&a, &i, &texto) => {}
                             None => senhas::mensagem(&a, &i, &fonte, &texto),
                         }
@@ -550,25 +627,35 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
 
         let (a, i) = (app.clone(), id.clone());
         let _ = controller.add_AcceleratorKeyPressed(
-            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |controle, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut tipo = COREWEBVIEW2_KEY_EVENT_KIND::default();
                 args.KeyEventKind(&mut tipo)?;
-                if tipo != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN {
+                // Com o Alt a tecla chega como "de sistema"
+                if tipo != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && tipo != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
                     return Ok(());
                 }
                 let mut vk = 0u32;
                 args.VirtualKey(&mut vk)?;
                 let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
                 let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
-                if let Some(acao) = acao_do_atalho(vk, ctrl, shift) {
+                let alt = GetKeyState(VK_MENU.0 as i32) < 0;
+                if !so_modificadora(vk) && tecla_gravada(&i) {
                     args.SetHandled(true)?;
-                    if matches!(acao, "endereco" | "buscar" | "paleta" | "buscar-abas" | "nova-aba") {
+                    let tecla = serde_json::json!({ "navegadorTecla": { "vk": vk, "ctrl": ctrl, "alt": alt, "shift": shift } });
+                    if let Some(core) = controle.and_then(|c| c.CoreWebView2().ok()) {
+                        core.PostWebMessageAsJson(&HSTRING::from(tecla.to_string()))?;
+                    }
+                    return Ok(());
+                }
+                if let Some(acao) = acao_do_atalho(vk, ctrl, alt, shift) {
+                    args.SetHandled(true)?;
+                    if matches!(acao.as_str(), "endereco" | "buscar" | "paleta" | "buscar-abas" | "nova-aba" | "capturar-area") {
                         if let Some(ui) = janelas::barra_da_aba(&a, &i).and_then(|b| a.get_webview(&b)) {
                             let _ = ui.set_focus();
                         }
                     }
-                    emitir_atalho(&a, acao, &i);
+                    emitir_atalho(&a, &acao, &i);
                 }
                 Ok(())
             })),
@@ -690,7 +777,7 @@ fn descartar(app: &AppHandle, webview: &Webview) {
     }
     let (a, id) = (app.clone(), webview.label().to_string());
     com_core(webview, move |c| {
-        if !tocando_audio(&c) {
+        if !tocando_audio(&c) && !crate::midia::tocando(&id) {
             emitir_atalho(&a, "descartar", &id);
         }
     });
@@ -735,7 +822,7 @@ fn nivel_memoria(webview: &Webview, nivel: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVE
 fn dormir(app: &AppHandle, webview: &Webview) {
     let (a, id) = (app.clone(), webview.label().to_string());
     com_core(webview, move |c| unsafe {
-        if tocando_audio(&c) {
+        if tocando_audio(&c) || crate::midia::tocando(&id) {
             return;
         }
         if let Ok(c3) = c.cast::<ICoreWebView2_3>() {
@@ -861,39 +948,65 @@ mod testes {
     }
 
     #[test]
-    fn atalhos() {
-        assert_eq!(acao_do_atalho(0x54, true, false), Some("nova-aba"));
-        assert_eq!(acao_do_atalho(0x54, true, true), Some("reabrir-aba"));
-        assert_eq!(acao_do_atalho(0x2E, true, true), Some("limpar-dados"));
-        assert_eq!(acao_do_atalho(0x78, false, false), Some("leitura"));
-        assert_eq!(acao_do_atalho(0x78, true, false), None);
-        assert_eq!(acao_do_atalho(0x2E, true, false), None);
-        assert_eq!(acao_do_atalho(0x54, false, false), None);
-        assert_eq!(acao_do_atalho(0x46, true, false), Some("buscar"));
-        assert_eq!(acao_do_atalho(0x4E, true, false), Some("nova-janela"));
-        assert_eq!(acao_do_atalho(0x31, true, false), Some("ir-aba-1"));
-        assert_eq!(acao_do_atalho(0x38, true, false), Some("ir-aba-8"));
-        assert_eq!(acao_do_atalho(0x39, true, false), Some("ir-ultima-aba"));
-        assert_eq!(acao_do_atalho(0x63, true, false), Some("ir-aba-3")); // teclado numerico
-        assert_eq!(acao_do_atalho(0x30, true, false), None); // Ctrl+0 e o zoom
-        assert_eq!(acao_do_atalho(0x31, false, false), None);
-        assert_eq!(acao_do_atalho(0x42, true, true), Some("barra-favoritos"));
-        assert_eq!(acao_do_atalho(0x42, true, false), None);
-        assert_eq!(acao_do_atalho(0x4E, true, true), Some("janela-anonima"));
-        assert_eq!(acao_do_atalho(0x09, true, false), Some("proxima-aba"));
-        assert_eq!(acao_do_atalho(0x09, true, true), Some("aba-anterior"));
-        assert_eq!(acao_do_atalho(0x48, true, false), Some("historico"));
-        assert_eq!(acao_do_atalho(0x4F, true, true), Some("favoritos"));
-        assert_eq!(acao_do_atalho(0x4F, true, false), None);
-        assert_eq!(acao_do_atalho(0x53, true, true), Some("capturar"));
-        assert_eq!(acao_do_atalho(0x53, true, false), None);
-        assert_eq!(acao_do_atalho(0x4B, true, false), Some("paleta"));
-        assert_eq!(acao_do_atalho(0x41, true, true), Some("buscar-abas"));
-        assert_eq!(acao_do_atalho(0x41, true, false), None); // Ctrl+A fica com a pagina
-        assert_eq!(acao_do_atalho(0x41, true, false), None);
-        assert_eq!(acao_do_atalho(0x7B, false, false), Some("devtools"));
-        assert_eq!(acao_do_atalho(0x49, true, true), Some("devtools"));
-        assert_eq!(acao_do_atalho(0x49, true, false), None);
+    fn atalhos_padrao() {
+        assert_eq!(acao_padrao(0x54, true, false), Some("nova-aba"));
+        assert_eq!(acao_padrao(0x54, true, true), Some("reabrir-aba"));
+        assert_eq!(acao_padrao(0x2E, true, true), Some("limpar-dados"));
+        assert_eq!(acao_padrao(0x78, false, false), Some("leitura"));
+        assert_eq!(acao_padrao(0x78, true, false), None);
+        assert_eq!(acao_padrao(0x2E, true, false), None);
+        assert_eq!(acao_padrao(0x54, false, false), None);
+        assert_eq!(acao_padrao(0x46, true, false), Some("buscar"));
+        assert_eq!(acao_padrao(0x4E, true, false), Some("nova-janela"));
+        assert_eq!(acao_padrao(0x31, true, false), Some("ir-aba-1"));
+        assert_eq!(acao_padrao(0x38, true, false), Some("ir-aba-8"));
+        assert_eq!(acao_padrao(0x39, true, false), Some("ir-ultima-aba"));
+        assert_eq!(acao_padrao(0x63, true, false), Some("ir-aba-3")); // teclado numerico
+        assert_eq!(acao_padrao(0x30, true, false), None); // Ctrl+0 e o zoom
+        assert_eq!(acao_padrao(0x31, false, false), None);
+        assert_eq!(acao_padrao(0x42, true, true), Some("barra-favoritos"));
+        assert_eq!(acao_padrao(0x42, true, false), None);
+        assert_eq!(acao_padrao(0x4E, true, true), Some("janela-anonima"));
+        assert_eq!(acao_padrao(0x09, true, false), Some("proxima-aba"));
+        assert_eq!(acao_padrao(0x09, true, true), Some("aba-anterior"));
+        assert_eq!(acao_padrao(0x48, true, false), Some("historico"));
+        assert_eq!(acao_padrao(0x4F, true, true), Some("favoritos"));
+        assert_eq!(acao_padrao(0x4F, true, false), None);
+        assert_eq!(acao_padrao(0x53, true, true), Some("capturar"));
+        assert_eq!(acao_padrao(0x53, true, false), None);
+        assert_eq!(acao_padrao(0x4B, true, false), Some("paleta"));
+        assert_eq!(acao_padrao(0x41, true, true), Some("buscar-abas"));
+        assert_eq!(acao_padrao(0x41, true, false), None); // Ctrl+A fica com a pagina
+        assert_eq!(acao_padrao(0x41, true, false), None);
+        assert_eq!(acao_padrao(0x7B, false, false), Some("devtools"));
+        assert_eq!(acao_padrao(0x49, true, true), Some("devtools"));
+        assert_eq!(acao_padrao(0x49, true, false), None);
+    }
+
+    #[test]
+    fn tabela_da_barra() {
+        let t = |vk, ctrl, alt, acao: &str| TeclaAcao { vk, ctrl, alt, shift: false, acao: acao.into() };
+        definir_teclas(vec![t(0x54, true, false, "paleta"), t(0x51, false, true, "nova-aba")]).unwrap();
+        assert_eq!(acao_do_atalho(0x54, true, false, false).as_deref(), Some("paleta"));
+        assert_eq!(acao_do_atalho(0x51, false, true, false).as_deref(), Some("nova-aba"));
+        assert_eq!(acao_do_atalho(0x57, true, false, false), None); // Ctrl+W saiu da tabela
+        assert!(definir_teclas(vec![t(0x54, true, false, "<script>")]).is_err());
+        assert!(definir_teclas(vec![t(0, true, false, "paleta")]).is_err());
+    }
+
+    #[test]
+    fn gravar_tecla_vale_uma_vez_para_a_aba() {
+        assert_eq!(pedido_de_gravar(r#"{"navegadorGravarTecla":true}"#), Some(true));
+        assert_eq!(pedido_de_gravar(r#"{"navegadorGravarTecla":"sim"}"#), None);
+        gravar_tecla("aba-teste-1", true);
+        assert!(!tecla_gravada("aba-teste-2"));
+        assert!(tecla_gravada("aba-teste-1"));
+        assert!(!tecla_gravada("aba-teste-1"));
+        gravar_tecla("aba-teste-1", true);
+        gravar_tecla("aba-teste-2", false); // outra aba nao desliga
+        gravar_tecla("aba-teste-1", false);
+        assert!(!tecla_gravada("aba-teste-1"));
+        assert!(so_modificadora(0x11) && so_modificadora(0xA4) && !so_modificadora(0x54));
     }
 
     #[test]

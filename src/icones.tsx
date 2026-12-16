@@ -241,3 +241,13 @@ export const Duplicar = () => (
 export const Link = () => (
   <svg {...svg} strokeWidth={1.5}><path d="M6.8 9.2a2.8 2.8 0 0 0 4 0l2.2-2.2a2.8 2.8 0 0 0-4-4l-.9.9" /><path d="M9.2 6.8a2.8 2.8 0 0 0-4 0L3 9a2.8 2.8 0 0 0 4 4l.9-.9" /></svg>
 );
+/** Controle de midia: nota musical no botao da barra */
+export const Musica = () => (
+  <svg {...svg} strokeWidth={1.4}><path d="M6.2 12V3.7l6.6-1.3v8.2" /><circle cx="4.6" cy="12" r="1.6" /><circle cx="11.2" cy="10.6" r="1.6" /></svg>
+);
+export const Proxima = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.4}><path d="M3.6 3.4v9.2L10 8z" /><path d="M12.4 3.4v9.2" /></svg>
+);
+export const Anterior = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.4}><path d="M12.4 3.4v9.2L6 8z" /><path d="M3.6 3.4v9.2" /></svg>
+);

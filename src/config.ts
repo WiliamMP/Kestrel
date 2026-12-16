@@ -1,6 +1,7 @@
 // Configuracoes do navegador: gravadas no localStorage da barra ("config"). A pagina de
 // Configuracoes (aba, mesma origem) grava; a barra ouve o evento storage e aplica.
 import { BUSCAS, erroDoAtalho, type AtalhoBusca, type Busca } from "./endereco.ts";
+import { lerTrocadas, type TeclasTrocadas } from "./teclas.ts";
 
 export const CHAVE = "config";
 /** Configuracoes pede a janela de senhas (a barra abre) */
@@ -33,6 +34,8 @@ export type Config = {
   preencherFormularios: boolean;
   /** Atalhos de busca da pessoa ("yt gatos"); comeca sem nenhum */
   atalhosBusca: AtalhoBusca[];
+  /** Atalhos de teclado que a pessoa trocou (teclas.ts); os outros ficam no padrao */
+  teclas: TeclasTrocadas;
 };
 
 /** Atalhos guardados que ainda valem (repetido ou quebrado sai), no maximo 50 */
@@ -49,7 +52,7 @@ function lerAtalhos(v: unknown): AtalhoBusca[] {
   return ok;
 }
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [] };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {} };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -74,5 +77,6 @@ export function ler(json: string | null): Config {
     perguntarDownload: de("perguntarDownload", (v) => typeof v === "boolean"),
     preencherFormularios: de("preencherFormularios", (v) => typeof v === "boolean"),
     atalhosBusca: lerAtalhos(o.atalhosBusca),
+    teclas: lerTrocadas(o.teclas),
   };
 }

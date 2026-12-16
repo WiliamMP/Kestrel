@@ -1514,3 +1514,140 @@ button.selo.loja:hover {
   color: var(--texto-2);
   font-size: 12px;
 }
+
+/* ---------- controle de midia: botao na barra e o painel com cada aba tocando ---------- */
+.botao-midia.tocando {
+  color: var(--acento);
+}
+.menu-midia {
+  width: 320px;
+  padding: 4px;
+}
+.item-midia {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 0;
+  border-radius: 8px;
+}
+.item-midia + .item-midia {
+  border-top: 1px solid var(--linha);
+}
+.info-midia {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.info-midia:hover {
+  background: var(--hover);
+}
+.info-midia:focus-visible {
+  outline: 2px solid var(--acento);
+}
+.icone-midia {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--campo);
+  color: var(--texto-2);
+}
+.textos-midia {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.titulo-midia,
+.artista-midia {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.titulo-midia {
+  font-weight: 600;
+}
+.artista-midia {
+  color: var(--texto-2);
+  font-size: 12px;
+}
+.botoes-midia {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tocar-midia {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--acento);
+  color: #fff;
+}
+.tocar-midia:hover {
+  background: var(--acento);
+  filter: brightness(1.1);
+}
+
+/* ---------- capturar uma area: a aba congelada, escurecida, e o retangulo claro ---------- */
+.selecao-area {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  cursor: crosshair;
+  outline: none;
+  user-select: none;
+  touch-action: none;
+}
+.imagem-area {
+  position: absolute;
+  pointer-events: none;
+}
+.escurecer-area {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.38);
+}
+.recorte-area {
+  position: absolute;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.38);
+  outline: 1px solid #fff;
+  outline-offset: -1px;
+}
+.tamanho-area {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tamanho-area.dentro {
+  bottom: auto;
+  top: 6px;
+  left: 6px;
+  margin: 0;
+}
+.dica-area {
+  position: absolute;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 13px;
+  pointer-events: none;
+  white-space: nowrap;
+}

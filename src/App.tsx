@@ -24,6 +24,7 @@ import * as Z from "./zoom.ts";
 import * as Fi from "./favicons.ts";
 import * as LT from "./linha-do-tempo.ts";
 import * as I from "./icones.tsx";
+import * as K from "./teclas.ts";
 import { tomDaBarra } from "./tom.ts";
 import * as T from "./traducao.ts";
 import * as S from "./sincronia.ts";
@@ -88,7 +89,9 @@ type Sessao = {
 };
 /** Menu do botao direito: de uma aba ou de um grupo (rotulo); ou o de trocar de espaco */
 /** `pasta`: pasta da barra de favoritos; `favs`: favoritos que nao couberam na barra */
-type Menu = { x: number; y: number; aba?: string; grupo?: string; espacos?: boolean; principal?: boolean; downloads?: boolean; pasta?: string; favs?: boolean };
+type Menu = { x: number; y: number; aba?: string; grupo?: string; espacos?: boolean; principal?: boolean; downloads?: boolean; pasta?: string; favs?: boolean; midia?: boolean };
+/** O que uma aba esta tocando (midia.rs / midia.js) */
+type Midia = { titulo: string; artista: string; tocando: boolean; proxima: boolean; anterior: boolean };
 /** `aba`: aba aberta (id; `janela` se for de outra janela), escolher vai para ela */
 type Sugestao = { tipo: "ir" | "busca" | "historico" | "favorito" | "aba"; url: string; titulo: string; detalhe: string; id?: string; janela?: string };
 /** O que o usuario digitou na barra (null = lista de sugestoes fechada) */
@@ -97,6 +100,90 @@ type ContaSite = { id: string; origem: string; usuario: string };
 type PedidoSalvar = { id: string; origem: string; usuario: string; atualizar: boolean; salva?: boolean };
 /** Resposta do capturar_pagina (captura.rs) */
 type Captura = { caminho: string; largura: number; altura: number; cortada: boolean; copiada: boolean };
+/** Captura de uma area: a parte visivel da aba congelada (captura.rs: congelar_aba) e onde a aba
+ *  fica na janela (px logicos) */
+type AreaCongelada = { id: string; anonima: boolean; imagem: string; x: number; y: number; largura: number; altura: number };
+type Fracao = [number, number, number, number];
+
+/** Tela da captura de uma area: a imagem congelada da aba por cima dela, escurecida; arrastar
+ *  marca o retangulo (so dentro da aba) e soltar captura. Esc ou o botao direito cancelam. */
+function SelecaoArea({ area, terminar }: { area: AreaCongelada; terminar: (f: Fracao | null) => void }) {
+  type Ponto = { x: number; y: number };
+  const [inicio, setInicio] = useState<Ponto | null>(null);
+  const [ponto, setPonto] = useState<Ponto | null>(null);
+  const [natural, setNatural] = useState(0);
+  const raiz = useRef<HTMLDivElement>(null);
+  useEffect(() => raiz.current?.focus(), []);
+  const limitar = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+  const dentro = (e: React.PointerEvent): Ponto => ({
+    x: limitar(e.clientX, area.x, area.x + area.largura),
+    y: limitar(e.clientY, area.y, area.y + area.altura),
+  });
+  const r =
+    inicio && ponto
+      ? { x: Math.min(inicio.x, ponto.x), y: Math.min(inicio.y, ponto.y), l: Math.abs(ponto.x - inicio.x), a: Math.abs(ponto.y - inicio.y) }
+      : null;
+  // Tamanho em pixels da imagem (tela com escala: mais pixels que px logicos)
+  const escala = natural ? natural / area.largura : devicePixelRatio;
+  return (
+    <div
+      ref={raiz}
+      className="selecao-area"
+      tabIndex={-1}
+      role="dialog"
+      aria-label="Capturar uma área"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        terminar(null);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        terminar(null);
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const p = dentro(e);
+        setInicio(p);
+        setPonto(p);
+      }}
+      onPointerMove={(e) => inicio && setPonto(dentro(e))}
+      onPointerUp={() => {
+        if (!r) return;
+        setInicio(null);
+        setPonto(null);
+        // Clique sem arrastar: continua escolhendo
+        if (r.l < 4 || r.a < 4) return;
+        terminar([(r.x - area.x) / area.largura, (r.y - area.y) / area.altura, r.l / area.largura, r.a / area.altura]);
+      }}
+    >
+      <img
+        className="imagem-area"
+        src={area.imagem}
+        alt=""
+        draggable={false}
+        style={{ left: area.x, top: area.y, width: area.largura, height: area.altura }}
+        onLoad={(e) => setNatural(e.currentTarget.naturalWidth)}
+      />
+      {r ? (
+        <div className="recorte-area" style={{ left: r.x, top: r.y, width: r.l, height: r.a }}>
+          <span className={"tamanho-area" + (r.y - area.y < 28 ? " dentro" : "")}>
+            {Math.round(r.l * escala)} × {Math.round(r.a * escala)}
+          </span>
+        </div>
+      ) : (
+        <div className="escurecer-area" />
+      )}
+      {!inicio && (
+        <div className="dica-area" style={{ left: area.x + area.largura / 2, top: area.y + 16 }}>
+          Arraste para escolher a área · Esc cancela
+        </div>
+      )}
+    </div>
+  );
+}
 /** `abas`: abas abertas que batem com o digitado (sem a ativa), desta janela e das outras */
 type Omni = { digitado: string; hist: H.Entrada[]; fav: F.Favorito[]; abas: AbaPaleta[]; completar: { exibir: string; url: string } | null };
 
@@ -203,6 +290,8 @@ const CHAVE_BARRA_FAVORITOS = "barra-favoritos";
 const SOMBRA_PAINEL = 26;
 /** Largura da previa da aba (styles.css .previa-aba) */
 const LARGURA_PREVIA = 260;
+/** Largura do painel do controle de midia (styles.css .menu-midia) */
+const LARGURA_MIDIA = 320;
 
 const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela />, aba: <I.Aba /> };
 const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio />, remota: <I.Sincronia /> };
@@ -406,8 +495,21 @@ export default function App() {
   const [sumidos, setSumidos] = useState<Set<string>>(new Set());
   const botaoMenu = useRef<HTMLButtonElement>(null);
   const botaoDownloads = useRef<HTMLButtonElement>(null);
+  const botaoMidia = useRef<HTMLButtonElement>(null);
+  /** Midia de cada aba (a pagina avisa); `ultimaMidia`: a aba que mudou por ultimo (o atalho de
+   *  tocar/pausar vai para ela quando nada esta tocando) */
+  const [midias, setMidias] = useState<Record<string, Midia>>({});
+  const midiasAgora = useRef(midias);
+  midiasAgora.current = midias;
+  const ultimaMidia = useRef<string | null>(null);
   usarBusca(config.busca);
   usarAtalhos(config.atalhosBusca);
+  // Atalhos de teclado: a barra usa a tabela com o foco nela, o Rust com o foco na pagina
+  const tabelaTeclas = useRef(K.tabela(config.teclas));
+  useEffect(() => {
+    tabelaTeclas.current = K.tabela(config.teclas);
+    invoke("definir_teclas", { teclas: tabelaTeclas.current }).catch((e) => console.warn("atalhos:", e));
+  }, [config.teclas]);
   useEffect(
     () =>
       void invoke("configurar", {
@@ -650,6 +752,7 @@ export default function App() {
     estado.current.abas = abas.map((a) => (a.id === id ? { ...a, ...mudanca } : a)); // criar() le daqui
     criando.current.delete(id); // senao criar() acha que ela ja foi criada uma vez e nao recria
     zoomDaAba.current.delete(id);
+    setMidias(({ [id]: _, ...resto }) => resto); // a pagina nova conta de novo se tocar
     mudar(id, mudanca);
     await invoke("fechar_aba", { id, descartar: true }); // a foto fica para a volta
   }
@@ -949,6 +1052,42 @@ export default function App() {
     abrirDownloads();
   }
 
+  /** Capturar uma area: congela a parte visivel da aba e a barra cobre a janela para escolher */
+  const [area, setArea] = useState<AreaCongelada | null>(null);
+  const areaAgora = useRef(area);
+  areaAgora.current = area;
+  async function capturarArea(id: string) {
+    const aba = estado.current.abas.find((a) => a.id === id);
+    if (!aba?.criada || aba.travou || areaAgora.current) return;
+    setMenu(null);
+    try {
+      const c = await invoke<Omit<AreaCongelada, "id" | "anonima">>("congelar_aba", { id });
+      setArea({ ...c, id, anonima: !!aba.anonima || ANONIMA });
+    } catch (e) {
+      setAvisoDownloads(`Não deu para capturar a página: ${e}`);
+      abrirDownloads();
+    }
+  }
+  async function terminarArea(fracao: Fracao | null) {
+    const a = areaAgora.current;
+    if (!a) return;
+    setArea(null);
+    let aviso: string;
+    try {
+      const c = await invoke<Captura | null>("capturar_area", { id: a.id, anonima: a.anonima, area: fracao });
+      if (!c) return;
+      aviso = (c.copiada ? "Área copiada e salva em Downloads" : "Área salva em Downloads") + ` (${c.largura} × ${c.altura} px).`;
+    } catch (e) {
+      aviso = `Não deu para capturar a área: ${e}`;
+    }
+    setAvisoDownloads(aviso);
+    abrirDownloads();
+  }
+  // A aba fechou, trocou ou foi para outra janela enquanto escolhia: desiste
+  useEffect(() => {
+    if (area && (ativa !== area.id || !abas.some((a) => a.id === area.id && a.criada))) terminarArea(null);
+  });
+
   /** Pagina Favoritos (organizar): ja aberta, so troca para ela */
   function abrirFavoritos() {
     const ja = estado.current.abas.find((a) => a.url.split(/[?#]/)[0] === URL_FAVORITOS);
@@ -981,6 +1120,8 @@ export default function App() {
         return setRecolhida((r) => (localStorage.setItem(CHAVE_RECOLHIDA, r ? "0" : "1"), !r));
       case "fechar-aba": return estado.current.abas.find((a) => a.id === id)?.fixada ? recusarFechar(id) : fechar(id);
       case "fixar-aba": return fixar(id);
+      case "duplicar-aba": return duplicar(id);
+      case "midia-alternar": return alternarMidia();
       case "silenciar-aba": return silenciar(id);
       case "descartar": return descartar(id);
       case "endereco": return focarBarra();
@@ -989,6 +1130,7 @@ export default function App() {
       case "favoritos": return abrirFavoritos();
       case "capturar": return capturar(false, id);
       case "capturar-inteira": return capturar(true, id);
+      case "capturar-area": return capturarArea(id);
       case "downloads": return abrirDownloads();
       case "aba-anonima": return abrirAba(URL_NOVA_ABA, true, undefined, undefined, true);
       case "janela-anonima": return invoke("janela_anonima");
@@ -1249,6 +1391,13 @@ export default function App() {
           : abrirAba(payload.url, false, undefined, undefined, payload.anonima || ANONIMA),
       ),
       listen<B.Download>("download", ({ payload }) => setDownloads((l) => B.atualizar(l, payload))),
+      listen<{ id: string; midia: Midia | null }>("midia", ({ payload }) => {
+        if (payload.midia) ultimaMidia.current = payload.id;
+        setMidias((m) => {
+          const { [payload.id]: _, ...resto } = m;
+          return payload.midia ? { ...resto, [payload.id]: payload.midia } : resto;
+        });
+      }),
       listen<Atalho>("atalho", ({ payload }) => executar(payload.acao, payload.id)),
       // Aba solta nesta janela, vinda de outra
       listen<{ aba: Aba; x: number; y: number }>("receber-aba", ({ payload }) => receber(payload.aba, payload.x, payload.y)),
@@ -1305,37 +1454,19 @@ export default function App() {
     ];
     janela.isMaximized().then(setMaximizada);
 
-    // Mesmos atalhos com o foco na propria barra
+    // Mesmos atalhos com o foco na propria barra: os do navegador (fixos) e a tabela (teclas.ts)
     function teclado(e: KeyboardEvent) {
       const k = e.key.toLowerCase();
       let acao = "";
-      if (e.ctrlKey && e.shiftKey && k === "t") acao = "reabrir-aba";
-      else if (e.ctrlKey && e.shiftKey && k === "delete") acao = "limpar-dados";
-      else if (e.ctrlKey && k === "t") acao = "nova-aba";
-      else if (e.ctrlKey && k === "w") acao = "fechar-aba";
-      else if (e.ctrlKey && k === "l") acao = "endereco";
-      else if (e.ctrlKey && k === "f") acao = "buscar";
-      else if (e.ctrlKey && k === "h") acao = "historico";
-      else if (e.ctrlKey && e.shiftKey && k === "o") acao = "favoritos";
-      else if (e.ctrlKey && k === "j") acao = "downloads";
-      else if (e.ctrlKey && e.shiftKey && k === "n") acao = "janela-anonima";
-      else if (e.ctrlKey && k === "n") acao = "nova-janela";
-      else if (e.ctrlKey && k === "k") acao = "paleta";
-      else if (e.ctrlKey && e.shiftKey && k === "a") acao = "buscar-abas";
-      else if (e.ctrlKey && k === "tab") acao = e.shiftKey ? "aba-anterior" : "proxima-aba";
-      else if (e.ctrlKey && !e.shiftKey && /^[1-9]$/.test(k)) acao = k === "9" ? "ir-ultima-aba" : `ir-aba-${k}`;
-      else if (e.ctrlKey && e.shiftKey && k === "b") acao = "barra-favoritos";
-      else if (e.ctrlKey && (k === "=" || k === "+")) acao = "zoom+";
+      if (e.ctrlKey && (k === "=" || k === "+")) acao = "zoom+";
       else if (e.ctrlKey && k === "-") acao = "zoom-";
       else if (e.ctrlKey && k === "0") acao = "zoom0";
-      else if (e.key === "F5" || (e.ctrlKey && k === "r")) acao = "recarregar";
-      else if (e.ctrlKey && k === "p") acao = "imprimir";
-      else if (e.key === "F9") acao = "leitura";
-      else if (e.ctrlKey && e.shiftKey && k === "s") acao = "capturar";
-      else if (e.ctrlKey && k === "s") acao = "salvar-pagina";
+      else if (e.key === "F5" || (e.ctrlKey && !e.shiftKey && k === "r")) acao = "recarregar";
+      else if (e.ctrlKey && !e.shiftKey && k === "p") acao = "imprimir";
+      else if (e.ctrlKey && !e.shiftKey && k === "s") acao = "salvar-pagina";
       else if (e.altKey && e.key === "ArrowLeft") acao = "voltar";
       else if (e.altKey && e.key === "ArrowRight") acao = "avancar";
-      else if (e.key === "F12" || (e.ctrlKey && e.shiftKey && k === "i")) acao = "devtools";
+      else acao = K.acaoDaTecla(K.teclaDoEvento(e), tabelaTeclas.current) ?? "";
       if (!acao) return;
       e.preventDefault();
       executar(acao);
@@ -1606,8 +1737,9 @@ export default function App() {
             paletaAbas ? 50 : 9,
             abasRemotas.flatMap((o) => o.abas.map((a) => ({ ...a, onde: o.nome }))),
             paletaAbas,
+            config.teclas,
           ),
-    [paleta, paletaAbas, abas, ativa, favoritos, abasRemotas, outrasJanelas],
+    [paleta, paletaAbas, abas, ativa, favoritos, abasRemotas, outrasJanelas, config.teclas],
   );
 
   function abrirPaleta(soAbas = false) {
@@ -1652,7 +1784,7 @@ export default function App() {
     else if (item.tipo === "aba") ativar(item.alvo);
     else if (item.tipo === "acao") {
       // Essas acoes ja levam o foco para onde precisa (campo de busca, barra, outra aba)
-      if (!["buscar", "buscar-abas", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "favoritos", "capturar", "capturar-inteira", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
+      if (!["buscar", "buscar-abas", "nova-aba", "fechar-aba", "reabrir-aba", "historico", "favoritos", "capturar", "capturar-area", "capturar-inteira", "dividir", "imprimir", "salvar-pagina", "leitura"].includes(item.alvo))
         mostrar(estado.current.ativa, true);
       executar(item.alvo);
     } else abrirAba(item.alvo);
@@ -1675,7 +1807,7 @@ export default function App() {
     const c = cartao.current;
     const extra = Math.max(
       p ? Math.ceil(p.offsetTop + p.offsetHeight - topo) + SOMBRA_PAINEL : 0,
-      foto || abaAtiva?.travou ? innerHeight : 0,
+      foto || abaAtiva?.travou || area ? innerHeight : 0,
       c ? Math.ceil(c.getBoundingClientRect().bottom - topo) + SOMBRA_PAINEL : 0,
     );
     const chave = `${topo}/${lateral}/${extra}`;
@@ -1869,6 +2001,11 @@ export default function App() {
     );
   }
 
+  /** Atalho de agora da acao (a pessoa pode trocar nas Configuracoes) */
+  const dica = (acao: string) => {
+    const k = K.teclasDe(acao, config.teclas)[0];
+    return k ? K.textoDaTecla(k) : undefined;
+  };
   const item = (rotulo: React.ReactNode, acao: () => void, icone?: React.ReactNode, fim?: React.ReactNode) => (
     <div className="sugestao" onMouseDown={(e) => e.preventDefault()} onClick={acao}>
       <span className="icone-sugestao">{icone}</span>
@@ -2060,23 +2197,23 @@ export default function App() {
     const ligado = (sim: boolean) => (sim ? <I.Marca /> : null);
     return (
       <>
-        {item(ANONIMA ? "Nova aba anônima" : "Nova aba", fecharMenuE(() => executar("nova-aba")), <I.Mais />, "Ctrl+T")}
-        {reabrir && item(reabrir, fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />, "Ctrl+Shift+T")}
+        {item(ANONIMA ? "Nova aba anônima" : "Nova aba", fecharMenuE(() => executar("nova-aba")), <I.Mais />, dica("nova-aba"))}
+        {reabrir && item(reabrir, fecharMenuE(() => executar("reabrir-aba")), <I.Recarregar />, dica("reabrir-aba"))}
         {!ANONIMA && item("Nova aba anônima", fecharMenuE(() => executar("aba-anonima")), <I.Mascara />)}
-        {item("Nova janela", fecharMenuE(() => executar("nova-janela")), <I.Janela />, "Ctrl+N")}
-        {item("Nova janela anônima", fecharMenuE(() => executar("janela-anonima")), <I.Mascara />, "Ctrl+Shift+N")}
+        {item("Nova janela", fecharMenuE(() => executar("nova-janela")), <I.Janela />, dica("nova-janela"))}
+        {item("Nova janela anônima", fecharMenuE(() => executar("janela-anonima")), <I.Mascara />, dica("janela-anonima"))}
         <div className="linha-menu" />
-        {item("Histórico", fecharMenuE(() => executar("historico")), <I.Relogio />, "Ctrl+H")}
-        {item("Favoritos", fecharMenuE(() => executar("favoritos")), <I.Estrela />, "Ctrl+Shift+O")}
-        {item("Downloads", () => abrirDownloads(), <I.Baixar />, "Ctrl+J")}
+        {item("Histórico", fecharMenuE(() => executar("historico")), <I.Relogio />, dica("historico"))}
+        {item("Favoritos", fecharMenuE(() => executar("favoritos")), <I.Estrela />, dica("favoritos"))}
+        {item("Downloads", () => abrirDownloads(), <I.Baixar />, dica("downloads"))}
         {item("Senhas", fecharMenuE(() => executar("senhas")), <I.Chave />)}
         {!ANONIMA && item("Sincronização", fecharMenuE(() => executar("sincronia")), <I.Sincronia />)}
         <div className="linha-menu" />
         {item("Abas na lateral", fecharMenuE(() => executar("abas-laterais")), <I.Lateral />, ligado(vertical))}
         {vertical && item("Recolher a coluna de abas", fecharMenuE(() => executar("recolher-lateral")), <I.Recolher />, ligado(recolhida))}
-        {item("Barra de favoritos", fecharMenuE(() => executar("barra-favoritos")), <I.Estrela />, barraFav ? <I.Marca /> : "Ctrl+Shift+B")}
+        {item("Barra de favoritos", fecharMenuE(() => executar("barra-favoritos")), <I.Estrela />, barraFav ? <I.Marca /> : dica("barra-favoritos"))}
         {item("Dividir a tela", fecharMenuE(() => executar("dividir")), <I.Dividir />, ligado(naTela.length > 0))}
-        {item("Buscar na página", fecharMenuE(() => executar("buscar")), <I.Lupa />, "Ctrl+F")}
+        {item("Buscar na página", fecharMenuE(() => executar("buscar")), <I.Lupa />, dica("buscar"))}
         {paginaDaWeb &&
           item(abaAtiva?.traduzida ? "Mostrar original" : "Traduzir para o " + T.nomeDoIdioma(IDIOMA, IDIOMA), fecharMenuE(() => executar("traduzir")), <I.Traduzir />)}
         <div className="linha-zoom">
@@ -2101,23 +2238,71 @@ export default function App() {
             <b>{mb(memoria.totalMb)}</b>
           </div>
         )}
-        {!ANONIMA && item("Limpar dados de navegação", fecharMenuE(() => executar("limpar-dados")), <I.Lixeira />, "Ctrl+Shift+Del")}
+        {!ANONIMA && item("Limpar dados de navegação", fecharMenuE(() => executar("limpar-dados")), <I.Lixeira />, dica("limpar-dados"))}
         {!ANONIMA && item("Extensões", fecharMenuE(() => abrirConfiguracoes("secao-extensoes")), <I.Raio />)}
         {(abaAtiva?.legivel || abaAtiva?.lendo) &&
-          item(abaAtiva.lendo ? "Sair do modo leitura" : "Modo leitura", fecharMenuE(() => executar("leitura")), <I.Livro />, "F9")}
+          item(abaAtiva.lendo ? "Sair do modo leitura" : "Modo leitura", fecharMenuE(() => executar("leitura")), <I.Livro />, dica("leitura"))}
         {(abaAtiva?.video || abaAtiva?.pip) &&
           item(abaAtiva.pip ? "Voltar o vídeo para a página" : "Picture-in-picture", fecharMenuE(() => executar("pip")), <I.Pip />)}
-        {item("Capturar a parte visível", fecharMenuE(() => executar("capturar")), <I.Captura />, "Ctrl+Shift+S")}
-        {item("Capturar a página inteira", fecharMenuE(() => executar("capturar-inteira")), <I.Captura />)}
+        {item("Capturar a parte visível", fecharMenuE(() => executar("capturar")), <I.Captura />, dica("capturar"))}
+        {item("Capturar uma área", fecharMenuE(() => executar("capturar-area")), <I.Captura />, dica("capturar-area"))}
+        {item("Capturar a página inteira", fecharMenuE(() => executar("capturar-inteira")), <I.Captura />, dica("capturar-inteira"))}
         {item("Imprimir…", fecharMenuE(() => executar("imprimir")), <I.Impressora />, "Ctrl+P")}
         {item("Salvar página como…", fecharMenuE(() => executar("salvar-pagina")), <I.Baixar />, "Ctrl+S")}
-        {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, "F12")}
+        {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, dica("devtools"))}
         {item("Configurações", fecharMenuE(() => executar("configuracoes")), <I.Engrenagem />)}
       </>
     );
   }
 
   /** Lista de downloads abaixo do botao de download (ou do de tres pontos, sem downloads) */
+  /** Atalho e paleta: tocar ou pausar a midia que esta tocando (a da aba ativa antes); nada
+   *  tocando, a ultima que mudou */
+  function alternarMidia() {
+    const { abas, ativa } = estado.current;
+    const ids = abas.filter((a) => a.criada && midiasAgora.current[a.id]).map((a) => a.id);
+    const tocando = ids.filter((id) => midiasAgora.current[id].tocando);
+    const alvo = tocando.includes(ativa) ? ativa : (tocando[0] ?? (ultimaMidia.current && ids.includes(ultimaMidia.current) ? ultimaMidia.current : ids[0]));
+    if (alvo) invoke("midia", { id: alvo, acao: "alternar" }).catch((e) => console.warn("midia:", e));
+  }
+
+  function abrirMidia() {
+    const botao = botaoMidia.current;
+    if (!botao) return;
+    const r = botao.getBoundingClientRect();
+    setMenu({ x: r.right - LARGURA_MIDIA, y: r.bottom, midia: true });
+  }
+
+  /** Painel do controle de midia: cada aba com midia, o titulo leva para a aba */
+  function menuMidia() {
+    return sessoesMidia.map(({ aba, m }) => (
+      <div key={aba.id} className="item-midia">
+        <button type="button" className="info-midia" title="Ir para a aba" onClick={fecharMenuE(() => ativar(aba.id))}>
+          <span className="icone-midia">{aba.favicon ? <img src={aba.favicon} alt="" width={16} height={16} /> : <I.Globo />}</span>
+          <span className="textos-midia">
+            <span className="titulo-midia">{m.titulo || aba.titulo}</span>
+            <span className="artista-midia">{m.artista || H.urlCurta(exibir(aba.url))}</span>
+          </span>
+        </button>
+        <span className="botoes-midia">
+          {m.anterior && (
+            <button type="button" className="botao pequeno" title="Anterior" aria-label="Anterior" onClick={() => invoke("midia", { id: aba.id, acao: "anterior" })}>
+              <I.Anterior />
+            </button>
+          )}
+          <button type="button" className="botao tocar-midia" title={m.tocando ? "Pausar" : "Tocar"} aria-label={m.tocando ? "Pausar" : "Tocar"} onClick={() => invoke("midia", { id: aba.id, acao: "alternar" })}>
+            {m.tocando ? <I.Pausar /> : <I.Continuar />}
+          </button>
+          {m.proxima && (
+            <button type="button" className="botao pequeno" title="Próxima" aria-label="Próxima" onClick={() => invoke("midia", { id: aba.id, acao: "proxima" })}>
+              <I.Proxima />
+            </button>
+          )}
+        </span>
+      </div>
+    ));
+  }
+
   function abrirDownloads() {
     const botao = botaoDownloads.current ?? botaoMenu.current;
     if (!botao) return;
@@ -2218,6 +2403,9 @@ export default function App() {
   }
 
   const baixando = downloads.filter((d) => d.estado === "baixando");
+  // Abas desta janela com midia (paginas fechadas ou caidas nao contam)
+  const sessoesMidia = abas.filter((a) => a.criada && !a.travou && midias[a.id]).map((a) => ({ aba: a, m: midias[a.id] }));
+  const midiaTocando = sessoesMidia.some((s) => s.m.tocando);
   const progressoTotal = baixando.every((d) => d.total > 0)
     ? baixando.reduce((s, d) => s + d.recebidos, 0) / Math.max(1, baixando.reduce((s, d) => s + d.total, 0))
     : null;
@@ -2511,6 +2699,8 @@ export default function App() {
         />
       )}
 
+      {area && <SelecaoArea area={area} terminar={terminarArea} />}
+
       {abaAtiva?.travou && (
         <div className="aba-travou" style={{ top: topo, left: lateral }}>
           <div className="cartao-travou" role="alert">
@@ -2762,6 +2952,17 @@ export default function App() {
                   {e.icone ? <img src={e.icone} alt="" width={18} height={18} /> : <I.Raio />}
                 </button>
               ))}
+          {sessoesMidia.length > 0 && (
+            <button
+              ref={botaoMidia}
+              className={"botao fraco botao-midia" + (menu?.midia ? " ligado" : "") + (midiaTocando ? " tocando" : "")}
+              title={midiaTocando ? "Mídia tocando" : "Controle de mídia"}
+              aria-label="Controle de mídia"
+              onClick={() => (menu?.midia ? setMenu(null) : abrirMidia())}
+            >
+              <I.Musica />
+            </button>
+          )}
           {downloads.length > 0 && (
             <button
               ref={botaoDownloads}
@@ -2891,10 +3092,10 @@ export default function App() {
             }}
           />
           <div
-            className={"sugestoes menu-aba" + (menu.downloads ? " menu-downloads" : "")}
+            className={"sugestoes menu-aba" + (menu.downloads ? " menu-downloads" : menu.midia ? " menu-midia" : "")}
             ref={painel}
             style={{
-              left: Math.max(4, Math.min(menu.x, largura - (menu.downloads ? LARGURA_DOWNLOADS : 240) - 4)),
+              left: Math.max(4, Math.min(menu.x, largura - (menu.downloads ? LARGURA_DOWNLOADS : menu.midia ? LARGURA_MIDIA : 240) - 4)),
               top: topoMenu ?? menu.y + 2,
               // Janela baixa: o menu vai ate o pe dela e rola por dentro
               maxHeight: `calc(100vh - ${(topoMenu ?? menu.y + 2) + MARGEM_MENU}px)`,
@@ -2911,6 +3112,8 @@ export default function App() {
                     ? menuPrincipal()
                     : menu.downloads
                       ? menuDownloads()
+                      : menu.midia
+                        ? menuMidia()
                       : menu.pasta
                         ? menuDaPasta(menu.pasta)
                         : menu.favs

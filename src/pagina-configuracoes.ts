@@ -15,6 +15,7 @@ import * as Im from "./importar.ts";
 import * as S from "./sincronia.ts";
 import * as Z from "./zoom.ts";
 import { combina, normalizar } from "./procurar-config.ts";
+import * as K from "./teclas.ts";
 import "./links-do-app.ts";
 
 const CHAVE_VERTICAL = "abas-na-lateral";
@@ -338,6 +339,129 @@ function mostrarAtalhos() {
   listaAtalhos.replaceChildren(...itens);
 }
 
+// Atalhos de teclado (teclas.ts): Alterar grava a proxima tecla. As com Ctrl, Alt ou F o Rust
+// pega antes da pagina (viram acao do navegador); gravando, ele manda para ca (nativo.rs:
+// navegadorGravarTecla / navegadorTecla). As outras chegam aqui pelo keydown.
+const blocosTeclas = $<HTMLDivElement>("blocos-teclas");
+const webview = (window as unknown as { chrome?: { webview?: { postMessage(m: string): void; addEventListener(t: "message", f: (e: { data: unknown }) => void): void } } }).chrome?.webview;
+/** Acao gravando agora; `conflito`: a tecla apertada ja e de outra acao (pergunta se troca) */
+let gravandoTecla: { acao: string; aviso?: string; conflito?: { tecla: K.Tecla; dono: K.AcaoTeclado } } | null = null;
+let rearmar = 0;
+const lerTeclas = () => C.ler(localStorage.getItem(C.CHAVE)).teclas;
+const pedirTecla = (ligar: boolean) => webview?.postMessage(JSON.stringify({ navegadorGravarTecla: ligar }));
+
+function gravarTecla(acao: string | null) {
+  clearInterval(rearmar);
+  gravandoTecla = acao ? { acao } : null;
+  pedirTecla(!!acao);
+  // O Rust para de gravar sozinho em 30 s: enquanto a pessoa pensa, pede de novo
+  if (acao) rearmar = window.setInterval(() => pedirTecla(true), 20_000);
+  mostrarTeclas();
+}
+
+function salvarTeclas(acao: string, teclas: K.Tecla[]) {
+  gravar({ teclas: K.trocar(lerTeclas(), acao, teclas) });
+  gravarTecla(null);
+}
+
+function receberTecla(k: K.Tecla) {
+  if (!gravandoTecla) return;
+  const sem = !k.ctrl && !k.alt && !k.shift;
+  if (sem && k.vk === 27) return gravarTecla(null); // Esc
+  if (sem && (k.vk === 8 || k.vk === 46)) return salvarTeclas(gravandoTecla.acao, []); // Backspace, Delete
+  const problema = K.problemaDaTecla(k);
+  const dono = problema ? undefined : K.quemUsa(k, lerTeclas(), gravandoTecla.acao);
+  if (!problema && !dono) return salvarTeclas(gravandoTecla.acao, [k]);
+  gravandoTecla = { acao: gravandoTecla.acao, aviso: problema ?? undefined, conflito: dono && { tecla: k, dono } };
+  if (problema) pedirTecla(true); // tenta de novo
+  mostrarTeclas();
+}
+
+webview?.addEventListener("message", (e) => {
+  const k = (e.data as { navegadorTecla?: unknown } | null)?.navegadorTecla;
+  if (K.teclaValida(k)) receberTecla(k);
+});
+// Teclas que o Rust nao pega (sem Ctrl e sem Alt)
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (!gravandoTecla || gravandoTecla.conflito || ["Shift", "Control", "Alt", "Meta", "AltGraph"].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    receberTecla(K.teclaDoEvento(e));
+  },
+  true,
+);
+addEventListener("pagehide", () => gravandoTecla && pedirTecla(false));
+
+const chips = (teclas: K.Tecla[]) =>
+  teclas.length
+    ? teclas.map((k) => criar("span", { className: "tecla" }, ...K.textoDaTecla(k).split(/\+(?=.)/).map((p) => criar("kbd", { textContent: p }))))
+    : [criar("span", { className: "sem-tecla", textContent: "Sem atalho" })];
+
+function itemTecla(a: K.AcaoTeclado, trocadas: K.TeclasTrocadas): HTMLLIElement {
+  const teclas = K.teclasDe(a.acao, trocadas);
+  const li = criar("li", { className: "item item-tecla" });
+  li.dataset.busca = teclas.map(K.textoDaTecla).join(" ");
+  const g = gravandoTecla?.acao === a.acao ? gravandoTecla : null;
+  const texto = criar("span", { className: "texto" }, a.titulo);
+  if (g?.conflito) texto.append(criar("small", { className: "aviso-tecla", textContent: `${K.textoDaTecla(g.conflito.tecla)} já é de “${g.conflito.dono.titulo}”. Trocar?` }));
+  else if (g?.aviso) texto.append(criar("small", { className: "aviso-tecla", textContent: g.aviso }));
+  else if (g) texto.append(criar("small", { textContent: "Backspace tira o atalho · Esc cancela" }));
+  const lado = criar("span", { className: "teclas-acao" });
+  if (g?.conflito) {
+    const { tecla } = g.conflito;
+    lado.append(...chips([tecla]), botao("Trocar", () => salvarTeclas(a.acao, [tecla]), "botao principal"), botao("Cancelar", () => gravarTecla(null)));
+  } else if (g) {
+    lado.append(criar("span", { className: "gravando-tecla", textContent: "Aperte as teclas…" }), botao("Cancelar", () => gravarTecla(null)));
+  } else {
+    lado.append(...chips(teclas), botao("Alterar", () => gravarTecla(a.acao)));
+    if (trocadas[a.acao]) {
+      const b = botao("Padrão", () => {
+        gravar({ teclas: K.restaurar(lerTeclas(), a.acao) });
+        mostrarTeclas();
+      });
+      b.title = `Volta para ${a.padrao.map(K.textoDaTecla).join(" ou ") || "sem atalho"}`;
+      lado.append(b);
+    }
+  }
+  li.append(texto, lado);
+  return li;
+}
+
+function mostrarTeclas() {
+  const trocadas = lerTeclas();
+  const grupos = [...new Set(K.ACOES_TECLADO.map((a) => a.grupo))];
+  const blocos = grupos.map((g) =>
+    criar("div", { className: "bloco" }, criar("h2", { textContent: g }), criar("ul", { className: "grupo" }, ...K.ACOES_TECLADO.filter((a) => a.grupo === g).map((a) => itemTecla(a, trocadas)))),
+  );
+  for (const b of blocos) b.setAttribute("data-por-item", "");
+  const fixos = criar(
+    "div",
+    { className: "bloco" },
+    criar("h2", { textContent: "Do próprio navegador (não mudam)" }),
+    criar("ul", { className: "grupo" }, ...K.FIXOS.map((f) => criar("li", { className: "item item-tecla" }, criar("span", { className: "texto" }, f.titulo), criar("span", { className: "teclas-acao" }, ...chips(f.teclas))))),
+  );
+  fixos.setAttribute("data-por-item", "");
+  const mudou = Object.keys(trocadas).length;
+  const todos = criar(
+    "div",
+    { className: "bloco" },
+    criar("h2", { textContent: "Todos" }),
+    criar(
+      "ul",
+      { className: "grupo" },
+      criar(
+        "li",
+        { className: "item" },
+        criar("span", { className: "texto" }, "Voltar todos os atalhos ao padrão", criar("small", { textContent: mudou ? `${mudou} ${mudou === 1 ? "ação trocada" : "ações trocadas"}` : "Nenhum atalho trocado" })),
+        Object.assign(botao("Restaurar", () => (gravar({ teclas: {} }), gravarTecla(null))), { disabled: !mudou }),
+      ),
+    ),
+  );
+  blocosTeclas.replaceChildren(...blocos, fixos, todos);
+}
+
 // Sincronizacao: a janela propria cuida de tudo (a senha nao passa pelo localStorage); aqui so o
 // estado, que a barra espelha
 const textoSincroniaDesligada = [...$<HTMLSpanElement>("sincronia-texto").childNodes];
@@ -635,11 +759,13 @@ window.addEventListener("storage", (e) => {
     mostrar();
     // Mudou em outra aba de Configuracoes: a lista acompanha (o formulario aberto fica)
     if (e.key === C.CHAVE && editandoAtalho === null) mostrarAtalhos();
+    if (e.key === C.CHAVE && !gravandoTecla) mostrarTeclas();
   }
 });
 mostrar();
 mostrarZooms();
 mostrarAtalhos();
+mostrarTeclas();
 irParaEndereco();
 mostrarExtensoes(localStorage.getItem(X.LISTA));
 pedir({ acao: "listar" });

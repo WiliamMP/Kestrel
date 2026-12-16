@@ -287,6 +287,56 @@ small {
   font-size: 12px;
 }
 
+/* Atalhos de teclado: as teclas em chips, como no Mac */
+.nota-teclas {
+  margin: 10px 16px 0;
+  color: var(--texto-fraco);
+  font-size: 13px;
+}
+.item-tecla .texto small {
+  white-space: normal;
+}
+.teclas-acao {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tecla {
+  display: inline-flex;
+  gap: 3px;
+}
+.tecla + .tecla::before {
+  content: "ou";
+  align-self: center;
+  margin-right: 5px;
+  color: var(--texto-fraco);
+  font-size: 12px;
+}
+kbd {
+  min-width: 22px;
+  box-sizing: border-box;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--campo);
+  box-shadow: inset 0 -1px 0 var(--borda);
+  font: 12px/18px inherit;
+  font-family: inherit;
+  text-align: center;
+}
+.sem-tecla,
+.gravando-tecla {
+  color: var(--texto-fraco);
+  font-size: 13px;
+}
+.gravando-tecla {
+  color: var(--destaque);
+  font-weight: 600;
+}
+.aviso-tecla {
+  color: var(--erro-borda) !important;
+}
+
 @media (max-width: 760px) {
   body.com-secoes {
     grid-template-columns: 200px minmax(0, 1fr);

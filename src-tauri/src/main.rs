@@ -22,6 +22,7 @@ mod captura;
 mod pip;
 mod som;
 mod memoria;
+mod midia;
 mod nativo;
 mod senhas;
 mod scriptlets;
@@ -212,7 +213,7 @@ pub struct EstadoAba {
 
 #[derive(Clone, Serialize)]
 struct Atalho {
-    acao: &'static str,
+    acao: String,
     id: String,
 }
 
@@ -221,8 +222,8 @@ pub fn emitir(app: &AppHandle, estado: EstadoAba) {
     janelas::emitir_na_aba(app, &id, "aba", estado);
 }
 
-pub fn emitir_atalho(app: &AppHandle, acao: &'static str, id: &str) {
-    janelas::emitir_na_aba(app, id, "atalho", Atalho { acao, id: id.into() });
+pub fn emitir_atalho(app: &AppHandle, acao: &str, id: &str) {
+    janelas::emitir_na_aba(app, id, "atalho", Atalho { acao: acao.into(), id: id.into() });
 }
 
 /// Tamanho da area util da janela em px logicos.
@@ -480,6 +481,7 @@ fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str
         .initialization_script(foto::SCRIPT) // aba com texto digitado nao fecha para liberar memoria
         .initialization_script(fachada::SCRIPT) // video do YouTube e chat do site so carregam ao clicar
         .initialization_script(include_str!("abrir-atras.js")) // clique do meio num link: aba atras
+        .initialization_script(midia::SCRIPT) // controle de midia da barra
         .on_document_title_changed(|w, titulo| {
             emitir(w.app_handle(), EstadoAba { id: w.label().into(), titulo: Some(titulo), ..Default::default() });
         })
@@ -641,6 +643,7 @@ pub fn esquecer_aba(app: &AppHandle, id: &str, foto: bool) {
     if foto {
         foto::esquecer(app, id);
     }
+    midia::esquecer(id);
     let estado = app.state::<Estado>();
     estado.escondidas.lock().unwrap().remove(id);
     estado.bloqueados.lock().unwrap().remove(id);
@@ -958,6 +961,10 @@ fn main() {
             leitura::modo_leitura,
             pip::picture_in_picture,
             som::silenciar_aba,
+            nativo::definir_teclas,
+            midia::midia,
+            captura::congelar_aba,
+            captura::capturar_area,
             captura::capturar_pagina,
             limpeza::limpar_dados,
             importar::perfis_de_outros_navegadores,

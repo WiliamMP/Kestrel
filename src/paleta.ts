@@ -3,6 +3,7 @@
 import { pareceEndereco, resolverEndereco, rotuloDaBusca, termoDaBusca } from "./endereco.ts";
 import * as F from "./favoritos.ts";
 import * as H from "./historico.ts";
+import { teclasDe, textoDaTecla, type TeclasTrocadas } from "./teclas.ts";
 
 export type TipoItem = "aba" | "acao" | "favorito" | "historico" | "remota" | "ir" | "busca";
 /** alvo: id da aba (aba), nome da acao (acao) ou URL (o resto). `janela`: aba de outra janela. */
@@ -11,42 +12,53 @@ export type AbaPaleta = { id: string; titulo: string; url: string; janela?: stri
 /** Aba aberta em outro computador (sincronizacao): `onde` = nome do computador */
 export type AbaRemota = { titulo: string; url: string; onde: string };
 
+// O atalho de teclado entra no detalhe na hora (teclas.ts: a pessoa pode trocar); os fixos do
+// navegador (F5, Ctrl+P, zoom) ficam escritos aqui
 export const ACOES = [
-  { alvo: "nova-aba", titulo: "Nova aba", detalhe: "Ctrl+T" },
-  { alvo: "fechar-aba", titulo: "Fechar aba", detalhe: "Ctrl+W" },
-  { alvo: "reabrir-aba", titulo: "Reabrir aba fechada", detalhe: "Ctrl+Shift+T" },
-  { alvo: "fixar-aba", titulo: "Fixar ou desafixar aba", detalhe: "Aba pequena no começo, que o Ctrl+W não fecha" },
+  { alvo: "nova-aba", titulo: "Nova aba", detalhe: "" },
+  { alvo: "fechar-aba", titulo: "Fechar aba", detalhe: "" },
+  { alvo: "reabrir-aba", titulo: "Reabrir aba fechada", detalhe: "" },
+  { alvo: "fixar-aba", titulo: "Fixar ou desafixar aba", detalhe: "Aba pequena no começo, que não fecha pelo atalho" },
   { alvo: "silenciar-aba", titulo: "Silenciar ou ativar o som da aba", detalhe: "Também no alto-falante da aba tocando som" },
-  { alvo: "limpar-dados", titulo: "Limpar dados de navegação", detalhe: "Ctrl+Shift+Del" },
+  { alvo: "duplicar-aba", titulo: "Duplicar aba", detalhe: "A mesma página numa aba nova, logo depois" },
+  { alvo: "midia-alternar", titulo: "Tocar ou pausar a mídia", detalhe: "A música ou o vídeo de qualquer aba (também no botão da nota, na barra)" },
+  { alvo: "limpar-dados", titulo: "Limpar dados de navegação", detalhe: "" },
   { alvo: "aba-anonima", titulo: "Nova aba anônima", detalhe: "Não guarda histórico, cookies nem senhas" },
-  { alvo: "buscar-abas", titulo: "Pesquisar abas", detalhe: "Ctrl+Shift+A (pelo título ou endereço)" },
-  { alvo: "nova-janela", titulo: "Nova janela", detalhe: "Ctrl+N" },
-  { alvo: "janela-anonima", titulo: "Nova janela anônima", detalhe: "Ctrl+Shift+N" },
+  { alvo: "buscar-abas", titulo: "Pesquisar abas", detalhe: "Pelo título ou endereço" },
+  { alvo: "nova-janela", titulo: "Nova janela", detalhe: "" },
+  { alvo: "janela-anonima", titulo: "Nova janela anônima", detalhe: "" },
   { alvo: "abas-laterais", titulo: "Abas na lateral", detalhe: "Coluna à esquerda (de novo: volta para cima)" },
   { alvo: "recolher-lateral", titulo: "Recolher ou expandir a coluna de abas", detalhe: "Abas na lateral só com os ícones" },
-  { alvo: "barra-favoritos", titulo: "Barra de favoritos", detalhe: "Mostrar ou esconder (Ctrl+Shift+B)" },
+  { alvo: "barra-favoritos", titulo: "Barra de favoritos", detalhe: "Mostrar ou esconder" },
   { alvo: "dividir", titulo: "Dividir a tela", detalhe: "Duas abas lado a lado (de novo: volta para uma)" },
   { alvo: "recarregar", titulo: "Recarregar a página", detalhe: "F5" },
-  { alvo: "buscar", titulo: "Buscar na página", detalhe: "Ctrl+F" },
-  { alvo: "leitura", titulo: "Modo leitura", detalhe: "F9 (páginas com artigo; de novo: volta para a página)" },
+  { alvo: "buscar", titulo: "Buscar na página", detalhe: "" },
+  { alvo: "leitura", titulo: "Modo leitura", detalhe: "Páginas com artigo; também lê em voz alta (de novo: volta para a página)" },
   { alvo: "pip", titulo: "Picture-in-picture", detalhe: "O vídeo da página numa janelinha por cima de tudo (de novo: volta)" },
-  { alvo: "capturar", titulo: "Capturar a parte visível", detalhe: "Copia a imagem e salva em Downloads (Ctrl+Shift+S)" },
+  { alvo: "capturar", titulo: "Capturar a parte visível", detalhe: "Copia a imagem e salva em Downloads" },
+  { alvo: "capturar-area", titulo: "Capturar uma área", detalhe: "Escolha com o mouse o pedaço da página" },
   { alvo: "capturar-inteira", titulo: "Capturar a página inteira", detalhe: "Copia a imagem e salva em Downloads" },
   { alvo: "imprimir", titulo: "Imprimir", detalhe: "Ctrl+P (também salva em PDF)" },
   { alvo: "salvar-pagina", titulo: "Salvar página como", detalhe: "Ctrl+S" },
-  { alvo: "historico", titulo: "Histórico", detalhe: "Ctrl+H" },
-  { alvo: "favoritos", titulo: "Favoritos", detalhe: "Organizar: editar, pastas, importar e exportar (Ctrl+Shift+O)" },
-  { alvo: "downloads", titulo: "Downloads", detalhe: "Ctrl+J" },
+  { alvo: "historico", titulo: "Histórico", detalhe: "" },
+  { alvo: "favoritos", titulo: "Favoritos", detalhe: "Organizar: editar, pastas, importar e exportar" },
+  { alvo: "downloads", titulo: "Downloads", detalhe: "" },
   { alvo: "senhas", titulo: "Senhas", detalhe: "Gerenciar senhas salvas, verificar e exportar" },
   { alvo: "sincronia", titulo: "Sincronização", detalhe: "Favoritos, histórico, senhas e abas entre os seus computadores" },
   { alvo: "zoom+", titulo: "Aumentar o zoom", detalhe: "Ctrl +" },
   { alvo: "zoom-", titulo: "Diminuir o zoom", detalhe: "Ctrl -" },
   { alvo: "zoom0", titulo: "Zoom em 100%", detalhe: "Ctrl+0" },
   { alvo: "traduzir", titulo: "Traduzir a página", detalhe: "Para o idioma do sistema (de novo: mostra o original)" },
-  { alvo: "devtools", titulo: "Ferramentas do desenvolvedor", detalhe: "F12 ou Ctrl+Shift+I" },
+  { alvo: "devtools", titulo: "Ferramentas do desenvolvedor", detalhe: "" },
   { alvo: "atualizacao", titulo: "Procurar atualização", detalhe: "Baixa e instala a versão nova do navegador" },
   { alvo: "configuracoes", titulo: "Configurações", detalhe: "Pesquisa, abas e bloqueio de anúncios" },
 ];
+
+/** "Copia a imagem (Ctrl+Shift+S)"; so o atalho quando nao ha texto */
+export function comAtalho(acao: string, detalhe: string, teclas: TeclasTrocadas): string {
+  const atalho = teclasDe(acao, teclas).map(textoDaTecla).join(" ou ");
+  return !atalho ? detalhe : detalhe ? `${detalhe} (${atalho})` : atalho;
+}
 
 /** Minusculo e sem acento: "histo" acha "Histórico". */
 const normal = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -70,6 +82,8 @@ export function montarPaleta(
   remotas: AbaRemota[] = [],
   /** Pesquisar abas (Ctrl+Shift+A): so as abas abertas, sem acoes nem sites */
   soAbas = false,
+  /** Atalhos trocados nas Configuracoes (o detalhe da acao mostra o de agora) */
+  teclas: TeclasTrocadas = {},
 ): ItemPaleta[] {
   const t = texto.trim();
   const termos = termosDe(t);
@@ -81,7 +95,7 @@ export function montarPaleta(
     ...(a.janela ? { janela: a.janela } : {}),
   }));
   if (soAbas) return itens.slice(0, limite);
-  for (const a of ACOES) if (tem(a.titulo, termos)) itens.push({ tipo: "acao", ...a });
+  for (const a of ACOES) if (tem(a.titulo, termos)) itens.push({ tipo: "acao", ...a, detalhe: comAtalho(a.alvo, a.detalhe, teclas) });
   if (!t) return itens.slice(0, limite);
 
   for (const f of F.sugerir(t, favoritos, 4))

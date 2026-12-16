@@ -1,10 +1,11 @@
-// Captura da pagina (menu ⋮, paleta, Ctrl+Shift+S): a parte visivel ou a pagina inteira, pelo
-// DevTools da aba (Page.captureScreenshot). Como a Ferramenta de Captura do Windows: o PNG vai
+// Captura da pagina (menu ⋮, paleta, Ctrl+Shift+S): a parte visivel, a pagina inteira ou uma
+// area escolhida com o mouse, pelo DevTools da aba (Page.captureScreenshot). Como a Ferramenta de Captura do Windows: o PNG vai
 // para a area de transferencia e para a pasta Downloads, e entra na lista de downloads da barra.
 // Area de transferencia e hora sao chamadas diretas ao Windows (user32/kernel32): features novas
 // no crate windows recompilariam o Tauri inteiro.
 use std::{
     path::{Path, PathBuf},
+    sync::Mutex,
     time::Duration,
 };
 
@@ -42,10 +43,59 @@ pub async fn capturar_pagina(app: AppHandle, id: String, inteira: bool, anonima:
     } else {
         (json!({ "format": "png" }), false)
     };
-    let r = json_de(nativo::devtools(&webview, "Page.captureScreenshot", params.to_string(), Duration::from_secs(60)).await?)?;
-    let png = base64::engine::general_purpose::STANDARD
+    let png = foto_png(&webview, params).await?;
+    guardar(&app, &url, png, cortada, anonima).await
+}
+
+/// Captura de uma area: a barra mostra a parte visivel congelada (congelar_aba), a pessoa
+/// arrasta o retangulo e capturar_area recorta essa mesma imagem. Fica so a ultima.
+static CONGELADA: Mutex<Option<(String, Vec<u8>)>> = Mutex::new(None);
+
+#[derive(Serialize)]
+pub struct Congelada {
+    /// data:image/png;base64,...
+    imagem: String,
+    /// Onde a aba fica na janela (px logicos): a barra poe a imagem por cima dela
+    x: f64,
+    y: f64,
+    largura: f64,
+    altura: f64,
+}
+
+#[tauri::command]
+pub async fn congelar_aba(app: AppHandle, id: String) -> Result<Congelada, String> {
+    let webview = crate::aba(&app, &id)?;
+    let (pos, tam) = crate::area_da_aba(&webview.window(), &id);
+    let png = foto_png(&webview, json!({ "format": "png" })).await?;
+    let imagem = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&png));
+    *CONGELADA.lock().unwrap() = Some((id, png));
+    Ok(Congelada { imagem, x: pos.x, y: pos.y, largura: tam.width, altura: tam.height })
+}
+
+/// Recorta a imagem congelada. x, y, largura e altura vao de 0 a 1 (fracao da imagem): a barra
+/// nao precisa saber a escala da tela. Sem area (Esc), so solta a imagem.
+#[tauri::command]
+pub async fn capturar_area(app: AppHandle, id: String, anonima: bool, area: Option<[f64; 4]>) -> Result<Option<Captura>, String> {
+    let congelada = CONGELADA.lock().unwrap().take();
+    let Some(area) = area else { return Ok(None) };
+    let png = match congelada {
+        Some((de, png)) if de == id => png,
+        _ => return Err("a imagem da aba sumiu, tente de novo".into()),
+    };
+    let url = crate::aba(&app, &id)?.url().map(|u| u.to_string()).unwrap_or_default();
+    let recortada = tauri::async_runtime::spawn_blocking(move || recortar(&png, area)).await.map_err(|e| e.to_string())?.ok_or("área inválida")?;
+    guardar(&app, &url, recortada, false, anonima).await.map(Some)
+}
+
+async fn foto_png(webview: &tauri::Webview, params: Value) -> Result<Vec<u8>, String> {
+    let r = json_de(nativo::devtools(webview, "Page.captureScreenshot", params.to_string(), Duration::from_secs(60)).await?)?;
+    base64::engine::general_purpose::STANDARD
         .decode(r["data"].as_str().ok_or("a página não deixou capturar")?)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
+
+/// Salva em Downloads, copia e poe na lista de downloads da barra
+async fn guardar(app: &AppHandle, url: &str, png: Vec<u8>, cortada: bool, anonima: bool) -> Result<Captura, String> {
     let (largura, altura) = tamanho_png(&png).ok_or("imagem inválida")?;
     let pasta = app.path().download_dir().map_err(|e| e.to_string())?;
     let caminho = livre(&pasta, &nome_do_arquivo(&url, agora()));
@@ -53,8 +103,39 @@ pub async fn capturar_pagina(app: AppHandle, id: String, inteira: bool, anonima:
     let bytes = png.len() as i64;
     let copiada = tauri::async_runtime::spawn_blocking(move || copiar(&png)).await.unwrap_or(false);
     let caminho = caminho.to_string_lossy().into_owned();
-    downloads::concluido(&app, &url, &caminho, bytes, anonima);
+    downloads::concluido(app, url, &caminho, bytes, anonima);
     Ok(Captura { caminho, largura, altura, cortada, copiada })
+}
+
+/// Pedaco do PNG: [x, y, largura, altura] em fracoes da imagem, arredondado para fora (o que a
+/// pessoa viu dentro do retangulo sai inteiro). Pelo menos 1 pixel.
+fn recortar(png: &[u8], [x, y, l, a]: [f64; 4]) -> Option<Vec<u8>> {
+    if ![x, y, l, a].iter().all(|v| v.is_finite()) || l <= 0.0 || a <= 0.0 {
+        return None;
+    }
+    let mut dec = png::Decoder::new_with_limits(png, png::Limits { bytes: MAX_COPIA + (64 << 20) });
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut leitor = dec.read_info().ok()?;
+    let mut pixels = vec![0u8; leitor.output_buffer_size()];
+    let info = leitor.next_frame(&mut pixels).ok()?;
+    let (w, h) = (info.width as f64, info.height as f64);
+    let canais = info.line_size / info.width as usize;
+    let x0 = (x * w).floor().clamp(0.0, w - 1.0) as usize;
+    let y0 = (y * h).floor().clamp(0.0, h - 1.0) as usize;
+    let x1 = ((x + l) * w).ceil().clamp(x0 as f64 + 1.0, w) as usize;
+    let y1 = ((y + a) * h).ceil().clamp(y0 as f64 + 1.0, h) as usize;
+    let mut saida = Vec::new();
+    let mut enc = png::Encoder::new(&mut saida, (x1 - x0) as u32, (y1 - y0) as u32);
+    enc.set_color(info.color_type);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut escritor = enc.write_header().ok()?;
+    let mut dados = Vec::with_capacity((x1 - x0) * (y1 - y0) * canais);
+    for linha in pixels[..info.buffer_size()].chunks_exact(info.line_size).skip(y0).take(y1 - y0) {
+        dados.extend_from_slice(&linha[x0 * canais..x1 * canais]);
+    }
+    escritor.write_image_data(&dados).ok()?;
+    escritor.finish().ok()?;
+    Some(saida)
 }
 
 fn json_de(texto: String) -> Result<Value, String> {
@@ -198,6 +279,11 @@ fn dib_de_png(png: &[u8]) -> Option<Vec<u8>> {
 /// Poe a imagem na area de transferencia: DIB (todo programa cola) e PNG (navegadores e Office
 /// preferem). Outro programa pode estar com ela aberta: tenta por meio segundo.
 fn copiar(png: &[u8]) -> bool {
+    // So no build de teste: NAVEGADOR_SEM_COPIAR deixa a area de transferencia de quem testa em paz
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NAVEGADOR_SEM_COPIAR").is_some() {
+        return false;
+    }
     let Some(dib) = dib_de_png(png) else { return false };
     let aberta = (0..25).any(|_| unsafe { OpenClipboard(0) } != 0 || {
         std::thread::sleep(Duration::from_millis(20));
@@ -266,6 +352,31 @@ mod testes {
         let rgb = dib_de_png(&png_de(1, 1, png::ColorType::Rgb, &[10, 20, 30])).unwrap();
         assert_eq!(&rgb[40..], &[30, 20, 10, 255]);
         assert_eq!(dib_de_png(b"nao e png"), None);
+    }
+
+    #[test]
+    fn recorte_de_uma_area() {
+        // 4x2 RGB: cada pixel com o numero dele
+        let px: Vec<u8> = (0..8u8).flat_map(|i| [i, i, i]).collect();
+        let png = png_de(4, 2, png::ColorType::Rgb, &px);
+        // Metade da direita, linha de baixo
+        let r = recortar(&png, [0.5, 0.5, 0.5, 0.5]).unwrap();
+        assert_eq!(tamanho_png(&r), Some((2, 1)));
+        let dib = dib_de_png(&r).unwrap();
+        assert_eq!(&dib[40..], &[6, 6, 6, 255, 7, 7, 7, 255]);
+        // Pedaco no meio de pixels: arredonda para fora
+        assert_eq!(tamanho_png(&recortar(&png, [0.3, 0.1, 0.1, 0.1]).unwrap()), Some((1, 1)));
+        assert_eq!(tamanho_png(&recortar(&png, [0.1, 0.0, 0.5, 1.0]).unwrap()), Some((3, 2)));
+        // Fora da imagem: fica dentro dela
+        assert_eq!(tamanho_png(&recortar(&png, [0.9, 0.9, 5.0, 5.0]).unwrap()), Some((1, 1)));
+        assert_eq!(tamanho_png(&recortar(&png, [-1.0, -1.0, 0.1, 0.1]).unwrap()), Some((1, 1)));
+        // RGBA tambem
+        let rgba = png_de(2, 1, png::ColorType::Rgba, &[1, 2, 3, 4, 5, 6, 7, 8]);
+        let r = recortar(&rgba, [0.5, 0.0, 0.5, 1.0]).unwrap();
+        assert_eq!(&dib_de_png(&r).unwrap()[40..], &[7, 6, 5, 8]);
+        assert_eq!(recortar(&png, [0.0, 0.0, 0.0, 1.0]), None);
+        assert_eq!(recortar(&png, [f64::NAN, 0.0, 1.0, 1.0]), None);
+        assert_eq!(recortar(b"x", [0.0, 0.0, 1.0, 1.0]), None);
     }
 
     #[test]
