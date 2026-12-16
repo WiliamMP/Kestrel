@@ -33,6 +33,7 @@ mod senhas;
 mod enderecos;
 mod lateral;
 mod aplicativos;
+mod claude;
 mod scriptlets;
 mod sincronia;
 mod tarefas;
@@ -90,6 +91,8 @@ pub struct Estado {
     /// Aba de espaco ou anonima mostrando pagina do app no ambiente padrao -> (espaco, anonima).
     /// Ela nunca navega para um site: renasce no ambiente/modo dela (navegar_aba).
     pub hospedes: Mutex<HashMap<String, (String, bool)>>,
+    /// Abas anonimas (o Claude nunca usa: claude.rs)
+    pub anonimas: Mutex<std::collections::HashSet<String>>,
 }
 
 /// Espaco de sempre: a pasta padrao do WebView2, com os logins de antes dos espacos.
@@ -480,6 +483,9 @@ fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str
     // anonimo (onde esta o localStorage da barra), e renasce no espaco/anonima quando sai para
     // um site (nativo::ligar_eventos)
     let hospede = (espaco != ESPACO_PADRAO || anonima) && pagina_do_app(url);
+    if anonima {
+        app.state::<Estado>().anonimas.lock().unwrap().insert(id.to_string());
+    }
     // Anonima (InPrivate): cookies e cache so na memoria, somem quando a ultima anonima fecha
     let privada = anonima && !hospede;
     let pasta = pasta_do_espaco(app, if hospede { ESPACO_PADRAO } else { espaco })?;
@@ -675,6 +681,8 @@ pub fn esquecer_aba(app: &AppHandle, id: &str, foto: bool) {
     estado.escondidas.lock().unwrap().remove(id);
     estado.bloqueados.lock().unwrap().remove(id);
     estado.hospedes.lock().unwrap().remove(id);
+    estado.anonimas.lock().unwrap().remove(id);
+    claude::esquecer_aba(app, id);
     estado.frames.lock().unwrap().retain(|_, aba| aba != id);
     senhas::esquecer_aba(app, id);
     enderecos::esquecer_aba(app, id);
@@ -960,6 +968,11 @@ async fn memoria(app: AppHandle) -> Result<memoria::Memoria, String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // Ponte do Claude (claude.rs): fala MCP pelo stdin/stdout com o Claude e repassa ao Kestrel aberto
+    if args.iter().any(|a| a == claude::ARG_MCP) {
+        claude::ponte();
+        return;
+    }
     let anonima = args.iter().any(|a| a == ARG_ANONIMA);
     // Site instalado como aplicativo (aplicativos.rs): processo proprio, so com a janela dele
     let aplicativo = aplicativos::url_do_argumento(&args);
@@ -1001,6 +1014,7 @@ fn main() {
         .manage(Estado::default())
         .manage(senhas::Cofre::default())
         .manage(enderecos::Enderecos::default())
+        .manage(claude::Claude::default())
         .manage(lateral::Lateral::default())
         .manage(traducao::Traducoes::default())
         .manage(painel::Painel::default())
@@ -1014,6 +1028,7 @@ fn main() {
             enderecos::abrir_enderecos, enderecos::listar_enderecos, enderecos::salvar_endereco, enderecos::excluir_endereco,
             lateral::painel_recarregar, lateral::painel_endereco, lateral::painel_tirar,
             aplicativos::preparar_app, aplicativos::instalar_app, aplicativos::listar_apps, aplicativos::remover_app, aplicativos::abrir_app,
+            claude::claude_ligar, claude::claude_estado, claude::claude_resposta, claude::claude_compartilhar,
             senhas::revelar_senha, senhas::salvar_conta, senhas::excluir_conta, senhas::importar_csv,
             senhas::popup_contas,
             senhas::sair_da_lista,

@@ -48,6 +48,7 @@ export const ACOES = [
   { alvo: "enderecos", titulo: "Endereços", detalhe: "Endereços que preenchem formulários inteiros" },
   { alvo: "painel-lateral", titulo: "Painel lateral", detalhe: "Sites fixos na direita da janela (WhatsApp, música...)" },
   { alvo: "instalar-app", titulo: "Instalar como aplicativo", detalhe: "O site ganha janela própria e atalho na área de trabalho e no menu Iniciar" },
+  { alvo: "claude-compartilhar", titulo: "Compartilhar a aba com o Claude", detalhe: "O Claude passa a poder ler e mexer nesta aba (de novo: para)" },
   { alvo: "sincronia", titulo: "Sincronização", detalhe: "Favoritos, histórico, senhas e abas entre os seus computadores" },
   { alvo: "zoom+", titulo: "Aumentar o zoom", detalhe: "Ctrl +" },
   { alvo: "zoom-", titulo: "Diminuir o zoom", detalhe: "Ctrl -" },

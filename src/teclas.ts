@@ -83,6 +83,7 @@ export const ACOES_TECLADO: AcaoTeclado[] = [
   { acao: "enderecos", titulo: "Endereços", grupo: PAGINAS, padrao: [] },
   { acao: "painel-lateral", titulo: "Mostrar ou esconder o painel lateral", grupo: PAGINAS, padrao: [] },
   { acao: "instalar-app", titulo: "Instalar o site como aplicativo", grupo: PAGINAS, padrao: [] },
+  { acao: "claude-compartilhar", titulo: "Compartilhar a aba com o Claude (ou parar)", grupo: PAGINAS, padrao: [] },
   { acao: "limpar-dados", titulo: "Limpar dados de navegação", grupo: PAGINAS, padrao: [t("Ctrl+Shift+Delete")] },
   { acao: "configuracoes", titulo: "Configurações", grupo: PAGINAS, padrao: [] },
   { acao: "tarefas", titulo: "Gerenciador de tarefas", grupo: PAGINAS, padrao: [t("Shift+Esc")] },

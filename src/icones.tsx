@@ -112,6 +112,12 @@ export const Local = () => (
     <circle cx="8" cy="6.6" r="1.6" />
   </svg>
 );
+/** Claude no Kestrel: estrela de raios (generica, nao e o logotipo) */
+export const Claude = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.5}>
+    <path d="M8 1.6v4M8 10.4v4M1.6 8h4M10.4 8h4M3.5 3.5l2.8 2.8M9.7 9.7l2.8 2.8M12.5 3.5 9.7 6.3M6.3 9.7l-2.8 2.8" />
+  </svg>
+);
 /** Instalar como aplicativo: janela com uma seta para dentro */
 export const Instalar = () => (
   <svg {...svg} width={14} height={14} strokeWidth={1.4}>

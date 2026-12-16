@@ -12,6 +12,7 @@ import * as Le from "./leitura.ts";
 import * as Ld from "./ler-depois.ts";
 import * as Pl from "./painel-lateral.ts";
 import * as Ap from "./aplicativos.ts";
+import * as Cl from "./claude.ts";
 import * as Pm from "./permissoes.ts";
 import * as Im from "./importar.ts";
 import * as B from "./downloads.ts";
@@ -123,6 +124,8 @@ type Menu = {
   /** Painel lateral: botao direito num site da coluna, ou o "+" (adicionar site) */
   painelSite?: string;
   painelAdicionar?: boolean;
+  /** Selo do Claude na barra (claude.rs): o que ele usa e como parar */
+  claude?: boolean;
 };
 /** Item do menu do botao direito que o WebView2 mostraria (menu_pagina.rs) */
 type ItemNativo = { id: number; nome: string; rotulo: string; atalho: string; tipo: "comando" | "marcar" | "separador" | "sub"; ativo: boolean; marcado: boolean; filhos: ItemNativo[] };
@@ -515,6 +518,17 @@ export default function App() {
   const [pedido, setPedido] = useState<PedidoSalvar | null>(null);
   const [pedidoEndereco, setPedidoEndereco] = useState<PedidoEndereco | null>(null);
   const [pedidoApp, setPedidoApp] = useState<PedidoApp | null>(null);
+  // Claude no Kestrel (claude.rs): o estado vem do Rust; esta janela pode ser a do Claude
+  const [claude, setClaude] = useState<Cl.EstadoClaude | null>(null);
+  const [janelaClaude, setJanelaClaude] = useState(false);
+  /** O Claude acabou de mexer numa aba desta janela: o selo pisca */
+  const [claudeAgindo, setClaudeAgindo] = useState(false);
+  const relogioClaude = useRef<number | undefined>(undefined);
+  const souDoClaude = janelaClaude || (!!claude?.janela && claude.janela === janela.label);
+  useLayoutEffect(() => void document.documentElement.classList.toggle("janela-claude", souDoClaude), [souDoClaude]);
+  /** Para os atalhos (o listener guarda a primeira versao de executar) */
+  const claudeAgora = useRef({ claude, souDoClaude });
+  claudeAgora.current = { claude, souDoClaude };
   const [abasRemotas, setAbasRemotas] = useState<S.AbasDeOutro[]>([]);
   /** Pede uma rodada de sincronizacao logo (a barra mudou os favoritos ela mesma) */
   const sincronizarEmBreve = useRef<() => void>(() => {});
@@ -684,6 +698,11 @@ export default function App() {
     localStorage.setItem(C.CHAVE, JSON.stringify(c));
     setConfig(c);
   }
+  // Claude: liga ou desliga o acesso conforme a configuracao (o Rust ignora se ja esta assim)
+  useEffect(() => {
+    if (ANONIMA) return;
+    invoke<Cl.EstadoClaude>("claude_ligar", { sim: config.claude }).then(setClaude, (e) => console.warn("claude:", e));
+  }, [config.claude]);
   // Sites com certificado ruim (certificado.rs): o endereco e https, mas fica sem cadeado
   const [certificados, setCertificados] = useState<string[]>([]);
   useEffect(() => {
@@ -963,6 +982,24 @@ export default function App() {
     await invoke("nova_aba", { id: aba.id, url, espaco, anonima });
     await ativar(aba.id, !focarEndereco);
     if (focarEndereco) focarBarra();
+  }
+
+  /** Aba pedida pelo Claude (claude.rs): no espaco padrao, nunca anonima. Devolve o id. */
+  async function abrirParaClaude(url: string) {
+    const aba = novaAba(url, { espaco: E.PADRAO.id, anonima: false });
+    estado.current.abas = G.juntar([...estado.current.abas, aba]);
+    setAbas((lista) => G.juntar([...lista, aba]));
+    await invoke("nova_aba", { id: aba.id, url, espaco: E.PADRAO.id, anonima: false });
+    await ativar(aba.id, false);
+    return aba.id;
+  }
+
+  function responderClaude(pedido: number, valor: unknown) {
+    invoke("claude_resposta", { pedido, valor }).catch((e) => console.warn("claude:", e));
+  }
+
+  function compartilharComClaude(id: string, sim: boolean) {
+    invoke("claude_compartilhar", { id, sim }).catch((e) => console.warn("claude:", e));
   }
 
   /** Tira a aba da barra e mostra a proxima. Devolve as que ficaram. */
@@ -1348,6 +1385,12 @@ export default function App() {
       case "senhas": return invoke("abrir_senhas");
       case "enderecos": return invoke("abrir_enderecos");
       case "instalar-app": return ANONIMA ? undefined : prepararApp(id);
+      case "claude-compartilhar": {
+        const a = estado.current.abas.find((x) => x.id === id);
+        const { claude: c, souDoClaude: meu } = claudeAgora.current;
+        if (!a || !c?.ligado || !Cl.podeCompartilhar(a.url, !!a.anonima || ANONIMA, meu)) return;
+        return compartilharComClaude(id, !c.compartilhadas.includes(id));
+      }
       case "sincronia": return ANONIMA ? undefined : invoke("abrir_sincronia");
       case "proxima-aba": return trocar(1);
       case "ir-ultima-aba": return irParaPosicao(Infinity);
@@ -1678,6 +1721,35 @@ export default function App() {
           ? abrirAtras(payload.url, "", true, payload.de && estado.current.abas.some((a) => a.id === payload.de) ? payload.de : estado.current.ativa, payload.anonima || ANONIMA)
           : abrirAba(payload.url, false, undefined, undefined, payload.anonima || ANONIMA),
       ),
+      // Claude (claude.rs): estado, e os pedidos dele a esta barra (abrir, ativar, fechar, listar abas)
+      listen<Cl.EstadoClaude>("claude-estado", ({ payload }) => setClaude(payload)),
+      listen<{ pedido: number; url: string }>("claude-abrir", async ({ payload }) =>
+        responderClaude(payload.pedido, await abrirParaClaude(payload.url).catch(() => null)),
+      ),
+      listen<{ pedido: number; id: string }>("claude-ativar", async ({ payload }) => {
+        const tem = estado.current.abas.some((a) => a.id === payload.id);
+        if (tem && estado.current.ativa !== payload.id) await ativar(payload.id, false);
+        responderClaude(payload.pedido, tem);
+      }),
+      // Responde antes: fechar a ultima aba fecha a janela (e esta barra junto)
+      listen<{ pedido: number; id: string }>("claude-fechar", ({ payload }) => {
+        responderClaude(payload.pedido, { ultima: estado.current.abas.every((a) => a.id === payload.id) });
+        fechar(payload.id);
+      }),
+      listen<{ pedido: number; ids: string[] | null }>("claude-abas", ({ payload }) =>
+        responderClaude(
+          payload.pedido,
+          // Anonima nunca (mesmo arrastada para a janela do Claude)
+          estado.current.abas
+            .filter((a) => !a.anonima && (!payload.ids || payload.ids.includes(a.id)))
+            .map((a) => ({ id: a.id, titulo: a.titulo, url: exibir(a.url) || a.url, ativa: a.id === estado.current.ativa, dormindo: !a.criada })),
+        ),
+      ),
+      listen("claude-agindo", () => {
+        setClaudeAgindo(true);
+        clearTimeout(relogioClaude.current);
+        relogioClaude.current = window.setTimeout(() => setClaudeAgindo(false), 1500);
+      }),
       listen<B.Download>("download", ({ payload }) => setDownloads((l) => B.atualizar(l, payload))),
       listen<MenuPagina>("menu-pagina", ({ payload }) => setMenu({ x: payload.x, y: payload.y, pagina: payload })),
       listen<{ id: string; midia: Midia | null }>("midia", ({ payload }) => {
@@ -1828,13 +1900,18 @@ export default function App() {
 
     invoke<boolean>("sou_principal").then(setPrincipal, () => setPrincipal(true));
     // O que esta janela abre (janelas.rs dados_da_janela)
-    type Dados = { inicial?: boolean; sessao?: Sessao; abas?: Aba[]; ativa?: string };
+    type Dados = { inicial?: boolean; sessao?: Sessao; abas?: Aba[]; ativa?: string; claude?: { pedido: number; url: string } };
     // So uma vez por pagina (a recarga do codigo no desenvolvimento roda este efeito de novo)
     const jaAbriu = pagina.kestrelAbriu;
     pagina.kestrelAbriu = true;
     if (!jaAbriu) invoke<Dados>("dados_da_janela")
       .catch((): Dados => ({ inicial: true }))
       .then(async (dados) => {
+        // Janela do Claude (claude.rs): nasce com a primeira aba que ele pediu
+        if (dados.claude) {
+          setJanelaClaude(true);
+          return responderClaude(dados.claude.pedido, await abrirParaClaude(dados.claude.url).catch(() => null));
+        }
         if (dados.abas?.length) return adotar(dados.abas, dados.ativa); // aba arrastada de outra janela
         if (dados.sessao?.abas?.length) return restaurar(dados.sessao, false); // janela da sessao anterior
         if (!dados.inicial) return abrirAba(URL_NOVA_ABA, true); // Ctrl+N
@@ -1983,8 +2060,14 @@ export default function App() {
   });
   useEffect(() => {
     // Sem abas = fechou a ultima: fica gravada a sessao de antes, com ela (volta ao reabrir, como no Chrome)
-    if (guardadas.length && !ANONIMA) localStorage.setItem(CHAVE_SESSAO, sessaoJson);
-  }, [sessaoJson]);
+    // A janela do Claude nao volta na proxima vez (e dele, nao da pessoa)
+    if (souDoClaude) localStorage.removeItem(CHAVE_SESSAO);
+    else if (guardadas.length && !ANONIMA) localStorage.setItem(CHAVE_SESSAO, sessaoJson);
+  }, [sessaoJson, souDoClaude]);
+  // A pagina de Configuracoes mostra o estado do Claude (comando para conectar, conectado)
+  useEffect(() => {
+    if (claude && principal && !ANONIMA) localStorage.setItem(Cl.CHAVE_ESTADO, JSON.stringify(claude));
+  }, [claude, principal]);
 
   useEffect(() => {
     if (!menu) return;
@@ -2565,6 +2648,13 @@ export default function App() {
         {item("Duplicar", fecharMenuE(() => duplicar(id)), <I.Duplicar />)}
         {exibir(aba.url) && item("Copiar endereço", fecharMenuE(() => copiarEndereco(id)), <I.Link />)}
         {!ANONIMA && !aba.anonima && /^https?:/i.test(exibir(aba.url) ?? "") && item("Ler depois", () => lerDepois(exibir(aba.url) ?? "", aba.titulo), <I.Livro />)}
+        {claude?.ligado &&
+          Cl.podeCompartilhar(aba.url, !!aba.anonima || ANONIMA, souDoClaude) &&
+          item(
+            claude.compartilhadas.includes(id) ? "Parar de compartilhar com o Claude" : "Compartilhar com o Claude",
+            fecharMenuE(() => compartilharComClaude(id, !claude.compartilhadas.includes(id))),
+            <I.Claude />,
+          )}
         <div className="linha-menu" />
         {item(aba.fixada ? "Desafixar aba" : "Fixar aba", fecharMenuE(() => fixar(id)), <I.Alfinete />)}
         {item(aba.mudo ? "Ativar o som da aba" : "Silenciar aba", fecharMenuE(() => silenciar(id)), aba.mudo ? <I.Som /> : <I.Mudo />)}
@@ -2706,6 +2796,24 @@ export default function App() {
   }
 
   /** Menu do botao de tres pontos (como no Chrome): o que nao precisa ficar na barra */
+  /** Selo do Claude: o que ele pode usar aqui e como parar */
+  function menuClaude() {
+    const compartilhada = !!claude?.compartilhadas.includes(ativa);
+    return (
+      <>
+        <p className="texto-menu-claude">
+          {souDoClaude
+            ? "O Claude trabalha nesta janela: abre sites, lê, clica e digita aqui, com os seus logins."
+            : "Esta aba está compartilhada com o Claude: ele pode ler a página, clicar e digitar nela."}
+          {claude?.conectados ? "" : " Nenhum Claude conectado agora."}
+        </p>
+        {compartilhada && item("Parar de compartilhar esta aba", fecharMenuE(() => compartilharComClaude(ativa, false)), <I.Fechar />)}
+        {item("Desligar o Claude no Kestrel", fecharMenuE(() => gravarConfig({ claude: false })), <I.Claude />)}
+        {item("Configurações do Claude", fecharMenuE(() => abrirConfiguracoes("secao-claude")), <I.Engrenagem />)}
+      </>
+    );
+  }
+
   function menuPrincipal() {
     const ligado = (sim: boolean) => (sim ? <I.Marca /> : null);
     return (
@@ -3539,6 +3647,11 @@ export default function App() {
             )}
           </span>
           <span className="titulo-aba">{a.titulo || a.url}</span>
+          {claude?.compartilhadas.includes(a.id) && (
+            <span className="claude-aba" title="Compartilhada com o Claude">
+              <I.Claude />
+            </span>
+          )}
           {(a.som || a.mudo) && (
             <button
               className={"som-aba" + (a.mudo ? " mudo" : "")}
@@ -3922,6 +4035,21 @@ export default function App() {
                   {e.icone ? <img src={e.icone} alt="" width={18} height={18} /> : <I.Raio />}
                 </button>
               ))}
+          {claude?.ligado && (souDoClaude || claude.compartilhadas.includes(ativa)) && (
+            <button
+              className={"botao fraco botao-claude" + (menu?.claude ? " ligado" : "") + (claudeAgindo ? " agindo" : "")}
+              title={souDoClaude ? "O Claude trabalha nesta janela" : "Esta aba está compartilhada com o Claude"}
+              aria-label="Claude"
+              aria-expanded={!!menu?.claude}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setMenu(menu?.claude ? null : { x: r.right - 280, y: r.bottom, claude: true });
+              }}
+            >
+              <I.Claude />
+              <span>Claude</span>
+            </button>
+          )}
           {sessoesMidia.length > 0 && (
             <button
               ref={botaoMidia}
@@ -4094,6 +4222,8 @@ export default function App() {
                 ? menuDoGrupo(menu.grupo)
                 : menu.espacos
                   ? menuDosEspacos()
+                  : menu.claude
+                    ? menuClaude()
                   : menu.principal
                     ? menuPrincipal()
                     : menu.downloads

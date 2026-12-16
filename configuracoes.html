@@ -371,6 +371,39 @@
           <p class="aviso" id="erro-extensoes" role="alert" hidden></p>
         </div>
       </section>
+
+      <section class="secao" id="claude-secao" data-nome="Claude" data-cor="#d97757">
+        <svg class="icone-secao" viewBox="0 0 16 16"><path d="M8 1.6v4M8 10.4v4M1.6 8h4M10.4 8h4M3.5 3.5l2.8 2.8M9.7 9.7l2.8 2.8M12.5 3.5 9.7 6.3M6.3 9.7l-2.8 2.8" /></svg>
+        <h1>Claude</h1>
+
+        <div class="bloco" data-busca="claude ia inteligência artificial mcp claude code desktop agente automação">
+          <h2 id="secao-claude">Claude no Kestrel</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="claude-ligado">Deixar o Claude usar o Kestrel<small>O Claude Code e o Claude Desktop passam a abrir sites, ler páginas, clicar e digitar numa janela própria do Kestrel, com os seus logins. As suas abas, só quando você compartilhar (botão direito na aba). Abas anônimas e as páginas do Kestrel, nunca.</small></label>
+              <input type="checkbox" role="switch" id="claude-ligado" />
+            </li>
+            <li class="item" id="claude-situacao" hidden>
+              <span class="texto" id="claude-situacao-texto"></span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="bloco" id="claude-conectar" data-busca="claude conectar comando terminal mcp" hidden>
+          <h2>Conectar o Claude</h2>
+          <ul class="grupo">
+            <li class="item item-codigo">
+              <span class="texto">Claude Code<small>Rode este comando uma vez no terminal:</small><code id="claude-comando"></code></span>
+              <button type="button" class="botao" id="copiar-claude-comando">Copiar</button>
+            </li>
+            <li class="item item-codigo">
+              <span class="texto">Claude Desktop<small>Junte isto ao claude_desktop_config.json (no Claude Desktop: Configurações, Desenvolvedor, Editar configuração) e reabra o Claude:</small><pre id="claude-desktop"></pre></span>
+              <button type="button" class="botao" id="copiar-claude-desktop">Copiar</button>
+            </li>
+          </ul>
+          <p class="nota-teclas">Só programas da sua conta do Windows conseguem se conectar: a senha da conexão fica na pasta de dados do Kestrel e muda a cada vez que ele abre. Com o Kestrel fechado, o Claude abre o Kestrel quando precisar.</p>
+        </div>
+      </section>
     </main>
     <script type="module" src="/src/pagina-configuracoes.ts"></script>
   </body>

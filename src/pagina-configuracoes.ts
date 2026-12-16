@@ -7,6 +7,7 @@ import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
 import * as Ap from "./aplicativos.ts";
+import * as Cl from "./claude.ts";
 import * as L from "./limpeza.ts";
 import * as H from "./historico.ts";
 import * as LT from "./linha-do-tempo.ts";
@@ -775,6 +776,44 @@ function mostrarApps(texto: string | null) {
   erroApps.textContent = l.erro ? `Não deu certo: ${l.erro}` : "";
 }
 
+// Claude no Kestrel: ligar, e o comando para conectar o Claude Code e o Claude Desktop (claude.ts)
+const claudeLigado = $<HTMLInputElement>("claude-ligado");
+const claudeSituacao = $<HTMLLIElement>("claude-situacao");
+const claudeConectar = $<HTMLDivElement>("claude-conectar");
+
+function mostrarClaude() {
+  const ligado = C.ler(localStorage.getItem(C.CHAVE)).claude;
+  claudeLigado.checked = ligado;
+  const e = Cl.lerEstado(localStorage.getItem(Cl.CHAVE_ESTADO));
+  claudeConectar.hidden = !ligado || !e;
+  claudeSituacao.hidden = !ligado || !e;
+  if (!e) return;
+  $<HTMLElement>("claude-comando").textContent = e.comando;
+  $<HTMLElement>("claude-desktop").textContent = e.desktop;
+  const n = e.conectados;
+  $<HTMLElement>("claude-situacao-texto").replaceChildren(
+    !e.ligado ? "Ligando…" : n ? (n === 1 ? "Um Claude conectado" : `${n} Claudes conectados`) : "Esperando o Claude se conectar",
+    Object.assign(document.createElement("small"), {
+      textContent: e.compartilhadas.length
+        ? `${e.compartilhadas.length === 1 ? "Uma aba sua compartilhada" : `${e.compartilhadas.length} abas suas compartilhadas`} com ele`
+        : "Nenhuma aba sua compartilhada",
+    }),
+  );
+}
+
+claudeLigado.onchange = () => {
+  gravar({ claude: claudeLigado.checked });
+  mostrarClaude();
+};
+for (const [botao, fonte] of [["copiar-claude-comando", "claude-comando"], ["copiar-claude-desktop", "claude-desktop"]] as const) {
+  const b = $<HTMLButtonElement>(botao);
+  b.onclick = async () => {
+    await navigator.clipboard.writeText($<HTMLElement>(fonte).textContent ?? "").catch(() => {});
+    b.textContent = "Copiado";
+    setTimeout(() => (b.textContent = "Copiar"), 1500);
+  };
+}
+
 botaoPadrao.onclick = () => {
   botaoPadrao.disabled = true;
   pedirPadrao({ acao: "tornar" });
@@ -946,6 +985,7 @@ window.addEventListener("storage", (e) => {
   if (e.key === X.LISTA) mostrarExtensoes(e.newValue);
   else if (e.key === P.ESTADO_PADRAO) mostrarPadrao(e.newValue);
   else if (e.key === Ap.LISTA_APPS) mostrarApps(e.newValue);
+  else if (e.key === Cl.CHAVE_ESTADO) mostrarClaude();
   else if (e.key === Pm.LISTA_PERMISSOES) mostrarPermissoes(e.newValue);
   else if (e.key === Im.RESPOSTA_IMPORTAR) {
     const r = Im.lerRespostaImportar(e.newValue);
@@ -960,6 +1000,7 @@ window.addEventListener("storage", (e) => {
   else {
     mostrar();
     // Mudou em outra aba de Configuracoes: a lista acompanha (o formulario aberto fica)
+    if (e.key === C.CHAVE) mostrarClaude();
     if (e.key === C.CHAVE && editandoAtalho === null) mostrarAtalhos();
     if (e.key === C.CHAVE && !gravandoTecla) mostrarTeclas();
   }
@@ -973,5 +1014,6 @@ mostrarExtensoes(localStorage.getItem(X.LISTA));
 pedir({ acao: "listar" });
 mostrarPadrao(localStorage.getItem(P.ESTADO_PADRAO));
 mostrarApps(localStorage.getItem(Ap.LISTA_APPS));
+mostrarClaude();
 pedirApps({ acao: "listar" });
 pedirPadrao({ acao: "ver" });

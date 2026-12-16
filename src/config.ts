@@ -60,6 +60,8 @@ export type Config = {
   escurecerSites: boolean;
   /** Coluna de sites na direita da janela (painel lateral; lateral.rs) */
   painelLateral: boolean;
+  /** Deixar o Claude (Claude Code, Claude Desktop) usar o Kestrel (claude.rs) */
+  claude: boolean;
 };
 
 /** A barra grava "1" quando o escurecer escolhido ainda nao vale (falta reabrir) */
@@ -87,7 +89,7 @@ function lerAtalhos(v: unknown): AtalhoBusca[] {
   return ok;
 }
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false, claude: false };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -123,5 +125,6 @@ export function ler(json: string | null): Config {
     manterCookies: lerSites(o.manterCookies),
     escurecerSites: de("escurecerSites", (v) => typeof v === "boolean"),
     painelLateral: de("painelLateral", (v) => typeof v === "boolean"),
+    claude: de("claude", (v) => typeof v === "boolean"),
   };
 }

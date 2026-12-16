@@ -1200,6 +1200,53 @@ button.selo:hover {
   pointer-events: none;
 }
 
+/* Claude no Kestrel: selo na barra (janela do Claude ou aba compartilhada) e, na janela
+   do Claude, uma linha laranja no alto (como a pessoa sabe qual janela ele usa) */
+:root.janela-claude body {
+  box-shadow: inset 0 2px 0 #d97757;
+}
+.botao-claude {
+  display: inline-flex;
+  align-items: center;
+  width: auto !important;
+  gap: 5px;
+  padding: 0 9px 0 7px !important;
+  color: #c2410c;
+  font-size: 12px;
+  font-weight: 600;
+}
+:root.escuro .botao-claude {
+  color: #f0a07e;
+}
+.botao-claude.agindo svg {
+  animation: claude-agindo 0.9s ease-in-out infinite;
+}
+@keyframes claude-agindo {
+  50% {
+    transform: rotate(45deg) scale(1.15);
+  }
+}
+.claude-aba {
+  display: inline-flex;
+  flex: none;
+  color: #c2410c;
+  margin-left: 2px;
+}
+:root.escuro .claude-aba {
+  color: #f0a07e;
+}
+.texto-menu-claude {
+  margin: 4px 10px 6px;
+  color: var(--texto-2, var(--texto));
+  font-size: 12px;
+  line-height: 1.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .botao-claude.agindo svg {
+    animation: none;
+  }
+}
+
 /* Instalar como aplicativo: o nome fica num campo */
 .texto-pedido.curto {
   flex: none;
