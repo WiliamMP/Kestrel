@@ -1,7 +1,12 @@
 // Traducao da aba. A pagina (traduzir.js) junta os textos e manda para ca; daqui vao para a
 // barra, que pede ao tradutor e devolve pelo comando `traducao`. A aba nao tem permissao de
 // rede nenhuma a mais: so a barra fala com o tradutor (connect-src no tauri.conf.json).
-use std::{collections::HashMap, sync::Mutex};
+// "Sempre traduzir <idioma>" e "Nunca traduzir este site" (painel da traducao, Configuracoes)
+// valem aqui, quando a pagina avisa o idioma: a traducao comeca sem esperar a barra.
+use std::{
+    collections::HashMap,
+    sync::{LazyLock, Mutex, RwLock},
+};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -25,13 +30,71 @@ struct Lote {
     textos: Vec<String>,
 }
 
+/// Traducao sozinha: idiomas que sempre traduzem ("en"), sites que nunca ("exemplo.com", vale
+/// para os subdominios) e o idioma de destino (o do Windows, que a barra sabe)
+#[derive(Default)]
+struct Automatica {
+    sempre: Vec<String>,
+    nunca: Vec<String>,
+    alvo: String,
+}
+
+static AUTOMATICA: RwLock<Automatica> = RwLock::new(Automatica { sempre: Vec::new(), nunca: Vec::new(), alvo: String::new() });
+/// Aba -> site em que a pessoa voltou ao original: ali nao traduz sozinha ate a aba sair dele
+static RECUSAS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+
+fn base(idioma: &str) -> String {
+    idioma.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase()
+}
+
+/// Configuracoes da barra (configurar)
+pub fn definir(sempre: &[String], nunca: &[String], alvo: &str) {
+    let sempre = sempre.iter().filter(|s| idioma_valido(s)).map(|s| base(s)).filter(|s| !s.is_empty()).take(200).collect();
+    let nunca = nunca
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty() && s.len() <= 253 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b)))
+        .take(2000)
+        .collect();
+    let alvo = if idioma_valido(alvo) { base(alvo) } else { String::new() };
+    *AUTOMATICA.write().unwrap() = Automatica { sempre, nunca, alvo };
+}
+
+/// Host da pagina sem o "www." (o mesmo jeito da barra, site.ts)
+fn site(url: &str) -> Option<String> {
+    let u = tauri::Url::parse(url).ok()?;
+    if !matches!(u.scheme(), "http" | "https") {
+        return None;
+    }
+    let h = u.host_str()?.to_ascii_lowercase();
+    Some(h.strip_prefix("www.").map(String::from).unwrap_or(h))
+}
+
+fn nunca_traduz(a: &Automatica, host: &str) -> bool {
+    a.nunca.iter().any(|s| host == s || host.ends_with(&format!(".{s}")))
+}
+
+/// Idioma de destino se a pagina deve ser traduzida sem a pessoa pedir
+fn sozinha(a: &Automatica, idioma: &str, host: &str, recusado: Option<&str>) -> Option<String> {
+    let traduz = !a.alvo.is_empty()
+        && !idioma.is_empty()
+        && !mesmo_idioma(idioma, &a.alvo)
+        && a.sempre.contains(&base(idioma))
+        && !nunca_traduz(a, host)
+        && recusado != Some(host);
+    traduz.then(|| a.alvo.clone())
+}
+
+fn site_da_aba(app: &AppHandle, id: &str) -> Option<String> {
+    site(aba(app, id).ok()?.url().ok()?.as_str())
+}
+
 fn destino(app: &AppHandle, id: &str) -> Option<String> {
     app.state::<Traducoes>().0.lock().unwrap().get(id).cloned()
 }
 
 /// Idioma da pagina ja e o de destino? ("pt-BR" e "pt" para "pt"); sem idioma, nao se sabe.
 fn mesmo_idioma(pagina: &str, alvo: &str) -> bool {
-    let base = |s: &str| s.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
     !pagina.is_empty() && base(pagina) == base(alvo)
 }
 
@@ -56,6 +119,9 @@ pub async fn traduzir(app: AppHandle, id: String, alvo: String) -> Result<(), St
     let w = aba(&app, &id)?;
     if alvo.is_empty() {
         app.state::<Traducoes>().0.lock().unwrap().remove(&id);
+        if let Some(h) = site_da_aba(&app, &id) {
+            RECUSAS.lock().unwrap().insert(id.clone(), h);
+        }
         w.eval("window.__navegadorTraducao && window.__navegadorTraducao.restaurar();").map_err(|e| e.to_string())?;
         avisar(&app, &id, false);
         return Ok(());
@@ -64,6 +130,7 @@ pub async fn traduzir(app: AppHandle, id: String, alvo: String) -> Result<(), St
         return Err("idioma invalido".into());
     }
     app.state::<Traducoes>().0.lock().unwrap().insert(id.clone(), alvo);
+    RECUSAS.lock().unwrap().remove(&id);
     iniciar(&app, &id);
     avisar(&app, &id, true);
     Ok(())
@@ -83,6 +150,7 @@ pub async fn traducao(app: AppHandle, id: String, lote: u64, textos: Vec<String>
 
 pub fn esquecer_aba(app: &AppHandle, id: &str) {
     app.state::<Traducoes>().0.lock().unwrap().remove(id);
+    RECUSAS.lock().unwrap().remove(id);
 }
 
 /// Pagina nova na aba: o que estava traduzido sumiu junto com a pagina anterior.
@@ -98,13 +166,29 @@ pub fn mensagem(app: &AppHandle, id: &str, texto: &str) -> bool {
     if let Some(idioma) = v.get("navegadorIdioma") {
         let Some(idioma) = idioma.as_str().filter(|s| idioma_valido(s)) else { return true };
         emitir(app, EstadoAba { id: id.into(), idioma: Some(idioma.into()), ..Default::default() });
-        // Aba traduzindo abriu outra pagina: traduz essa tambem
-        if let Some(alvo) = destino(app, id) {
-            if !mesmo_idioma(idioma, &alvo) {
-                iniciar(app, id);
-                avisar(app, id, true);
-            }
+        let host = site_da_aba(app, id).unwrap_or_default();
+        let recusado = RECUSAS.lock().unwrap().get(id).cloned();
+        let (nunca, sozinha) = {
+            let a = AUTOMATICA.read().unwrap();
+            (nunca_traduz(&a, &host), sozinha(&a, idioma, &host, recusado.as_deref()))
+        };
+        if nunca {
+            return true;
         }
+        match destino(app, id) {
+            // Aba traduzindo abriu outra pagina: traduz essa tambem
+            Some(alvo) if !mesmo_idioma(idioma, &alvo) => {}
+            Some(_) => return true,
+            // "Sempre traduzir" o idioma desta pagina
+            None => match sozinha {
+                Some(alvo) => {
+                    app.state::<Traducoes>().0.lock().unwrap().insert(id.into(), alvo);
+                }
+                None => return true,
+            },
+        }
+        iniciar(app, id);
+        avisar(app, id, true);
         return true;
     }
     let Some(pedido) = v.get("navegadorTraduzir") else { return false };
@@ -146,6 +230,21 @@ mod testes {
         assert!(idioma_valido(""));
         assert!(!idioma_valido("en\"><script>"));
         assert!(!idioma_valido(&"a".repeat(21)));
+    }
+
+    #[test]
+    fn traduz_sozinha() {
+        let a = Automatica { sempre: vec!["en".into()], nunca: vec!["exemplo.com".into()], alvo: "pt".into() };
+        assert_eq!(sozinha(&a, "en-US", "noticias.org", None).as_deref(), Some("pt"));
+        assert_eq!(sozinha(&a, "fr", "noticias.org", None), None, "idioma fora da lista");
+        assert_eq!(sozinha(&a, "", "noticias.org", None), None, "pagina sem idioma");
+        assert_eq!(sozinha(&a, "en", "blog.exemplo.com", None), None, "site que nunca traduz");
+        assert_eq!(sozinha(&a, "en", "noticias.org", Some("noticias.org")), None, "voltou ao original ali");
+        assert_eq!(sozinha(&a, "en", "outro.org", Some("noticias.org")).as_deref(), Some("pt"));
+        let sem_alvo = Automatica { alvo: String::new(), ..a };
+        assert_eq!(sozinha(&sem_alvo, "en", "noticias.org", None), None);
+        assert_eq!(site("https://www.Exemplo.com/a").as_deref(), Some("exemplo.com"));
+        assert_eq!(site("about:blank"), None);
     }
 
     #[test]

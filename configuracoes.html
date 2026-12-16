@@ -52,6 +52,16 @@
           </ul>
         </div>
 
+        <div class="bloco" data-por-item data-busca="tradução traduzir idioma língua google tradutor sempre">
+          <h2 id="secao-traducao">Tradução</h2>
+          <ul class="grupo" id="sempre-traduzir"></ul>
+        </div>
+
+        <div class="bloco" data-por-item data-busca="tradução traduzir idioma exceção nunca">
+          <h2>Sites que nunca são traduzidos</h2>
+          <ul class="grupo" id="nunca-traduzir"></ul>
+        </div>
+
         <div class="bloco" data-por-item data-busca="atalho palavra-chave pesquisar buscar site barra de endereço">
           <h2 id="secao-atalhos">Atalhos de busca</h2>
           <ul class="grupo" id="atalhos"></ul>
@@ -92,6 +102,16 @@
             <li class="item">
               <label for="barra-favoritos">Mostrar a barra de favoritos<small>Os favoritos sem pasta e as pastas numa linha embaixo da barra de endereço (Ctrl+Shift+B)</small></label>
               <input type="checkbox" role="switch" id="barra-favoritos" />
+            </li>
+          </ul>
+        </div>
+
+        <div class="bloco" data-busca="ampliar aumentar diminuir tamanho letra fonte">
+          <h2>Zoom</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="zoom-padrao">Zoom padrão<small>Vale para todos os sites que não têm zoom próprio. Ctrl+0 volta a ele.</small></label>
+              <select id="zoom-padrao"></select>
             </li>
           </ul>
         </div>
@@ -157,12 +177,31 @@
               <label for="limpar-links">Tirar o rastreio dos links<small>Ao abrir e ao copiar um link, tira do endereço os parâmetros que só servem para rastrear de onde você veio (utm_source, fbclid, gclid e parecidos). A página abre igual.</small></label>
               <input type="checkbox" role="switch" id="limpar-links" />
             </li>
+            <li class="item">
+              <label for="avisos-cookies">Esconder os avisos de cookies<small>Tira da página o “Aceitar cookies” da maioria dos sites, com as listas de avisos de cookies da EasyList e do uBlock Origin. Sem resposta, a maioria dos sites segue sem os cookies de rastreio. Vale com o bloqueio ligado, para as páginas carregadas depois da mudança.</small></label>
+              <input type="checkbox" role="switch" id="avisos-cookies" />
+            </li>
           </ul>
         </div>
 
         <div class="bloco" data-por-item data-busca="exceção liberar permitir anúncios escudo">
           <h2 id="secao-sem-bloqueio">Sites sem bloqueio de anúncios</h2>
           <ul class="grupo" id="sem-bloqueio"></ul>
+        </div>
+
+        <div class="bloco" data-busca="sair deslogar sessão apagar fechar">
+          <h2 id="secao-cookies">Cookies</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="apagar-cookies">Apagar os cookies ao fechar o Kestrel<small>Ao fechar a última janela, os cookies de todos os espaços saem: você sai dos sites e eles deixam de reconhecer você na próxima visita. Os sites da lista abaixo continuam conectados. Histórico, senhas e favoritos ficam.</small></label>
+              <input type="checkbox" role="switch" id="apagar-cookies" />
+            </li>
+          </ul>
+        </div>
+
+        <div class="bloco" data-por-item data-busca="cookies manter conectado logado exceção login">
+          <h2 id="secao-manter-cookies">Sites que continuam conectados</h2>
+          <ul class="grupo" id="manter-cookies"></ul>
         </div>
 
         <div class="bloco" data-por-item data-busca="câmera microfone localização notificações">

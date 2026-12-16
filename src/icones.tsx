@@ -57,6 +57,14 @@ export const Cima = () => (
 export const Baixo = () => (
   <svg {...svg} width={14} height={14}><path d="M3.5 6 8 10.5 12.5 6" /></svg>
 );
+export const Cookie = () => (
+  <svg {...svg} width={14} height={14} strokeWidth={1.4}>
+    <path d="M13.9 8.6A6 6 0 1 1 7.4 2.1a2 2 0 0 0 2.4 2.4 2 2 0 0 0 2.4 2.4 2 2 0 0 0 1.7 1.7Z" />
+    <circle cx="5.6" cy="6.4" r="0.6" fill="currentColor" />
+    <circle cx="6.4" cy="10.2" r="0.6" fill="currentColor" />
+    <circle cx="10.2" cy="10.6" r="0.6" fill="currentColor" />
+  </svg>
+);
 export const Chip = () => (
   <svg {...svg} width={14} height={14} strokeWidth={1.4}>
     <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />

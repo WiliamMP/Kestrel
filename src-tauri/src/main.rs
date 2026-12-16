@@ -31,6 +31,7 @@ mod nativo;
 mod senhas;
 mod scriptlets;
 mod sincronia;
+mod tarefas;
 mod traducao;
 
 use std::{
@@ -90,7 +91,7 @@ pub struct Estado {
 pub const ESPACO_PADRAO: &str = "padrao";
 
 /// O id do espaco vira nome de pasta: so letra minuscula, numero e hifen.
-fn espaco_valido(id: &str) -> bool {
+pub fn espaco_valido(id: &str) -> bool {
     !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
@@ -862,9 +863,18 @@ fn configurar(
     preencher_formularios: Option<bool>,
     sem_bloqueio: Option<Vec<String>>,
     limpar_links: Option<bool>,
+    avisos_cookies: Option<bool>,
+    sempre_traduzir: Option<Vec<String>>,
+    nunca_traduzir: Option<Vec<String>>,
+    idioma: Option<String>,
+    apagar_cookies: Option<bool>,
+    manter_cookies: Option<Vec<String>>,
 ) {
     BLOQUEAR.store(bloquear, Ordering::Relaxed);
     bloqueio::definir_liberados(&sem_bloqueio.unwrap_or_default());
+    bloqueio::definir_avisos(avisos_cookies != Some(false));
+    traducao::definir(&sempre_traduzir.unwrap_or_default(), &nunca_traduzir.unwrap_or_default(), &idioma.unwrap_or_default());
+    limpeza::definir_ao_fechar(&app, apagar_cookies == Some(true), &manter_cookies.unwrap_or_default());
     rastreio::LIGADO.store(limpar_links != Some(false), Ordering::Relaxed);
     downloads::PERGUNTAR.store(perguntar_download == Some(true), Ordering::Relaxed);
     let preencher = preencher_formularios != Some(false);
@@ -930,6 +940,7 @@ fn main() {
                 return;
             }
             let Some(janela) = janelas::focada(app) else { return };
+            limpeza::desistir_de_fechar(&janela);
             let _ = janela.unminimize();
             let _ = janela.set_focus();
             for url in padrao::enderecos_dos_argumentos(&args, std::path::Path::new(&pasta)) {
@@ -975,6 +986,10 @@ fn main() {
             captura::capturar_area,
             menu_pagina::escolher_no_menu,
             qr::qr_code,
+            tarefas::tarefas,
+            tarefas::encerrar_tarefa,
+            tarefas::ir_para_tarefa,
+            tarefas::abrir_tarefas,
             certificado::certificados_ruins,
             captura::capturar_pagina,
             limpeza::limpar_dados,

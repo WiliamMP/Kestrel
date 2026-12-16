@@ -115,6 +115,9 @@ pub fn acao_padrao(vk: u32, ctrl: bool, shift: bool) -> Option<&'static str> {
     if vk == 0x78 && !ctrl && !shift {
         return Some("leitura"); // F9, como no Edge
     }
+    if vk == 0x1B && shift && !ctrl {
+        return Some("tarefas"); // Shift+Esc, como no Chrome
+    }
     if !ctrl {
         return None;
     }
@@ -681,6 +684,12 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                     }
                     return Ok(());
                 }
+                // Ctrl+0: volta ao zoom padrao das Configuracoes (o do WebView2 vai sempre a 100%)
+                if ctrl && !alt && !shift && matches!(vk, 0x30 | 0x60) {
+                    args.SetHandled(true)?;
+                    emitir_atalho(&a, "zoom0", &i);
+                    return Ok(());
+                }
                 if let Some(acao) = acao_do_atalho(vk, ctrl, alt, shift) {
                     args.SetHandled(true)?;
                     if matches!(acao.as_str(), "endereco" | "buscar" | "paleta" | "buscar-abas" | "nova-aba" | "capturar-area") {
@@ -987,6 +996,8 @@ mod testes {
         assert_eq!(acao_padrao(0x2E, true, true), Some("limpar-dados"));
         assert_eq!(acao_padrao(0x78, false, false), Some("leitura"));
         assert_eq!(acao_padrao(0x78, true, false), None);
+        assert_eq!(acao_padrao(0x1B, false, true), Some("tarefas")); // Shift+Esc
+        assert_eq!(acao_padrao(0x1B, false, false), None, "Esc sozinho fica com a pagina");
         assert_eq!(acao_padrao(0x2E, true, false), None);
         assert_eq!(acao_padrao(0x54, false, false), None);
         assert_eq!(acao_padrao(0x46, true, false), Some("buscar"));

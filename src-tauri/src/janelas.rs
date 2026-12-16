@@ -228,7 +228,12 @@ pub fn criar(
         WindowEvent::Focused(true) => *FOCADA.lock().unwrap() = j.label().into(),
         // Fechou pelo X: as abas fecham junto (as fotos ficam: sendo a ultima janela, a sessao
         // dela volta ao abrir; senao, saem quando o navegador abrir de novo)
-        WindowEvent::CloseRequested { .. } => {
+        WindowEvent::CloseRequested { api, .. } => {
+            // Ultima janela com "Apagar cookies ao fechar": some, limpa e fecha depois
+            if crate::limpeza::segurar_fechamento(&a, &j) {
+                api.prevent_close();
+                return;
+            }
             for w in j.webviews().iter().filter(|w| w.label().starts_with("aba-")) {
                 crate::esquecer_aba(&a, w.label(), false);
             }

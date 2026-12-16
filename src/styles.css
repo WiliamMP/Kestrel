@@ -1812,6 +1812,11 @@ button.selo.loja:hover {
   line-height: 1.45;
   white-space: normal;
 }
+.botoes-traducao {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px 8px;
+}
 .chave-site {
   display: flex;
   align-items: center;

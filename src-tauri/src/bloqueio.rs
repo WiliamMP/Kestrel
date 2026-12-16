@@ -2,7 +2,8 @@
 // EasyList, EasyPrivacy, EasyList Portuguese, uBlock filters, uBlock Quick fixes e uBlock
 // Unbreak (excecoes que evitam quebrar sites), mais a lista de dominios do Peter Lowe que vem
 // no app (listas/anuncios.txt). Os scriptlets do uBlock (anuncios do YouTube) ficam em
-// scriptlets.rs.
+// scriptlets.rs. Com "Esconder avisos de cookies" (Configuracoes) entram tambem a EasyList
+// Cookie Notices e a do uBlock para avisos de cookies.
 // - Rede: cada pedido da pagina passa por `bloquear` (nativo.rs, WebResourceRequested).
 // - Esconder: o cosmetico.js pede os seletores do site e os das classes/ids que aparecem na
 //   pagina; o espaco do anuncio some (display: none).
@@ -13,7 +14,10 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex, RwLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, LazyLock, Mutex, OnceLock, RwLock,
+    },
     time::{Duration, SystemTime},
 };
 
@@ -37,6 +41,21 @@ pub const LISTAS: [(&str, &str); 6] = [
     ("ublock-quick-fixes", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt"),
     ("ublock-unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.txt"),
 ];
+/// Avisos de cookies: baixadas sempre (ligar vale na hora), entram no motor so quando ligado
+pub const LISTAS_AVISOS: [(&str, &str); 2] = [
+    ("easylist-cookies", "https://ublockorigin.github.io/uAssets/thirdparties/easylist-cookies.txt"),
+    ("ublock-cookies", "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt"),
+];
+
+/// Esconder os avisos de cookies (Configuracoes; comeca ligado)
+static AVISOS: AtomicBool = AtomicBool::new(true);
+/// O motor em uso foi montado com os avisos? (None = ainda nao abriu)
+static MOTOR_COM_AVISOS: Mutex<Option<bool>> = Mutex::new(None);
+/// Pasta do bloqueio, para remontar quando a pessoa liga ou desliga os avisos
+static PASTA: OnceLock<PathBuf> = OnceLock::new();
+/// Uma montagem por vez (ligar e desligar rapido nao monta dois motores juntos)
+static MONTANDO: Mutex<()> = Mutex::new(());
+
 const VALIDADE: Duration = Duration::from_secs(4 * 24 * 60 * 60);
 const MAX_LISTA: usize = 16 * 1024 * 1024;
 
@@ -58,9 +77,29 @@ fn motor() -> Option<Arc<Engine>> {
     MOTOR.read().unwrap().clone()
 }
 
-fn trocar_motor(m: Engine) {
+fn trocar_motor(m: Engine, avisos: bool) {
     *MOTOR.write().unwrap() = Some(Arc::new(m));
+    *MOTOR_COM_AVISOS.lock().unwrap() = Some(avisos);
     EXCECOES.lock().unwrap().clear();
+}
+
+/// Liga ou desliga os avisos de cookies (configurar): o motor e montado de novo em segundo
+/// plano; ate ficar pronto vale o de antes.
+pub fn definir_avisos(ligado: bool) {
+    AVISOS.store(ligado, Ordering::Relaxed);
+    let aberto = MOTOR_COM_AVISOS.lock().unwrap().is_some_and(|a| a != ligado);
+    if let (true, Some(p)) = (aberto, PASTA.get()) {
+        let p = p.clone();
+        tauri::async_runtime::spawn_blocking(move || conferir(&p));
+    }
+}
+
+/// Monta de novo se o motor em uso nao bate com a escolha dos avisos
+fn conferir(pasta: &Path) {
+    let _vez = MONTANDO.lock().unwrap();
+    if *MOTOR_COM_AVISOS.lock().unwrap() != Some(AVISOS.load(Ordering::Relaxed)) {
+        remontar_ja(pasta);
+    }
 }
 
 /// O host ou algum dominio pai dele esta na lista (ad.doubleclick.net cai por doubleclick.net).
@@ -231,13 +270,20 @@ fn arquivo_lista(pasta: &Path, nome: &str) -> PathBuf {
     pasta.join("listas").join(format!("{nome}.txt"))
 }
 
-fn ler_listas(pasta: &Path) -> Vec<String> {
-    LISTAS.iter().filter_map(|(nome, _)| fs::read_to_string(arquivo_lista(pasta, nome)).ok()).collect()
+/// Todas as listas baixadas (as de anuncios e as de avisos de cookies)
+fn todas() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    LISTAS.iter().chain(LISTAS_AVISOS.iter())
+}
+
+/// Texto das listas no disco que entram no motor
+fn ler_listas(pasta: &Path, avisos: bool) -> Vec<String> {
+    let extras: &[(&str, &str)] = if avisos { &LISTAS_AVISOS } else { &[] };
+    LISTAS.iter().chain(extras).filter_map(|(nome, _)| fs::read_to_string(arquivo_lista(pasta, nome)).ok()).collect()
 }
 
 /// Precisa baixar: falta alguma lista ou a mais antiga passou da validade
 fn vencidas(pasta: &Path, agora: SystemTime) -> bool {
-    LISTAS.iter().any(|(nome, _)| {
+    todas().any(|(nome, _)| {
         fs::metadata(arquivo_lista(pasta, nome))
             .and_then(|m| m.modified())
             .map_or(true, |t| agora.duration_since(t).unwrap_or_default() > VALIDADE)
@@ -254,28 +300,39 @@ pub fn lista_valida(texto: &str) -> bool {
 /// (as procedurais so entram com o css-validation do adblock)
 const VERSAO_MOTOR: &str = concat!(env!("CARGO_PKG_VERSION"), "+procedurais");
 
-/// Motor salvo da mesma versao do app (a lista de dominios vem no app)
-fn carregar_salvo(pasta: &Path) -> Option<Engine> {
-    if fs::read_to_string(pasta.join("motor.versao")).ok()? != VERSAO_MOTOR {
+const MARCA_AVISOS: &str = "+avisos";
+
+/// Motor salvo da mesma versao do app (a lista de dominios vem no app) e se ele tem os avisos
+/// de cookies (se nao bater com a escolha, serve ate o novo ficar pronto)
+fn carregar_salvo(pasta: &Path) -> Option<(Engine, bool)> {
+    let versao = fs::read_to_string(pasta.join("motor.versao")).ok()?;
+    let avisos = versao.ends_with(MARCA_AVISOS);
+    if versao.trim_end_matches(MARCA_AVISOS) != VERSAO_MOTOR {
         return None;
     }
     let bytes = fs::read(pasta.join("motor.dat")).ok()?;
     let mut m = Engine::default();
     m.deserialize(&bytes).ok()?;
-    Some(m)
+    Some((m, avisos))
 }
 
-fn salvar(pasta: &Path, m: &Engine) {
+fn salvar(pasta: &Path, m: &Engine, avisos: bool) {
     let temp = pasta.join("motor.dat.novo");
     if fs::write(&temp, m.serialize()).is_ok() && fs::rename(&temp, pasta.join("motor.dat")).is_ok() {
-        let _ = fs::write(pasta.join("motor.versao"), VERSAO_MOTOR);
+        let _ = fs::write(pasta.join("motor.versao"), format!("{VERSAO_MOTOR}{}", if avisos { MARCA_AVISOS } else { "" }));
     }
 }
 
 fn remontar(pasta: &Path) {
-    let m = montar(&ler_listas(pasta));
-    salvar(pasta, &m);
-    trocar_motor(m);
+    let _vez = MONTANDO.lock().unwrap();
+    remontar_ja(pasta);
+}
+
+fn remontar_ja(pasta: &Path) {
+    let avisos = AVISOS.load(Ordering::Relaxed);
+    let m = montar(&ler_listas(pasta, avisos));
+    salvar(pasta, &m, avisos);
+    trocar_motor(m, avisos);
 }
 
 /// Texto de ate MAX_LISTA bytes
@@ -304,7 +361,7 @@ async fn atualizar_listas(pasta: &Path) -> bool {
     let Ok((cliente, _)) = crate::loja::cliente() else { return false };
     let _ = fs::create_dir_all(pasta.join("listas"));
     let mut mudou = false;
-    for (nome, url) in LISTAS {
+    for (nome, url) in todas() {
         match baixar(&cliente, url).await {
             Ok(texto) => {
                 let destino = arquivo_lista(pasta, nome);
@@ -325,11 +382,16 @@ async fn atualizar_listas(pasta: &Path) -> bool {
 /// Abre o motor salvo (ou monta das listas no disco) e mantem as listas em dia. A janela
 /// anonima so le o que a normal baixou.
 pub fn iniciar(pasta: PathBuf, atualizar: bool) {
+    let _ = PASTA.set(pasta.clone());
     let p = pasta.clone();
     let pronto = tauri::async_runtime::spawn_blocking(move || {
         crate::scriptlets::carregar(&p);
         match carregar_salvo(&p) {
-            Some(m) => trocar_motor(m),
+            // A escolha dos avisos pode ter chegado (configurar) enquanto o salvo abria
+            Some((m, avisos)) => {
+                trocar_motor(m, avisos);
+                conferir(&p);
+            }
             None => remontar(&p),
         }
     });
@@ -339,7 +401,7 @@ pub fn iniciar(pasta: PathBuf, atualizar: bool) {
     tauri::async_runtime::spawn(async move {
         let _ = pronto.await;
         // Primeira vez (sem listas): baixa logo; senao deixa o navegador abrir primeiro
-        let espera = if ler_listas(&pasta).is_empty() { 3 } else { 60 };
+        let espera = if ler_listas(&pasta, false).is_empty() { 3 } else { 60 };
         tokio::time::sleep(Duration::from_secs(espera)).await;
         loop {
             crate::scriptlets::atualizar(&pasta).await;
@@ -381,6 +443,8 @@ mod testes {
         assert!(!url_bloqueada("https://www.youtube.com/watch?v=1"));
         assert!(!url_bloqueada("data:text/plain,oi"));
     }
+
+    const AVISOS_COOKIES: &str = "[Adblock Plus 2.0]\n! Title: avisos\n! 1\n! 2\n! 3\n! 4\n! 5\n! 6\n! 7\n||consent.example^\n##.aviso-cookies\n";
 
     const REGRAS: &str = "[Adblock Plus 2.0]\n! Title: teste\n||anuncios.example^\n/banner/*$image,third-party\n||site.example/ads/*$subdocument\n@@||anuncios.example/permitido.js\n##.anuncio-lateral\n###topo-anuncio\nnoticias.example##.patrocinado\nnoticias.example#@#.anuncio-lateral\n##a[href^=\"https://anuncios.example/\"]\nbloq.example##.quebrado{color:red}\n@@||limpo.example^$generichide\n";
 
@@ -469,13 +533,25 @@ mod testes {
         for (nome, _) in LISTAS {
             fs::write(arquivo_lista(&pasta, nome), REGRAS).unwrap();
         }
+        assert!(vencidas(&pasta, SystemTime::now()), "faltam as dos avisos de cookies");
+        for (nome, _) in LISTAS_AVISOS {
+            fs::write(arquivo_lista(&pasta, nome), AVISOS_COOKIES).unwrap();
+        }
         assert!(!vencidas(&pasta, SystemTime::now()));
         assert!(vencidas(&pasta, SystemTime::now() + VALIDADE + Duration::from_secs(60)));
-        // Motor salvo volta igual
-        let m = montar(&ler_listas(&pasta));
-        salvar(&pasta, &m);
-        let salvo = carregar_salvo(&pasta).expect("motor salvo");
+        assert_eq!(ler_listas(&pasta, false).len(), LISTAS.len());
+        assert_eq!(ler_listas(&pasta, true).len(), LISTAS.len() + LISTAS_AVISOS.len());
+        // Motor salvo volta igual, com a marca dos avisos
+        let m = montar(&ler_listas(&pasta, true));
+        salvar(&pasta, &m, true);
+        let (salvo, avisos) = carregar_salvo(&pasta).expect("motor salvo");
+        assert!(avisos);
         assert!(decidir(&salvo, "https://anuncios.example/x.js", "https://a.example/", "script", "GET"));
+        assert!(decidir(&salvo, "https://consent.example/cmp.js", "https://a.example/", "script", "GET"));
+        salvar(&pasta, &montar(&ler_listas(&pasta, false)), false);
+        let (sem, avisos) = carregar_salvo(&pasta).expect("motor salvo sem avisos");
+        assert!(!avisos);
+        assert!(!decidir(&sem, "https://consent.example/cmp.js", "https://a.example/", "script", "GET"));
         fs::write(pasta.join("motor.versao"), "0.0.0").unwrap();
         assert!(carregar_salvo(&pasta).is_none(), "outra versao monta de novo");
         let _ = fs::remove_dir_all(&pasta);

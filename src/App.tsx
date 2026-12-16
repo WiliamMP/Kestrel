@@ -109,6 +109,8 @@ type Menu = {
   fechadas?: boolean;
   /** Traducao do texto selecionado (botao direito); `texto` null = esperando o tradutor */
   traducao?: { original: string; texto: string | null; idioma?: string };
+  /** Painel da traducao da pagina (selo da barra): original, sempre traduzir, nunca neste site */
+  traduzirPagina?: boolean;
 };
 /** Item do menu do botao direito que o WebView2 mostraria (menu_pagina.rs) */
 type ItemNativo = { id: number; nome: string; rotulo: string; atalho: string; tipo: "comando" | "marcar" | "separador" | "sub"; ativo: boolean; marcado: boolean; filhos: ItemNativo[] };
@@ -261,6 +263,24 @@ const ANONIMA = !!(window as unknown as { navegadorAnonima?: boolean }).navegado
 const exibir = (url = "") => (url === URL_NOVA_ABA ? "" : url);
 /** Para onde as paginas sao traduzidas: o idioma do sistema */
 const IDIOMA = T.idiomaAlvo(navigator.language);
+
+/** O que o Rust usa da configuracao (configurar) */
+const argsConfigurar = (c: C.Config) => ({
+  bloquear: c.bloquear,
+  dormirMin: c.dormirMin,
+  confirmarSenha: c.confirmarSenha,
+  fachadas: c.fachadas,
+  perguntarDownload: c.perguntarDownload,
+  preencherFormularios: c.preencherFormularios,
+  semBloqueio: c.semBloqueio,
+  limparLinks: c.limparLinks,
+  avisosCookies: c.avisosCookies,
+  sempreTraduzir: c.sempreTraduzir,
+  nuncaTraduzir: c.nuncaTraduzir,
+  idioma: IDIOMA,
+  apagarCookies: c.apagarCookies,
+  manterCookies: c.manterCookies,
+});
 /** Pedidos ao tradutor ao mesmo tempo */
 const vezDoTradutor = T.fila(3);
 /** Recarga do codigo no desenvolvimento (HMR): este modulo roda de novo, mas a pagina, as abas e o
@@ -372,7 +392,7 @@ const TEXTOS_SEGURANCA: Record<NonNullable<Si.Seguranca>, [string, string]> = {
   arquivo: ["Arquivo deste computador", "Arquivo aberto do disco, sem passar pela internet."],
 };
 const larguraDoMenu = (m: Menu) =>
-  m.downloads ? LARGURA_DOWNLOADS : m.midia ? LARGURA_MIDIA : m.pagina ? LARGURA_PAGINA : m.site ? LARGURA_SITE : m.traducao ? LARGURA_TRADUCAO : 240;
+  m.downloads ? LARGURA_DOWNLOADS : m.midia ? LARGURA_MIDIA : m.pagina ? LARGURA_PAGINA : m.site || m.traduzirPagina ? LARGURA_SITE : m.traducao ? LARGURA_TRADUCAO : 240;
 
 const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela />, aba: <I.Aba /> };
 const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio />, remota: <I.Sincronia /> };
@@ -578,6 +598,7 @@ export default function App() {
   const botaoDownloads = useRef<HTMLButtonElement>(null);
   const botaoMidia = useRef<HTMLButtonElement>(null);
   const botaoSite = useRef<HTMLButtonElement>(null);
+  const botaoTraduzir = useRef<HTMLButtonElement>(null);
   const faixaAbas = useRef<HTMLDivElement>(null);
   // Aba ativa sempre a vista no trilho (muitas abas: ele rola ate ela)
   useEffect(() => {
@@ -604,20 +625,18 @@ export default function App() {
     tabelaTeclas.current = K.tabela(config.teclas);
     invoke("definir_teclas", { teclas: tabelaTeclas.current }).catch((e) => console.warn("atalhos:", e));
   }, [config.teclas]);
-  useEffect(
-    () =>
-      void invoke("configurar", {
-        bloquear: config.bloquear,
-        dormirMin: config.dormirMin,
-        confirmarSenha: config.confirmarSenha,
-        fachadas: config.fachadas,
-        perguntarDownload: config.perguntarDownload,
-        preencherFormularios: config.preencherFormularios,
-        semBloqueio: config.semBloqueio,
-        limparLinks: config.limparLinks,
-      }),
-    [config.bloquear, config.dormirMin, config.confirmarSenha, config.fachadas, config.perguntarDownload, config.preencherFormularios, config.semBloqueio, config.limparLinks],
-  );
+  // O Rust recebe a configuracao de novo quando algum valor que ele usa muda
+  const argsDaConfig = argsConfigurar(config);
+  const chaveConfigurar = JSON.stringify(argsDaConfig);
+  useEffect(() => void invoke("configurar", argsDaConfig), [chaveConfigurar]);
+  // Zoom padrao (Configuracoes): as abas abertas sem zoom proprio acompanham
+  const zoomPadrao = useRef(config.zoomPadrao);
+  useEffect(() => {
+    if (Z.mesmoZoom(zoomPadrao.current, config.zoomPadrao)) return;
+    zoomPadrao.current = config.zoomPadrao;
+    for (const a of estado.current.abas)
+      if (a.criada) aplicarZoom(a.id, Z.zoomDoSite(zoomsDe(ANONIMA || !!a.anonima), enderecoDaAba.current.get(a.id) ?? a.url, config.zoomPadrao));
+  }, [config.zoomPadrao]);
   /** A barra tambem muda a configuracao (painel do site); as outras janelas e as Configuracoes
    *  ouvem o evento storage */
   function gravarConfig(mudanca: Partial<C.Config>) {
@@ -676,7 +695,7 @@ export default function App() {
 
   /** A pessoa mudou o zoom: vale para o site e para as outras abas abertas nele */
   function guardarZoomDoSite(id: string, url: string, zoom: number, anonima: boolean) {
-    const novos = Z.guardarZoom(zoomsDe(anonima), url, zoom);
+    const novos = Z.guardarZoom(zoomsDe(anonima), url, zoom, zoomPadrao.current);
     if (anonima) zoomsAnonimos.current = novos;
     else localStorage.setItem(Z.CHAVE_ZOOM, JSON.stringify(novos));
     const site = Z.siteDoZoom(url);
@@ -699,7 +718,7 @@ export default function App() {
     }
     if (p.url !== undefined) {
       enderecoDaAba.current.set(p.id, p.url);
-      aplicarZoom(p.id, Z.zoomDoSite(zoomsDe(anonima), p.url));
+      aplicarZoom(p.id, Z.zoomDoSite(zoomsDe(anonima), p.url, zoomPadrao.current));
     }
   }
 
@@ -1280,7 +1299,9 @@ export default function App() {
       case "parar": return invoke("parar", { id });
       case "zoom+": return invoke("zoom", { id, passo: 1 });
       case "zoom-": return invoke("zoom", { id, passo: -1 });
-      case "zoom0": return invoke("zoom", { id, passo: 0 });
+      // Volta ao zoom padrao: o site sai da lista de zooms (zoomNaAba)
+      case "zoom0": return invoke("zoom_exato", { id, zoom: zoomPadrao.current });
+      case "tarefas": return invoke("abrir_tarefas");
       case "devtools": return invoke("devtools", { id });
       // A previa de impressao e o "Salvar como" aparecem na aba: o foco vai para ela antes
       // A janelinha e do navegador: a aba nao precisa do foco
@@ -1630,7 +1651,7 @@ export default function App() {
       else if (e.key === Z.CHAVE_ZOOM && !ANONIMA) {
         const zooms = Z.lerZooms(e.newValue);
         for (const a of estado.current.abas)
-          if (a.criada && !a.anonima) aplicarZoom(a.id, Z.zoomDoSite(zooms, enderecoDaAba.current.get(a.id) ?? a.url));
+          if (a.criada && !a.anonima) aplicarZoom(a.id, Z.zoomDoSite(zooms, enderecoDaAba.current.get(a.id) ?? a.url, zoomPadrao.current));
       }
       else if (e.key === CHAVE_ESPACOS && !ANONIMA) setEspacos(E.ler(e.newValue));
       // Lista de downloads limpa noutra janela (as outras recebem os mesmos downloads)
@@ -2068,10 +2089,12 @@ export default function App() {
   const urlAtual = exibir(abaAtiva?.url);
   const seguranca = Si.seguranca(urlAtual, certificados);
   const semBloqueioAqui = Si.liberado(config.semBloqueio, urlAtual);
+  const mantidoAqui = Si.liberado(config.manterCookies, urlAtual);
   const ehFavorito = favoritos.some((f) => f.url === urlAtual);
   const zoom = abaAtiva?.zoom ?? 1;
   const paginaDaWeb = H.guardavel(urlAtual);
-  const ofereceTraduzir = paginaDaWeb && (!!abaAtiva?.traduzida || T.ofereceTraduzir(abaAtiva?.idioma, IDIOMA));
+  const nuncaTraduzirAqui = Si.liberado(config.nuncaTraduzir, urlAtual);
+  const ofereceTraduzir = paginaDaWeb && (!!abaAtiva?.traduzida || (!nuncaTraduzirAqui && T.ofereceTraduzir(abaAtiva?.idioma, IDIOMA)));
   // Extensoes: nunca na aba anonima
   const comExtensoes = !ANONIMA && !abaAtiva?.anonima;
   const idLoja = comExtensoes ? X.idDaLoja(urlAtual) : null;
@@ -2357,7 +2380,7 @@ export default function App() {
           <button className="botao pequeno" title="Diminuir (Ctrl -)" aria-label="Diminuir o zoom" onClick={() => executar("zoom-")}>
             −
           </button>
-          <button className="valor-zoom" title="Voltar para 100% (Ctrl+0)" onClick={() => executar("zoom0")}>
+          <button className="valor-zoom" title={`Voltar ao zoom padrão, ${Math.round(config.zoomPadrao * 100)}% (Ctrl+0)`} onClick={() => executar("zoom0")}>
             {Math.round(zoom * 100)}%
           </button>
           <button className="botao pequeno" title="Aumentar (Ctrl +)" aria-label="Aumentar o zoom" onClick={() => executar("zoom+")}>
@@ -2385,6 +2408,7 @@ export default function App() {
         {item("Capturar a página inteira", fecharMenuE(() => executar("capturar-inteira")), <I.Captura />, dica("capturar-inteira"))}
         {item("Imprimir…", fecharMenuE(() => executar("imprimir")), <I.Impressora />, "Ctrl+P")}
         {item("Salvar página como…", fecharMenuE(() => executar("salvar-pagina")), <I.Baixar />, "Ctrl+S")}
+        {item("Gerenciador de tarefas", fecharMenuE(() => executar("tarefas")), <I.Chip />, dica("tarefas"))}
         {item("Ferramentas do desenvolvedor", fecharMenuE(() => executar("devtools")), <I.Codigo />, dica("devtools"))}
         {item("Configurações", fecharMenuE(() => executar("configuracoes")), <I.Engrenagem />)}
       </>
@@ -2496,18 +2520,6 @@ export default function App() {
     invoke<string>("qr_code", { texto: url }).then((svg) => setQr({ url, svg }), (e) => console.warn("qr code:", e));
   }
 
-  /** Mesmos argumentos que o efeito manda ao mudar a configuracao */
-  const argsConfigurar = (c: C.Config) => ({
-    bloquear: c.bloquear,
-    dormirMin: c.dormirMin,
-    confirmarSenha: c.confirmarSenha,
-    fachadas: c.fachadas,
-    perguntarDownload: c.perguntarDownload,
-    preencherFormularios: c.preencherFormularios,
-    semBloqueio: c.semBloqueio,
-    limparLinks: c.limparLinks,
-  });
-
   /** Liga ou desliga o bloqueio no site da aba; a pagina recarrega para valer (como no Brave) */
   async function alternarBloqueioNoSite() {
     const id = estado.current.ativa;
@@ -2547,6 +2559,18 @@ export default function App() {
               </label>
             ) : (
               <p className="texto-site">O bloqueio de anúncios está desligado nas Configurações.</p>
+            )}
+            {config.apagarCookies && !ANONIMA && !abaAtiva?.anonima && (
+              <label className="chave-site">
+                <span className="icone-sugestao">
+                  <I.Cookie />
+                </span>
+                <span className="textos-site">
+                  <span>Continuar conectado</span>
+                  <small>{mantidoAqui ? "Os cookies ficam ao fechar" : "Os cookies saem ao fechar"}</small>
+                </span>
+                <input type="checkbox" role="switch" checked={mantidoAqui} onChange={() => gravarConfig({ manterCookies: Si.alternarSite(config.manterCookies, urlAtual) })} />
+              </label>
             )}
           </>
         )}
@@ -2643,6 +2667,84 @@ export default function App() {
           </button>
         </div>
       </div>
+    );
+  }
+
+  /** Painel da traducao embaixo do selo (a traducao ja comecou se a pessoa clicou para traduzir) */
+  function abrirTraducaoDaPagina() {
+    const r = botaoTraduzir.current?.getBoundingClientRect();
+    const baixo = formulario.current?.getBoundingClientRect().bottom ?? r?.bottom ?? 0;
+    if (!r) return;
+    setMenu({ x: r.right - LARGURA_SITE + 4, y: baixo, traduzirPagina: true });
+  }
+
+  function menuTraducaoDaPagina() {
+    if (!abaAtiva) return null;
+    const traduzida = !!abaAtiva.traduzida;
+    // "Sempre traduzir" vale pelo idioma que a pagina declara (e por ele que o Rust decide)
+    const idioma = (abaAtiva.idioma ?? "").split(/[-_]/)[0].toLowerCase();
+    const deIdioma = abaAtiva.idiomaOriginal || abaAtiva.idioma || "";
+    const sempre = !!idioma && config.sempreTraduzir.includes(idioma);
+    const host = Si.hostDoSite(urlAtual);
+    const id = abaAtiva.id;
+    return (
+      <>
+        <div className="cabeca-site">
+          <span className="icone-site">
+            <I.Traduzir />
+          </span>
+          <span className="textos-site">
+            <b>{traduzida ? "Página traduzida" : "Traduzir esta página?"}</b>
+            <span title="Pelo Google Tradutor">
+              {deIdioma ? `Do ${T.nomeDoIdioma(deIdioma, IDIOMA)} para o ` : "Para o "}
+              {T.nomeDoIdioma(IDIOMA, IDIOMA)}
+            </span>
+          </span>
+        </div>
+        <div className="botoes-traducao">
+          <button type="button" className={"pedido-botao" + (traduzida ? "" : " principal")} onClick={() => executar("traduzir", id)}>
+            {traduzida ? "Mostrar original" : "Traduzir"}
+          </button>
+        </div>
+        <div className="linha-menu" />
+        {idioma && idioma !== IDIOMA && (
+          <label className="chave-site">
+            <span className="textos-site">
+              <span>Sempre traduzir {T.nomeDoIdioma(idioma, IDIOMA)}</span>
+              <small>{sempre ? "As páginas já abrem traduzidas" : "Traduz sozinho ao abrir"}</small>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={sempre}
+              onChange={() => {
+                gravarConfig({ sempreTraduzir: sempre ? config.sempreTraduzir.filter((x) => x !== idioma) : [...config.sempreTraduzir, idioma].sort() });
+                if (!sempre && !traduzida) executar("traduzir", id);
+              }}
+            />
+          </label>
+        )}
+        {host && (
+          <label className="chave-site">
+            <span className="textos-site">
+              <span>Nunca traduzir este site</span>
+              <small>{host}</small>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={nuncaTraduzirAqui}
+              onChange={() => {
+                gravarConfig({ nuncaTraduzir: Si.alternarSite(config.nuncaTraduzir, urlAtual) });
+                if (nuncaTraduzirAqui) return;
+                // O selo some neste site: a pagina volta ao original e o painel fecha
+                if (traduzida) executar("traduzir", id);
+                setMenu(null);
+              }}
+            />
+          </label>
+        )}
+      </>
     );
   }
 
@@ -3218,8 +3320,8 @@ export default function App() {
                 }
               }}
             />
-            {Math.abs(zoom - 1) > 0.001 && (
-              <button type="button" className="selo" title="Voltar para 100% (Ctrl+0)" onClick={() => executar("zoom0")}>
+            {!Z.mesmoZoom(zoom, config.zoomPadrao) && (
+              <button type="button" className="selo" title={`Voltar ao zoom padrão, ${Math.round(config.zoomPadrao * 100)}% (Ctrl+0)`} onClick={() => executar("zoom0")}>
                 {Math.round(zoom * 100)}%
               </button>
             )}
@@ -3296,11 +3398,16 @@ export default function App() {
               className={"selo traduzir" + (abaAtiva?.traduzida ? " marcada" : "")}
               title={
                 abaAtiva?.traduzida
-                  ? `Traduzida${abaAtiva.idiomaOriginal ? " do " + T.nomeDoIdioma(abaAtiva.idiomaOriginal, IDIOMA) : ""}. Clique para mostrar o original`
+                  ? `Traduzida${abaAtiva.idiomaOriginal ? " do " + T.nomeDoIdioma(abaAtiva.idiomaOriginal, IDIOMA) : ""}`
                   : `Traduzir do ${T.nomeDoIdioma(abaAtiva?.idioma ?? "", IDIOMA)} para o ${T.nomeDoIdioma(IDIOMA, IDIOMA)}`
               }
               aria-pressed={!!abaAtiva?.traduzida}
-              onClick={() => executar("traduzir")}
+              aria-expanded={!!menu?.traduzirPagina}
+              ref={botaoTraduzir}
+              onClick={() => {
+                if (!abaAtiva?.traduzida) executar("traduzir");
+                abrirTraducaoDaPagina();
+              }}
             >
               <I.Traduzir />
             </button>
@@ -3526,7 +3633,7 @@ export default function App() {
           <div
             className={
               "sugestoes menu-aba" +
-              (menu.downloads ? " menu-downloads" : menu.midia ? " menu-midia" : menu.pagina ? " menu-pagina" : menu.site ? " menu-site" : menu.traducao ? " menu-traducao" : "")
+              (menu.downloads ? " menu-downloads" : menu.midia ? " menu-midia" : menu.pagina ? " menu-pagina" : menu.site || menu.traduzirPagina ? " menu-site" : menu.traducao ? " menu-traducao" : "")
             }
             ref={painel}
             style={{
@@ -3557,6 +3664,8 @@ export default function App() {
                               ? menuFechadas()
                               : menu.traducao
                                 ? menuTraducao(menu.traducao)
+                                : menu.traduzirPagina
+                                  ? menuTraducaoDaPagina()
                       : menu.pasta
                         ? menuDaPasta(menu.pasta)
                         : menu.favs

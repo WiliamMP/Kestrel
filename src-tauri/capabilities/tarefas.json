@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tarefas",
+  "description": "Janela Gerenciador de tarefas: lista os processos, encerra o de uma pagina ou extensao e mostra a aba.",
+  "webviews": ["tarefas"],
+  "permissions": ["allow-tarefas", "allow-encerrar-tarefa", "allow-ir-para-tarefa"]
+}

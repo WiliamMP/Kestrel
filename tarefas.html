@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Gerenciador de tarefas</title>
+    <link rel="stylesheet" href="/src/pagina-historico.css" />
+    <link rel="stylesheet" href="/src/controles.css" />
+    <link rel="stylesheet" href="/src/pagina-tarefas.css" />
+  </head>
+  <body>
+    <main class="tarefas">
+      <div class="tabela" role="grid" aria-label="Processos do Kestrel" aria-rowcount="-1">
+        <div class="linha cabeca" role="row">
+          <button type="button" class="coluna nome" role="columnheader" data-ordem="nome">Tarefa</button>
+          <button type="button" class="coluna numero" role="columnheader" data-ordem="memoria">Memória</button>
+          <button type="button" class="coluna numero" role="columnheader" data-ordem="cpu">Processador</button>
+          <button type="button" class="coluna numero pid" role="columnheader" data-ordem="pid">Processo</button>
+        </div>
+        <div id="linhas" class="corpo" role="rowgroup"></div>
+      </div>
+      <div class="pe-tarefas">
+        <span id="total" class="total" role="status"></span>
+        <button type="button" class="botao" id="encerrar" disabled>Encerrar processo</button>
+      </div>
+      <p class="aviso" id="aviso" role="alert" hidden></p>
+    </main>
+    <script type="module" src="/src/pagina-tarefas.ts"></script>
+  </body>
+</html>

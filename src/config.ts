@@ -12,6 +12,8 @@ export const DORMIR = [5, 15, 30, 60, 0] as const;
 /** Tema da barra, das paginas do app e o que os sites recebem (prefers-color-scheme) */
 export const TEMAS = { sistema: "Do Windows", claro: "Claro", escuro: "Escuro" } as const;
 export type Tema = keyof typeof TEMAS;
+/** Zoom padrao dos sites (Configuracoes > Aparencia); os niveis sao os do Ctrl + e Ctrl - */
+export const ZOOMS_PADRAO = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const;
 
 export type Config = {
   busca: Busca;
@@ -41,7 +43,25 @@ export type Config = {
   semBloqueio: string[];
   /** Tirar utm_, fbclid e parecidos dos links (rastreio.rs) */
   limparLinks: boolean;
+  /** Esconder os avisos de cookies (listas de avisos no bloqueio.rs; vale com o bloqueio ligado) */
+  avisosCookies: boolean;
+  /** Zoom dos sites sem zoom proprio (zoom.ts) */
+  zoomPadrao: number;
+  /** Idiomas traduzidos sozinhos ("en"; traducao.rs) */
+  sempreTraduzir: string[];
+  /** Sites em que a traducao nao e oferecida nem feita sozinha (site.ts) */
+  nuncaTraduzir: string[];
+  /** Apagar os cookies ao fechar o navegador (limpeza.rs) */
+  apagarCookies: boolean;
+  /** Sites que continuam conectados com apagarCookies ligado (site.ts) */
+  manterCookies: string[];
 };
+
+/** Codigos de idioma gravados que ainda valem ("en", "zh"), sem repetir */
+function lerIdiomas(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((s): s is string => typeof s === "string" && /^[a-z]{2,3}$/.test(s)))].slice(0, 200);
+}
 
 /** Atalhos guardados que ainda valem (repetido ou quebrado sai), no maximo 50 */
 function lerAtalhos(v: unknown): AtalhoBusca[] {
@@ -57,7 +77,7 @@ function lerAtalhos(v: unknown): AtalhoBusca[] {
   return ok;
 }
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [] };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -85,5 +105,11 @@ export function ler(json: string | null): Config {
     teclas: lerTrocadas(o.teclas),
     semBloqueio: lerSites(o.semBloqueio),
     limparLinks: de("limparLinks", (v) => typeof v === "boolean"),
+    avisosCookies: de("avisosCookies", (v) => typeof v === "boolean"),
+    zoomPadrao: de("zoomPadrao", (v) => (ZOOMS_PADRAO as readonly unknown[]).includes(v)),
+    sempreTraduzir: lerIdiomas(o.sempreTraduzir),
+    nuncaTraduzir: lerSites(o.nuncaTraduzir),
+    apagarCookies: de("apagarCookies", (v) => typeof v === "boolean"),
+    manterCookies: lerSites(o.manterCookies),
   };
 }

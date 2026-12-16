@@ -345,3 +345,33 @@ kbd {
     padding: 24px 16px 48px;
   }
 }
+
+/* Campo para pôr um site numa lista (Sites que continuam conectados) */
+.novo-site .texto {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.novo-site input {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  outline: none;
+  transition: box-shadow 0.15s;
+}
+.novo-site input::placeholder {
+  color: var(--texto-fraco);
+}
+.novo-site input:focus {
+  box-shadow: 0 0 0 1px var(--destaque), 0 0 0 4px var(--destaque-fraco);
+}
+.novo-site .erro {
+  color: var(--erro-borda);
+}
+.novo-site .erro:empty {
+  display: none;
+}

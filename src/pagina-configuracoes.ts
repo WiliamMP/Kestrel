@@ -16,6 +16,8 @@ import * as S from "./sincronia.ts";
 import * as Z from "./zoom.ts";
 import { combina, normalizar } from "./procurar-config.ts";
 import * as K from "./teclas.ts";
+import * as Si from "./site.ts";
+import * as T from "./traducao.ts";
 import "./links-do-app.ts";
 
 const CHAVE_VERTICAL = "abas-na-lateral";
@@ -140,10 +142,16 @@ const barraFavoritos = $<HTMLInputElement>("barra-favoritos");
 const preencher = $<HTMLInputElement>("preencher");
 const perguntarDownload = $<HTMLInputElement>("perguntar-download");
 const limparLinks = $<HTMLInputElement>("limpar-links");
+const avisosCookies = $<HTMLInputElement>("avisos-cookies");
+const apagarCookies = $<HTMLInputElement>("apagar-cookies");
+const zoomPadrao = $<HTMLSelectElement>("zoom-padrao");
+/** Idioma das traducoes (o do Windows, igual a barra) */
+const IDIOMA = T.idiomaAlvo(navigator.language);
 
 for (const [id, b] of Object.entries(BUSCAS)) busca.add(new Option(b.nome, id));
 for (const [id, nome] of Object.entries(C.TEMAS)) tema.add(new Option(nome, id));
 for (const m of C.DORMIR) dormir.add(new Option(m === 0 ? "Nunca" : m < 60 ? `${m} minutos` : "1 hora", String(m)));
+for (const z of C.ZOOMS_PADRAO) zoomPadrao.add(new Option(`${Math.round(z * 100)}%`, String(z)));
 
 function mostrar() {
   const c = C.ler(localStorage.getItem(C.CHAVE));
@@ -164,7 +172,14 @@ function mostrar() {
   preencher.checked = c.preencherFormularios;
   perguntarDownload.checked = c.perguntarDownload;
   limparLinks.checked = c.limparLinks;
+  avisosCookies.checked = c.avisosCookies;
+  apagarCookies.checked = c.apagarCookies;
+  zoomPadrao.value = String(c.zoomPadrao);
   mostrarSemBloqueio(c.semBloqueio);
+  mostrarTraducao(c);
+  // Outra gravacao (a barra grava sempre) nao apaga o site que a pessoa esta digitando
+  const digitando = document.querySelector<HTMLInputElement>("#manter-cookies .novo-site input");
+  if (!digitando?.value) mostrarManterCookies(c.manterCookies);
 }
 
 function gravar(mudanca: Partial<C.Config>) {
@@ -190,6 +205,103 @@ barraFavoritos.onchange = () => localStorage.setItem(CHAVE_BARRA_FAVORITOS, barr
 preencher.onchange = () => gravar({ preencherFormularios: preencher.checked });
 perguntarDownload.onchange = () => gravar({ perguntarDownload: perguntarDownload.checked });
 limparLinks.onchange = () => gravar({ limparLinks: limparLinks.checked });
+avisosCookies.onchange = () => gravar({ avisosCookies: avisosCookies.checked });
+apagarCookies.onchange = () => gravar({ apagarCookies: apagarCookies.checked });
+zoomPadrao.onchange = () => gravar({ zoomPadrao: Number(zoomPadrao.value) });
+
+/** Item de lista com um texto pequeno embaixo e, se tiver, um botao */
+function itemDaLista(titulo: string, detalhe: string, acao?: { texto: string; dica?: string; fazer: () => void }) {
+  const li = document.createElement("li");
+  li.className = "item";
+  const texto = document.createElement("span");
+  texto.className = "texto";
+  texto.append(titulo, Object.assign(document.createElement("small"), { textContent: detalhe }));
+  li.append(texto);
+  if (acao) {
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "botao";
+    botao.textContent = acao.texto;
+    if (acao.dica) botao.title = acao.dica;
+    botao.onclick = acao.fazer;
+    li.append(botao);
+  }
+  return li;
+}
+
+// Traducao: idiomas que abrem traduzidos e sites que nunca traduzem (painel da traducao na barra)
+function mostrarTraducao(c: C.Config) {
+  const para = T.nomeDoIdioma(IDIOMA, IDIOMA);
+  const idiomas = c.sempreTraduzir.map((i) => {
+    const nome = T.nomeDoIdioma(i, IDIOMA);
+    return itemDaLista(`Sempre traduzir ${nome}`, `As páginas em ${nome} abrem traduzidas para o ${para}`, {
+      texto: "Tirar",
+      fazer: () => gravarEMostrar({ sempreTraduzir: C.ler(localStorage.getItem(C.CHAVE)).sempreTraduzir.filter((x) => x !== i) }),
+    });
+  });
+  if (!idiomas.length)
+    idiomas.push(
+      itemDaLista(
+        "Nenhum idioma traduzido sozinho",
+        "As páginas em outro idioma mostram o botão de tradução na barra de endereço. Clique nele e ligue “Sempre traduzir” para as páginas nesse idioma já abrirem traduzidas.",
+      ),
+    );
+  $<HTMLUListElement>("sempre-traduzir").replaceChildren(...idiomas);
+  const sites = c.nuncaTraduzir.map((site) =>
+    itemDaLista(site, "Sem tradução, nem o botão (também nos subdomínios)", {
+      texto: "Tirar",
+      fazer: () => gravarEMostrar({ nuncaTraduzir: C.ler(localStorage.getItem(C.CHAVE)).nuncaTraduzir.filter((x) => x !== site) }),
+    }),
+  );
+  if (!sites.length) sites.push(itemDaLista("Nenhum site", "No botão de tradução da barra, “Nunca traduzir este site” põe o site aqui."));
+  $<HTMLUListElement>("nunca-traduzir").replaceChildren(...sites);
+}
+
+// Sites que continuam conectados quando os cookies saem ao fechar (tambem pelo painel do site)
+function mostrarManterCookies(sites: string[]) {
+  const itens = sites.map((site) =>
+    itemDaLista(site, "Os cookies ficam ao fechar o Kestrel (também nos subdomínios)", {
+      texto: "Tirar",
+      fazer: () => gravarEMostrar({ manterCookies: C.ler(localStorage.getItem(C.CHAVE)).manterCookies.filter((x) => x !== site) }),
+    }),
+  );
+  // Campo para pôr um site na lista
+  const li = document.createElement("li");
+  li.className = "item novo-site";
+  const campo = Object.assign(document.createElement("input"), {
+    type: "text",
+    placeholder: "Site, por exemplo: mail.google.com",
+    spellcheck: false,
+    autocomplete: "off",
+  });
+  campo.setAttribute("aria-label", "Site que continua conectado");
+  const erro = Object.assign(document.createElement("small"), { className: "erro" });
+  erro.setAttribute("role", "alert");
+  const adicionar = () => {
+    const host = Si.hostDoSite(/^[a-z][a-z0-9+.-]*:\/\//i.test(campo.value.trim()) ? campo.value.trim() : `https://${campo.value.trim()}`);
+    if (!host || !host.includes(".") && host !== "localhost") return void (erro.textContent = "Digite o endereço de um site, como exemplo.com.br");
+    const atual = C.ler(localStorage.getItem(C.CHAVE)).manterCookies;
+    if (!atual.includes(host)) gravar({ manterCookies: [...atual, host].sort() });
+    mostrarManterCookies(C.ler(localStorage.getItem(C.CHAVE)).manterCookies);
+    $<HTMLUListElement>("manter-cookies").querySelector<HTMLInputElement>(".novo-site input")?.focus();
+  };
+  campo.onkeydown = (e) => {
+    if (e.key === "Enter") adicionar();
+  };
+  campo.oninput = () => (erro.textContent = "");
+  const botao = Object.assign(document.createElement("button"), { type: "button", className: "botao", textContent: "Adicionar" });
+  botao.onclick = adicionar;
+  const coluna = document.createElement("span");
+  coluna.className = "texto";
+  coluna.append(campo, erro);
+  li.append(coluna, botao);
+  $<HTMLUListElement>("manter-cookies").replaceChildren(...itens, li);
+}
+
+function gravarEMostrar(mudanca: Partial<C.Config>) {
+  gravar(mudanca);
+  mostrar();
+}
 
 // Sites em que a pessoa desligou o bloqueio pelo painel do site (cadeado ou escudo da barra)
 function mostrarSemBloqueio(sites: string[]) {
@@ -232,7 +344,7 @@ function mostrarSemBloqueio(sites: string[]) {
 // A janela de senhas e da barra (como a de sincronizacao)
 $<HTMLButtonElement>("abrir-senhas").onclick = () => localStorage.setItem(C.PEDIDO_SENHAS, String(Date.now()));
 
-// Zoom por site (zoom.ts): Redefinir volta o site para 100%; a barra aplica nas abas abertas
+// Zoom por site (zoom.ts): Redefinir volta o site para o zoom padrao; a barra aplica nas abas abertas
 const listaZooms = $<HTMLUListElement>("zooms");
 function mostrarZooms() {
   const zooms = Z.lerZooms(localStorage.getItem(Z.CHAVE_ZOOM));
@@ -248,7 +360,7 @@ function mostrarZooms() {
       botao.type = "button";
       botao.className = "botao";
       botao.textContent = "Redefinir";
-      botao.title = "Volta para 100%";
+      botao.title = "Volta para o zoom padrão";
       botao.onclick = () => {
         const { [site]: _, ...resto } = Z.lerZooms(localStorage.getItem(Z.CHAVE_ZOOM));
         localStorage.setItem(Z.CHAVE_ZOOM, JSON.stringify(resto));

@@ -1,5 +1,6 @@
 // Zoom por site, como no Chrome: o zoom que a pessoa escolhe vale para todas as paginas do mesmo
-// site (host), em todas as abas, e volta na proxima visita. 100% nao precisa ser guardado.
+// site (host), em todas as abas, e volta na proxima visita. O zoom padrao (Configuracoes, 100%
+// se a pessoa nao mudou) vale para os outros sites e nao precisa ser guardado.
 
 export const CHAVE_ZOOM = "zoom-por-site";
 export type Zooms = Record<string, number>;
@@ -24,15 +25,15 @@ export function lerZooms(texto: string | null): Zooms {
   }
 }
 
-/** Zoom do site do endereco (sem guardado: 100%) */
-export const zoomDoSite = (zooms: Zooms, url: string) => zooms[siteDoZoom(url)] ?? 1;
+/** Zoom do site do endereco (sem guardado: o padrao) */
+export const zoomDoSite = (zooms: Zooms, url: string, padrao = 1) => zooms[siteDoZoom(url)] ?? padrao;
 
 export const mesmoZoom = (a: number, b: number) => Math.abs(a - b) < 0.001;
 
-/** Guarda o zoom do site do endereco; 100% sai da lista */
-export function guardarZoom(zooms: Zooms, url: string, zoom: number): Zooms {
+/** Guarda o zoom do site do endereco; o padrao sai da lista */
+export function guardarZoom(zooms: Zooms, url: string, zoom: number, padrao = 1): Zooms {
   const site = siteDoZoom(url);
   if (!site) return zooms;
   const { [site]: _, ...resto } = zooms;
-  return mesmoZoom(zoom, 1) ? resto : { ...resto, [site]: zoom };
+  return mesmoZoom(zoom, padrao) ? resto : { ...resto, [site]: zoom };
 }

@@ -82,6 +82,7 @@ export const ACOES_TECLADO: AcaoTeclado[] = [
   { acao: "senhas", titulo: "Senhas", grupo: PAGINAS, padrao: [] },
   { acao: "limpar-dados", titulo: "Limpar dados de navegação", grupo: PAGINAS, padrao: [t("Ctrl+Shift+Delete")] },
   { acao: "configuracoes", titulo: "Configurações", grupo: PAGINAS, padrao: [] },
+  { acao: "tarefas", titulo: "Gerenciador de tarefas", grupo: PAGINAS, padrao: [t("Shift+Esc")] },
 
   { acao: "midia-alternar", titulo: "Tocar ou pausar a mídia", grupo: MIDIA, padrao: [] },
   { acao: "pip", titulo: "Picture-in-picture", grupo: MIDIA, padrao: [] },
@@ -99,7 +100,7 @@ export const FIXOS: { titulo: string; teclas: Tecla[] }[] = [
   { titulo: "Salvar página como", teclas: [t("Ctrl+S")] },
   { titulo: "Aumentar o zoom", teclas: [t("Ctrl+="), t("Ctrl+Num +")] },
   { titulo: "Diminuir o zoom", teclas: [t("Ctrl+-"), t("Ctrl+Num -")] },
-  { titulo: "Zoom em 100%", teclas: [t("Ctrl+0"), t("Ctrl+Num 0")] },
+  { titulo: "Zoom padrão", teclas: [t("Ctrl+0"), t("Ctrl+Num 0")] },
 ];
 
 /** Combinacoes de texto e do Windows: nao viram atalho do Kestrel */
@@ -123,10 +124,11 @@ export function teclaValida(v: unknown): v is Tecla {
 }
 
 /** Pode virar atalho? Devolve o motivo quando nao pode. O WebView2 so passa para o Kestrel as
- *  teclas com Ctrl ou Alt e as F1 a F24 (as outras escrevem na pagina). */
+ *  teclas com Ctrl ou Alt, as F1 a F24 e o Esc (as outras escrevem na pagina). Esc sozinho fica
+ *  com a pagina (fecha janelinhas e a tela cheia); com o Shift vira atalho, como no Chrome. */
 export function problemaDaTecla(k: Tecla): string | null {
   if (MODIFICADORAS.has(k.vk)) return "Falta a tecla junto com o Ctrl, o Alt ou o Shift.";
-  if (!k.ctrl && !k.alt && !ehF(k.vk)) return "Use o Ctrl ou o Alt junto (ou uma tecla de F1 a F24).";
+  if (!k.ctrl && !k.alt && !ehF(k.vk) && !(k.vk === 27 && k.shift)) return "Use o Ctrl ou o Alt junto (ou uma tecla de F1 a F24, ou Shift+Esc).";
   if (k.ctrl && k.alt) return "Ctrl+Alt é o AltGr em vários teclados (escreve @, € etc.): use só um dos dois.";
   const fixo = FIXOS.find((f) => f.teclas.some((x) => mesmaTecla(x, k)));
   if (fixo) return `${textoDaTecla(k)} é de ${fixo.titulo}, do próprio navegador.`;

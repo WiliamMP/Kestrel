@@ -48,13 +48,14 @@ export const ACOES = [
   { alvo: "sincronia", titulo: "Sincronização", detalhe: "Favoritos, histórico, senhas e abas entre os seus computadores" },
   { alvo: "zoom+", titulo: "Aumentar o zoom", detalhe: "Ctrl +" },
   { alvo: "zoom-", titulo: "Diminuir o zoom", detalhe: "Ctrl -" },
-  { alvo: "zoom0", titulo: "Zoom em 100%", detalhe: "Ctrl+0" },
+  { alvo: "zoom0", titulo: "Zoom padrão", detalhe: "Ctrl+0" },
   { alvo: "traduzir", titulo: "Traduzir a página", detalhe: "Para o idioma do sistema (de novo: mostra o original)" },
   { alvo: "info-site", titulo: "Informações do site", detalhe: "Conexão segura, bloqueio de anúncios no site e QR code" },
   { alvo: "qr-code", titulo: "QR code da página", detalhe: "Para abrir esta página no celular" },
   { alvo: "devtools", titulo: "Ferramentas do desenvolvedor", detalhe: "" },
   { alvo: "atualizacao", titulo: "Procurar atualização", detalhe: "Baixa e instala a versão nova do navegador" },
   { alvo: "configuracoes", titulo: "Configurações", detalhe: "Pesquisa, abas e bloqueio de anúncios" },
+  { alvo: "tarefas", titulo: "Gerenciador de tarefas", detalhe: "Memória e processador de cada aba e extensão" },
 ];
 
 /** "Copia a imagem (Ctrl+Shift+S)"; so o atalho quando nao ha texto */

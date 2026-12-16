@@ -6,18 +6,21 @@
 // - cookies e cache: ClearBrowsingDataInTimeRange, so no periodo (o app nao usa cookie);
 // - dados de sites (localStorage, IndexedDB, service workers...): por site, pelo protocolo do
 //   DevTools, so nos sites que a barra mandou (os do historico do periodo).
+// "Apagar cookies ao fechar" (Configuracoes): ao fechar a ultima janela ela some na hora, os
+// cookies de todos os espacos saem (menos os dos sites que a pessoa manteve) e o navegador
+// fecha. Se o navegador cair antes, a marca no disco faz limpar ao abrir.
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     mpsc, Arc, Mutex,
 };
 use std::time::Duration;
 
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Webview, WebviewBuilder, WebviewUrl};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewBuilder, WebviewUrl, Window};
 use webview2_com::{
-    CallDevToolsProtocolMethodCompletedHandler, ClearBrowsingDataCompletedHandler,
+    take_pwstr, CallDevToolsProtocolMethodCompletedHandler, ClearBrowsingDataCompletedHandler, GetCookiesCompletedHandler,
     Microsoft::Web::WebView2::Win32::*,
 };
-use windows::core::{Interface, HSTRING};
+use windows::core::{Interface, HSTRING, PWSTR};
 
 use crate::{janelas, nativo, ESPACO_PADRAO};
 
@@ -172,9 +175,209 @@ pub async fn limpar_dados(
     Ok(erros)
 }
 
+// ---------- cookies ao fechar ----------
+
+/// Ligado: os sites que continuam conectados (host sem "www.", vale para os subdominios)
+static AO_FECHAR: Mutex<Option<Vec<String>>> = Mutex::new(None);
+/// Fechando a ultima janela enquanto limpa (o segundo X nao comeca outra limpeza)
+static LIMPANDO: AtomicBool = AtomicBool::new(false);
+/// Limpou: o fechamento segue
+static LIMPOU: AtomicBool = AtomicBool::new(false);
+/// Abriram o Kestrel de novo enquanto limpava: a janela volta em vez de fechar
+static VOLTAR: AtomicBool = AtomicBool::new(false);
+/// A marca do disco ja foi olhada nesta abertura
+static OLHOU_MARCA: AtomicBool = AtomicBool::new(false);
+/// Tempo maximo da limpeza ao fechar (a janela ja sumiu)
+const LIMITE_AO_FECHAR: Duration = Duration::from_secs(8);
+
+fn raiz(app: &AppHandle) -> Option<std::path::PathBuf> {
+    crate::perfil_de_teste().or_else(|| app.path().app_local_data_dir().ok())
+}
+
+/// Existe enquanto o navegador esta aberto com a limpeza ligada
+fn marca(app: &AppHandle) -> Option<std::path::PathBuf> {
+    raiz(app).map(|r| r.join("cookies-ao-fechar"))
+}
+
+/// O cookie continua? (dominio do cookie ou site mantido, um dentro do outro: o login do
+/// mail.google.com fica em .google.com)
+pub fn mantido(dominio: &str, manter: &[String]) -> bool {
+    let d = dominio.trim_start_matches('.').to_ascii_lowercase();
+    let d = d.strip_prefix("www.").unwrap_or(&d);
+    !d.is_empty() && manter.iter().any(|s| d == s || d.ends_with(&format!(".{s}")) || s.ends_with(&format!(".{d}")))
+}
+
+/// Configuracoes da barra (configurar). Na primeira vez da abertura, se a marca ficou da vez
+/// anterior (o navegador caiu ou atualizou sem limpar), limpa agora.
+pub fn definir_ao_fechar(app: &AppHandle, ligado: bool, manter: &[String]) {
+    if crate::eh_anonima() {
+        return;
+    }
+    let manter: Vec<String> = manter
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty() && s.len() <= 253 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b)))
+        .take(2000)
+        .collect();
+    *AO_FECHAR.lock().unwrap() = ligado.then(|| manter.clone());
+    let Some(m) = marca(app) else { return };
+    if !ligado {
+        let _ = std::fs::remove_file(&m);
+        return;
+    }
+    let sobrou = m.exists();
+    let _ = std::fs::write(&m, "");
+    if sobrou && !OLHOU_MARCA.swap(true, Ordering::Relaxed) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = apagar_cookies(&app, manter).await;
+        });
+    }
+    OLHOU_MARCA.store(true, Ordering::Relaxed);
+}
+
+/// X da ultima janela com a limpeza ligada: segura o fechamento, esconde a janela, limpa e
+/// fecha de novo. false = pode fechar.
+pub fn segurar_fechamento(app: &AppHandle, janela: &Window) -> bool {
+    if LIMPOU.load(Ordering::Relaxed) || crate::eh_anonima() {
+        return false;
+    }
+    let Some(manter) = AO_FECHAR.lock().unwrap().clone() else { return false };
+    if janelas::janelas(app).iter().any(|j| j.label() != janela.label()) {
+        return false;
+    }
+    if LIMPANDO.swap(true, Ordering::Relaxed) {
+        return true;
+    }
+    let _ = janela.hide();
+    let (app, janela) = (app.clone(), janela.clone());
+    tauri::async_runtime::spawn(async move {
+        let limpou = tokio::time::timeout(LIMITE_AO_FECHAR, apagar_cookies(&app, manter)).await;
+        if matches!(limpou, Ok(Ok(()))) {
+            if let Some(m) = marca(&app) {
+                let _ = std::fs::remove_file(m);
+            }
+        }
+        if VOLTAR.swap(false, Ordering::Relaxed) {
+            LIMPANDO.store(false, Ordering::Relaxed);
+            return;
+        }
+        LIMPOU.store(true, Ordering::Relaxed);
+        let _ = janela.close();
+    });
+    true
+}
+
+/// Abriram o Kestrel de novo (outra instancia) enquanto a ultima janela limpava os cookies: ela
+/// volta a aparecer e nao fecha
+pub fn desistir_de_fechar(janela: &Window) {
+    if LIMPANDO.load(Ordering::Relaxed) && !LIMPOU.load(Ordering::Relaxed) {
+        VOLTAR.store(true, Ordering::Relaxed);
+        let _ = janela.show();
+    }
+}
+
+/// Espacos com pasta no disco (o padrao vem a parte)
+fn espacos_no_disco(app: &AppHandle) -> Vec<String> {
+    let Some(r) = raiz(app) else { return vec![] };
+    let Ok(itens) = std::fs::read_dir(r.join("espacos")) else { return vec![] };
+    itens
+        .flatten()
+        .filter(|i| i.path().is_dir())
+        .filter_map(|i| i.file_name().into_string().ok())
+        .filter(|n| crate::espaco_valido(n))
+        .collect()
+}
+
+/// Apaga os cookies de um perfil, menos os dos sites mantidos
+fn apagar_do_perfil(core: ICoreWebView2, manter: Arc<Vec<String>>, c: Arc<Contagem>) {
+    let gerente = match unsafe { core.cast::<ICoreWebView2_2>().and_then(|c| c.CookieManager()) } {
+        Ok(g) => g,
+        Err(e) => return c.feita(Some(format!("cookies: {e}"))),
+    };
+    let g2 = gerente.clone();
+    let c2 = c.clone();
+    let feito = GetCookiesCompletedHandler::create(Box::new(move |r, lista| {
+        let erro = r.err().map(|e| e.to_string()).or_else(|| {
+            let lista = lista?;
+            let mut n = 0u32;
+            unsafe { lista.Count(&mut n) }.ok()?;
+            for i in 0..n {
+                let Ok(cookie) = (unsafe { lista.GetValueAtIndex(i) }) else { continue };
+                let mut d = PWSTR::null();
+                if unsafe { cookie.Domain(&mut d) }.is_err() {
+                    continue;
+                }
+                if !mantido(&take_pwstr(d), &manter) {
+                    let _ = unsafe { g2.DeleteCookie(&cookie) };
+                }
+            }
+            None
+        });
+        c2.feita(erro.map(|e| format!("cookies: {e}")));
+        Ok(())
+    }));
+    // Endereco vazio: todos os cookies do perfil
+    if let Err(e) = unsafe { gerente.GetCookies(&HSTRING::new(), &feito) } {
+        c.feita(Some(format!("cookies: {e}")));
+    }
+}
+
+/// Apaga os cookies de todos os espacos (menos os sites mantidos)
+async fn apagar_cookies(app: &AppHandle, manter: Vec<String>) -> Result<(), String> {
+    let manter = Arc::new(manter);
+    let mut erros = Vec::new();
+    let mut espacos = vec![ESPACO_PADRAO.to_string()];
+    espacos.extend(espacos_no_disco(app));
+    for espaco in espacos {
+        let (webview, temporaria) = if espaco == ESPACO_PADRAO {
+            (janelas::barra_principal(app).ok_or("barra nao existe")?, false)
+        } else {
+            match webview_do_espaco(app, &espaco) {
+                Ok(w) => (w, true),
+                Err(e) => {
+                    erros.push(e);
+                    continue;
+                }
+            }
+        };
+        let (tx, rx) = mpsc::channel();
+        let c = Arc::new(Contagem { faltam: AtomicUsize::new(1), erros: Mutex::default(), fim: Mutex::new(Some(tx)) });
+        let (c2, m) = (c.clone(), manter.clone());
+        nativo::com_core(&webview, move |core| apagar_do_perfil(core, m, c2));
+        let terminou = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(5)).is_ok()).await.unwrap_or(false);
+        if !terminou {
+            erros.push(format!("espaço {espaco}: demorou demais"));
+        }
+        erros.extend(c.erros.lock().unwrap().drain(..));
+        if temporaria {
+            let _ = webview.close();
+        }
+    }
+    if erros.is_empty() {
+        Ok(())
+    } else {
+        eprintln!("cookies ao fechar: {}", erros.join("; "));
+        Err(erros.join("; "))
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn cookies_que_ficam() {
+        let manter = vec!["mail.google.com".to_string(), "exemplo.com.br".to_string()];
+        assert!(mantido(".google.com", &manter), "login do mail.google.com");
+        assert!(mantido("mail.google.com", &manter));
+        assert!(mantido("www.exemplo.com.br", &manter));
+        assert!(mantido(".loja.exemplo.com.br", &manter));
+        assert!(!mantido("youtube.com", &manter));
+        assert!(!mantido("outroexemplo.com.br", &manter));
+        assert!(!mantido("", &manter));
+        assert!(!mantido(".google.com", &[]));
+    }
 
     #[test]
     fn so_origem_de_site() {

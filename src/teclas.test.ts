@@ -12,7 +12,8 @@ test("tabela padrao: os atalhos de sempre", () => {
   assert.equal(acaoDaTecla(t("Ctrl+Shift+I"), lista), "devtools");
   assert.equal(acaoDaTecla(t("Ctrl+Shift+Delete"), lista), "limpar-dados");
   assert.equal(acaoDaTecla(t("Ctrl+A"), lista), undefined);
-  assert.equal(lista.length, 38);
+  assert.equal(acaoDaTecla(t("Shift+Esc"), lista), "tarefas");
+  assert.equal(lista.length, 39);
 });
 
 test("nomes das teclas", () => {
@@ -27,6 +28,8 @@ test("nomes das teclas", () => {
 test("o que nao pode ser atalho", () => {
   assert.match(problemaDaTecla(t("T")) ?? "", /Ctrl ou o Alt/);
   assert.match(problemaDaTecla(t("Shift+T")) ?? "", /Ctrl ou o Alt/);
+  assert.match(problemaDaTecla(t("Esc")) ?? "", /Ctrl ou o Alt/, "Esc sozinho fica com a pagina");
+  assert.equal(problemaDaTecla(t("Shift+Esc")), null);
   assert.match(problemaDaTecla({ vk: 17, ctrl: true, alt: false, shift: false }) ?? "", /Falta a tecla/);
   assert.match(problemaDaTecla(t("Ctrl+Alt+Q")) ?? "", /AltGr/);
   assert.match(problemaDaTecla(t("F5")) ?? "", /Recarregar/);

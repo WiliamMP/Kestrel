@@ -17,6 +17,13 @@ test("zoom vale para o site todo", () => {
   assert.deepEqual(Z.guardarZoom({ a: 2 }, "about:blank", 3), { a: 2 });
 });
 
+test("zoom padrao: vale para os sites sem zoom proprio e nao e guardado", () => {
+  assert.equal(Z.zoomDoSite({}, "https://outro.com/", 1.1), 1.1);
+  assert.equal(Z.zoomDoSite({ "a.com": 0.9 }, "https://a.com/", 1.1), 0.9);
+  assert.deepEqual(Z.guardarZoom({ "a.com": 0.9 }, "https://a.com/", 1.1, 1.1), {});
+  assert.deepEqual(Z.guardarZoom({}, "https://a.com/", 1, 1.1), { "a.com": 1 }, "100% com padrao 110% fica guardado");
+});
+
 test("lista gravada estragada vira vazia", () => {
   assert.deepEqual(Z.lerZooms(null), {});
   assert.deepEqual(Z.lerZooms("{x"), {});
