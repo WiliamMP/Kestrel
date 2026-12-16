@@ -297,3 +297,17 @@ export const Qr = () => (
 export const EscudoDesligado = () => (
   <svg {...svg} width={14} height={14} strokeWidth={1.5}><path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4Z" /><path d="m2.4 2.4 11.2 11.2" /></svg>
 );
+/** Janela com um risco: pop-up bloqueado (popups.rs) */
+export const PopupBloqueado = () => (
+  <svg {...svg} width={15} height={15} strokeWidth={1.4}>
+    <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" />
+    <path d="M1.8 5.8h12.4M6 8.2l4 3.4M10 8.2l-4 3.4" />
+  </svg>
+);
+/** Calculadora: a conta na barra de endereco (calculo.ts) */
+export const Calculadora = () => (
+  <svg {...svg} width={15} height={15} strokeWidth={1.4}>
+    <rect x="3" y="1.8" width="10" height="12.4" rx="2" />
+    <path d="M5.5 4.6h5M5.6 8h.01M8 8h.01M10.4 8h.01M5.6 10.8h.01M8 10.8h.01M10.4 10.8h.01" strokeWidth={1.8} />
+  </svg>
+);

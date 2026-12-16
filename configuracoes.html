@@ -55,6 +55,10 @@
               <label for="busca">Pesquisar com<small>O que você digita na barra de endereço e não é um site</small></label>
               <select id="busca"></select>
             </li>
+            <li class="item">
+              <label for="sugestoes-busca">Sugestões do buscador<small>Enquanto você digita na barra de endereço, o buscador completa a pesquisa, como no Chrome. Para isso o texto digitado vai para ele, sem cookies (endereços de sites não vão). Nunca na janela anônima.</small></label>
+              <input type="checkbox" role="switch" id="sugestoes-busca" />
+            </li>
           </ul>
         </div>
 
@@ -103,9 +107,9 @@
               <label for="escurecer-sites">Escurecer os sites sem tema escuro<small>O Kestrel pinta de escuro os sites que só têm a versão clara. Fotos e vídeos ficam como são. Vale ao reabrir o Kestrel.</small></label>
               <input type="checkbox" role="switch" id="escurecer-sites" />
             </li>
-            <li class="item" id="reabrir-escuro" hidden>
+            <li class="item reabrir-kestrel" hidden>
               <span class="texto">Falta reabrir o Kestrel<small>As abas voltam como estão</small></span>
-              <button type="button" class="botao principal" id="reabrir-agora">Reabrir agora</button>
+              <button type="button" class="botao principal">Reabrir agora</button>
             </li>
           </ul>
         </div>
@@ -206,6 +210,33 @@
               <input type="checkbox" role="switch" id="avisos-cookies" />
             </li>
           </ul>
+        </div>
+
+        <div class="bloco" data-busca="pop-up popup janela nova aba propaganda vídeo video som autoplay tocar sozinho smartscreen phishing golpe vírus virus malware perigoso segurança">
+          <h2 id="secao-popups">Pop-ups, vídeos e sites perigosos</h2>
+          <ul class="grupo">
+            <li class="item">
+              <label for="bloquear-popups">Bloquear pop-ups<small>Janelas e abas que o site abre sem você clicar nele ficam bloqueadas, como no Chrome. A barra de endereço avisa e deixa abrir assim mesmo ou permitir no site.</small></label>
+              <input type="checkbox" role="switch" id="bloquear-popups" />
+            </li>
+            <li class="item">
+              <label for="bloquear-autoplay">Vídeo com som só depois de um clique<small>Vídeo ou música com som só começa sozinho depois de você clicar ou teclar na página, como no Chrome. Sem som, toca. Vale ao reabrir o Kestrel.</small></label>
+              <input type="checkbox" role="switch" id="bloquear-autoplay" />
+            </li>
+            <li class="item">
+              <label for="protecao-sites">Avisar sobre sites perigosos<small>O Microsoft SmartScreen, o mesmo do Edge, confere os sites e os downloads e avisa antes de abrir golpe (phishing) ou vírus. Para conferir, os endereços que você visita vão para a Microsoft. Vale ao reabrir o Kestrel.</small></label>
+              <input type="checkbox" role="switch" id="protecao-sites" />
+            </li>
+            <li class="item reabrir-kestrel" hidden>
+              <span class="texto">Falta reabrir o Kestrel<small>As abas voltam como estão</small></span>
+              <button type="button" class="botao principal">Reabrir agora</button>
+            </li>
+          </ul>
+        </div>
+
+        <div class="bloco" data-por-item data-busca="pop-up popup exceção permitir janela">
+          <h2 id="secao-popups-permitidos">Sites com pop-ups permitidos</h2>
+          <ul class="grupo" id="popups-permitidos"></ul>
         </div>
 
         <div class="bloco" data-por-item data-busca="exceção liberar permitir anúncios escudo">

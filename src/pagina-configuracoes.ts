@@ -86,7 +86,9 @@ function irParaEndereco() {
 }
 
 /** Busca: cada item com o nome da secao e o titulo do bloco junto ("limpar cookies").
- *  Blocos data-por-item (listas de sites e extensoes) mostram so os itens que combinam. */
+ *  Blocos data-por-item (listas de sites e extensoes) mostram so os itens que combinam. A busca
+ *  esconde pela classe, nao pelo hidden: item que o codigo esconde ("Falta reabrir o Kestrel",
+ *  situacao do Claude) continua escondido. */
 function filtrar() {
   const q = procurar.value;
   const buscando = normalizar(q) !== "";
@@ -96,13 +98,13 @@ function filtrar() {
     let naSecao = false;
     for (const bloco of s.querySelectorAll<HTMLElement>(".bloco")) {
       const contexto = `${s.dataset.nome} ${bloco.querySelector("h2")?.textContent ?? ""} ${bloco.dataset.busca ?? ""}`;
-      const itens = [...bloco.querySelectorAll<HTMLElement>(".grupo > .item")];
+      const itens = [...bloco.querySelectorAll<HTMLElement>(".grupo > .item")].filter((li) => !li.hidden);
       const doItem = (li: HTMLElement) => combina(`${contexto} ${li.textContent} ${li.dataset.busca ?? ""}`, q);
       const todos = !buscando || combina(contexto, q);
       let mostrar = todos || itens.some(doItem);
       const porItem = bloco.hasAttribute("data-por-item");
-      for (const li of itens) li.hidden = !todos && porItem && !doItem(li);
-      if (buscando && porItem && !todos) mostrar = itens.some((li) => !li.hidden);
+      for (const li of itens) li.classList.toggle("fora-da-busca", !todos && porItem && !doItem(li));
+      if (buscando && porItem && !todos) mostrar = itens.some((li) => !li.classList.contains("fora-da-busca"));
       bloco.hidden = !mostrar;
       naSecao ||= mostrar;
     }
@@ -148,8 +150,12 @@ const avisosCookies = $<HTMLInputElement>("avisos-cookies");
 const apagarCookies = $<HTMLInputElement>("apagar-cookies");
 const escurecerSites = $<HTMLInputElement>("escurecer-sites");
 const painelLateral = $<HTMLInputElement>("painel-lateral");
-const reabrirEscuro = $<HTMLLIElement>("reabrir-escuro");
-const reabrirAgora = $<HTMLButtonElement>("reabrir-agora");
+const sugestoesBusca = $<HTMLInputElement>("sugestoes-busca");
+const bloquearPopups = $<HTMLInputElement>("bloquear-popups");
+const bloquearAutoplay = $<HTMLInputElement>("bloquear-autoplay");
+const protecaoSites = $<HTMLInputElement>("protecao-sites");
+/** "Falta reabrir o Kestrel": em Aparencia (escurecer) e em Privacidade (video, sites perigosos) */
+const reabrirItens = [...document.querySelectorAll<HTMLLIElement>("li.reabrir-kestrel")];
 const zoomPadrao = $<HTMLSelectElement>("zoom-padrao");
 /** Idioma das traducoes (o do Windows, igual a barra) */
 const IDIOMA = T.idiomaAlvo(navigator.language);
@@ -181,6 +187,11 @@ function mostrar() {
   avisosCookies.checked = c.avisosCookies;
   apagarCookies.checked = c.apagarCookies;
   escurecerSites.checked = c.escurecerSites;
+  sugestoesBusca.checked = c.sugestoesBusca;
+  bloquearPopups.checked = c.bloquearPopups;
+  bloquearAutoplay.checked = c.bloquearAutoplay;
+  protecaoSites.checked = c.protecaoSites;
+  mostrarPopupsPermitidos(c.popupsPermitidos);
   painelLateral.checked = c.painelLateral;
   zoomPadrao.value = String(c.zoomPadrao);
   mostrarSemBloqueio(c.semBloqueio);
@@ -216,17 +227,26 @@ limparLinks.onchange = () => gravar({ limparLinks: limparLinks.checked });
 avisosCookies.onchange = () => gravar({ avisosCookies: avisosCookies.checked });
 apagarCookies.onchange = () => gravar({ apagarCookies: apagarCookies.checked });
 escurecerSites.onchange = () => gravar({ escurecerSites: escurecerSites.checked });
+sugestoesBusca.onchange = () => gravar({ sugestoesBusca: sugestoesBusca.checked });
+bloquearPopups.onchange = () => gravar({ bloquearPopups: bloquearPopups.checked });
+bloquearAutoplay.onchange = () => gravar({ bloquearAutoplay: bloquearAutoplay.checked });
+protecaoSites.onchange = () => gravar({ protecaoSites: protecaoSites.checked });
 painelLateral.onchange = () => gravar({ painelLateral: painelLateral.checked });
 // A barra conta se a escolha ja vale; reabrir e com ela (a pagina nao fala com o Rust)
-const mostrarReabrir = () => (reabrirEscuro.hidden = localStorage.getItem(C.CHAVE_REABRIR) !== "1");
+const mostrarReabrir = () => {
+  for (const li of reabrirItens) li.hidden = localStorage.getItem(C.CHAVE_REABRIR) !== "1";
+};
 mostrarReabrir();
 window.addEventListener("storage", (e) => {
   if (e.key === C.CHAVE_REABRIR) mostrarReabrir();
 });
-reabrirAgora.onclick = () => {
-  reabrirAgora.disabled = true;
-  localStorage.setItem(C.PEDIDO_REABRIR, String(Date.now()));
-};
+for (const li of reabrirItens) {
+  const botao = li.querySelector("button")!;
+  botao.onclick = () => {
+    for (const b of reabrirItens) b.querySelector("button")!.disabled = true;
+    localStorage.setItem(C.PEDIDO_REABRIR, String(Date.now()));
+  };
+}
 zoomPadrao.onchange = () => gravar({ zoomPadrao: Number(zoomPadrao.value) });
 
 /** Item de lista com um texto pequeno embaixo e, se tiver, um botao */
@@ -324,6 +344,24 @@ function gravarEMostrar(mudanca: Partial<C.Config>) {
 }
 
 // Sites em que a pessoa desligou o bloqueio pelo painel do site (cadeado ou escudo da barra)
+/** Sites com pop-ups permitidos (selo dos pop-ups na barra) */
+function mostrarPopupsPermitidos(sites: string[]) {
+  const itens = sites.map((site) =>
+    itemDaLista(site, "Os pop-ups abrem, mesmo sem clique (também nos subdomínios)", {
+      texto: "Bloquear de novo",
+      fazer: () => gravarEMostrar({ popupsPermitidos: C.ler(localStorage.getItem(C.CHAVE)).popupsPermitidos.filter((x) => x !== site) }),
+    }),
+  );
+  if (!itens.length)
+    itens.push(
+      itemDaLista(
+        "Nenhum site",
+        "Quando um pop-up é bloqueado, aparece um selo na barra de endereço. Nele dá para abrir o pop-up e permitir os do site, que aparecem aqui.",
+      ),
+    );
+  $<HTMLUListElement>("popups-permitidos").replaceChildren(...itens);
+}
+
 function mostrarSemBloqueio(sites: string[]) {
   const lista = $<HTMLUListElement>("sem-bloqueio");
   const itens = sites.map((site) => {

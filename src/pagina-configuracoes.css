@@ -118,6 +118,10 @@ body.com-secoes {
   height: 22px;
 }
 /* Buscando: as secoes com resultado aparecem uma embaixo da outra */
+/* Item fora da busca (filtrar): a classe, para nao mexer no hidden que o codigo usa */
+.item.fora-da-busca {
+  display: none !important;
+}
 .procurando .secao + .secao {
   margin-top: 40px;
 }
@@ -127,7 +131,7 @@ body.com-secoes {
   text-align: center;
 }
 /* Linha entre itens: o primeiro que aparece (na busca, os de antes podem estar escondidos) nao tem */
-.config .grupo > .item:not(.item:not([hidden]) ~ *)::before {
+.config .grupo > .item:not(.item:not([hidden]):not(.fora-da-busca) ~ *)::before {
   display: none;
 }
 

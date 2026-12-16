@@ -29,7 +29,10 @@ mod rastreio;
 mod menu_pagina;
 mod midia;
 mod nativo;
+mod navegacao;
+mod popups;
 mod senhas;
+mod sugestoes;
 mod enderecos;
 mod lateral;
 mod aplicativos;
@@ -434,6 +437,11 @@ pub(crate) fn janela_nova(
     privada: bool,
     anonima: bool,
 ) -> NewWindowResponse<tauri::Wry> {
+    // Aba ou janela aberta sem clique da pessoa: bloqueada (a barra mostra o selo para abrir
+    // assim mesmo)
+    if popups::bloquear(app, aba, url.as_str()) {
+        return NewWindowResponse::Deny;
+    }
     if features.size().is_none() {
         let atras = tirar_atras(aba);
         janelas::emitir_na_aba(app, aba, "abrir-aba", AbrirAba { url: url.into(), anonima, atras, de: Some(aba.to_string()) });
@@ -514,6 +522,9 @@ fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str
         .initialization_script(foto::SCRIPT) // aba com texto digitado nao fecha para liberar memoria
         .initialization_script(fachada::SCRIPT) // video do YouTube e chat do site so carregam ao clicar
         .initialization_script(include_str!("abrir-atras.js")) // clique do meio num link: aba atras
+        .initialization_script(popups::script()) // clique ou tecla na pagina: o pop-up pode abrir
+        // Video com som so depois de um clique (opcao da abertura, como as do Chromium)
+        .initialization_script_for_all_frames(if escuro::bloquear_autoplay() { include_str!("som.js") } else { "" })
         .initialization_script(midia::SCRIPT) // controle de midia da barra
         .on_document_title_changed(|w, titulo| {
             emitir(w.app_handle(), EstadoAba { id: w.label().into(), titulo: Some(titulo), ..Default::default() });
@@ -675,8 +686,10 @@ async fn fechar_aba(app: AppHandle, id: String, descartar: Option<bool>) -> Resu
 pub fn esquecer_aba(app: &AppHandle, id: &str, foto: bool) {
     if foto {
         foto::esquecer(app, id);
+        navegacao::esquecer_aba(id); // descartada segue recarregando (a barra recria a pagina)
     }
     midia::esquecer(id);
+    popups::esquecer_aba(id);
     let estado = app.state::<Estado>();
     estado.escondidas.lock().unwrap().remove(id);
     estado.bloqueados.lock().unwrap().remove(id);
@@ -916,8 +929,11 @@ fn configurar(
     idioma: Option<String>,
     apagar_cookies: Option<bool>,
     manter_cookies: Option<Vec<String>>,
+    bloquear_popups: Option<bool>,
+    popups_permitidos: Option<Vec<String>>,
 ) {
     BLOQUEAR.store(bloquear, Ordering::Relaxed);
+    popups::definir(bloquear_popups != Some(false), &popups_permitidos.unwrap_or_default());
     bloqueio::definir_liberados(&sem_bloqueio.unwrap_or_default());
     bloqueio::definir_avisos(avisos_cookies != Some(false));
     traducao::definir(&sempre_traduzir.unwrap_or_default(), &nunca_traduzir.unwrap_or_default(), &idioma.unwrap_or_default());
@@ -1098,8 +1114,14 @@ fn main() {
             zoom_exato,
             janelas::ir_para_aba,
             janelas::mover_aba,
-            escuro::escurecer_sites,
-            escuro::reiniciar_kestrel
+            escuro::opcoes_do_navegador,
+            escuro::reiniciar_kestrel,
+            sugestoes::sugestoes_da_busca,
+            navegacao::historico_da_aba,
+            navegacao::ir_no_historico,
+            navegacao::recarga_automatica,
+            navegacao::recarregar_se_parada,
+            limpeza::apagar_dados_do_site
         ])
         .setup(move |app| {
             escuro::iniciar(app.handle()); // antes da primeira webview

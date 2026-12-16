@@ -62,9 +62,20 @@ export type Config = {
   painelLateral: boolean;
   /** Deixar o Claude (Claude Code, Claude Desktop) usar o Kestrel (claude.rs) */
   claude: boolean;
+  /** Bloquear janelas e abas que o site abre sem a pessoa clicar (popups.rs) */
+  bloquearPopups: boolean;
+  /** Sites em que os pop-ups abrem (selo da barra; site.ts) */
+  popupsPermitidos: string[];
+  /** Video com som so toca sozinho depois de um clique na pagina; vale ao reabrir (escuro.rs) */
+  bloquearAutoplay: boolean;
+  /** Avisar sobre sites perigosos (Microsoft SmartScreen); vale ao reabrir (escuro.rs) */
+  protecaoSites: boolean;
+  /** O buscador completa o que se digita na barra de endereco (sugestoes.rs) */
+  sugestoesBusca: boolean;
 };
 
-/** A barra grava "1" quando o escurecer escolhido ainda nao vale (falta reabrir) */
+/** A barra grava "1" quando o que vale ao reabrir (escurecer os sites, video com som, sites
+ *  perigosos) ainda nao vale: falta reabrir */
 export const CHAVE_REABRIR = "escurecer-reabrir";
 /** A pagina de Configuracoes pede para reabrir o Kestrel (o valor muda a cada pedido) */
 export const PEDIDO_REABRIR = "reabrir-pedido";
@@ -89,7 +100,7 @@ function lerAtalhos(v: unknown): AtalhoBusca[] {
   return ok;
 }
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false, claude: false };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -126,5 +137,10 @@ export function ler(json: string | null): Config {
     escurecerSites: de("escurecerSites", (v) => typeof v === "boolean"),
     painelLateral: de("painelLateral", (v) => typeof v === "boolean"),
     claude: de("claude", (v) => typeof v === "boolean"),
+    bloquearPopups: de("bloquearPopups", (v) => typeof v === "boolean"),
+    popupsPermitidos: lerSites(o.popupsPermitidos),
+    bloquearAutoplay: de("bloquearAutoplay", (v) => typeof v === "boolean"),
+    protecaoSites: de("protecaoSites", (v) => typeof v === "boolean"),
+    sugestoesBusca: de("sugestoesBusca", (v) => typeof v === "boolean"),
   };
 }

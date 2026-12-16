@@ -176,6 +176,92 @@ pub async fn limpar_dados(
     Ok(erros)
 }
 
+// ---------- dados de um site (painel do site) ----------
+
+/// Host do site sem "www." e as origens em que ele guarda dados: a da pagina e as variacoes com e
+/// sem www, em http e https
+fn origens_do_site(pagina: &str) -> Option<(String, Vec<String>)> {
+    let origem = origem_de_site(pagina)?;
+    let u = tauri::Url::parse(pagina).ok()?;
+    let h = u.host_str()?.to_ascii_lowercase();
+    let host = h.strip_prefix("www.").unwrap_or(&h).to_string();
+    let mut origens = vec![origem];
+    // IP e localhost nao tem www
+    let com_www = host.contains('.') && !host.bytes().all(|b| b.is_ascii_digit() || b == b'.') && !host.starts_with('[');
+    for esquema in ["https", "http"] {
+        origens.push(format!("{esquema}://{host}"));
+        if com_www {
+            origens.push(format!("{esquema}://www.{host}"));
+        }
+    }
+    origens.sort();
+    origens.dedup();
+    Some((host, origens))
+}
+
+/// Apaga os cookies e os dados (localStorage, IndexedDB, service workers, cache storage...) do
+/// site da aba, so no perfil (espaco) dela. Cookies: os do site, os dos subdominios e os do
+/// dominio de cima (o login do mail.google.com fica em .google.com). Devolve quantos cookies
+/// sairam. A barra recarrega a aba depois.
+#[tauri::command]
+pub async fn apagar_dados_do_site(app: AppHandle, id: String) -> Result<u32, String> {
+    let w = crate::aba(&app, &id)?;
+    let pagina = w.url().map_err(|e| e.to_string())?;
+    let (host, origens) = origens_do_site(pagina.as_str()).ok_or("esta página não é de um site")?;
+    let apagados = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let (tx, rx) = mpsc::channel();
+    let c = Arc::new(Contagem { faltam: AtomicUsize::new(1 + origens.len()), erros: Mutex::default(), fim: Mutex::new(Some(tx)) });
+    let (c2, n) = (c.clone(), apagados.clone());
+    nativo::com_core(&w, move |core| {
+        apagar_cookies_do_site(&core, host, n, c2.clone());
+        limpar_perfil(core, COREWEBVIEW2_BROWSING_DATA_KINDS(0), 0.0, origens, c2);
+    });
+    let terminou = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(20)).is_ok()).await.unwrap_or(false);
+    if !terminou {
+        return Err("a limpeza demorou demais".into());
+    }
+    let erros = c.erros.lock().unwrap().join("; ");
+    if !erros.is_empty() {
+        return Err(erros);
+    }
+    Ok(apagados.load(Ordering::Relaxed))
+}
+
+/// Apaga os cookies do perfil que sao do site (`mantido` faz a mesma conta de dominio)
+fn apagar_cookies_do_site(core: &ICoreWebView2, host: String, apagados: Arc<std::sync::atomic::AtomicU32>, c: Arc<Contagem>) {
+    let gerente = match unsafe { core.cast::<ICoreWebView2_2>().and_then(|c| c.CookieManager()) } {
+        Ok(g) => g,
+        Err(e) => return c.feita(Some(format!("cookies: {e}"))),
+    };
+    let g2 = gerente.clone();
+    let c2 = c.clone();
+    let site = [host];
+    let feito = GetCookiesCompletedHandler::create(Box::new(move |r, lista| {
+        let erro = r.err().map(|e| e.to_string()).or_else(|| {
+            let lista = lista?;
+            let mut n = 0u32;
+            unsafe { lista.Count(&mut n) }.ok()?;
+            for i in 0..n {
+                let Ok(cookie) = (unsafe { lista.GetValueAtIndex(i) }) else { continue };
+                let mut d = PWSTR::null();
+                if unsafe { cookie.Domain(&mut d) }.is_err() {
+                    continue;
+                }
+                if mantido(&take_pwstr(d), &site) && unsafe { g2.DeleteCookie(&cookie) }.is_ok() {
+                    apagados.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            None
+        });
+        c2.feita(erro.map(|e| format!("cookies: {e}")));
+        Ok(())
+    }));
+    // Endereco vazio: todos os cookies do perfil (o filtro e o dominio, acima)
+    if let Err(e) = unsafe { gerente.GetCookies(&HSTRING::new(), &feito) } {
+        c.feita(Some(format!("cookies: {e}")));
+    }
+}
+
 // ---------- cookies ao fechar ----------
 
 /// Ligado: os sites que continuam conectados (host sem "www.", vale para os subdominios)
@@ -378,6 +464,20 @@ mod testes {
         assert!(!mantido("outroexemplo.com.br", &manter));
         assert!(!mantido("", &manter));
         assert!(!mantido(".google.com", &[]));
+    }
+
+    #[test]
+    fn origens_de_um_site() {
+        let (host, origens) = origens_do_site("https://www.exemplo.com.br/a?b").unwrap();
+        assert_eq!(host, "exemplo.com.br");
+        assert_eq!(origens, ["http://exemplo.com.br", "http://www.exemplo.com.br", "https://exemplo.com.br", "https://www.exemplo.com.br"]);
+        let (host, origens) = origens_do_site("http://localhost:8766/x.html").unwrap();
+        assert_eq!(host, "localhost");
+        assert_eq!(origens, ["http://localhost", "http://localhost:8766", "https://localhost"]);
+        let (_, origens) = origens_do_site("https://192.168.0.10/").unwrap();
+        assert!(!origens.iter().any(|o| o.contains("www.")), "IP nao tem www");
+        assert!(origens_do_site("http://tauri.localhost/novaaba.html").is_none(), "pagina do Kestrel");
+        assert!(origens_do_site("file:///C:/a.html").is_none());
     }
 
     #[test]

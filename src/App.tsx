@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EventCallback } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { busca as motor, nomeDaPesquisa, pareceEndereco, resolverEndereco, rotuloDaBusca, termoDaBusca, urlDaPesquisa, usarAtalhos, usarBusca } from "./endereco.ts";
+import { atalhoDoTexto, busca as motor, nomeDaPesquisa, pareceEndereco, resolverEndereco, rotuloDaBusca, termoDaBusca, urlDaPesquisa, usarAtalhos, usarBusca } from "./endereco.ts";
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
@@ -34,6 +34,8 @@ import { tomDaBarra } from "./tom.ts";
 import * as T from "./traducao.ts";
 import * as S from "./sincronia.ts";
 import { descrever as descreverAtualizacao, useAtualizacao } from "./atualizacao.ts";
+import { calcular } from "./calculo.ts";
+import { abasRepetidas } from "./repetidas.ts";
 
 type Aba = {
   id: string;
@@ -79,6 +81,10 @@ type Aba = {
   idiomaOriginal?: string;
   /** A pagina caiu ("saiu"), nao responde ("parou") ou caiu o WebView2 do espaco ("navegador") */
   travou?: "saiu" | "parou" | "navegador";
+  /** Pop-ups que a pagina tentou abrir sem clique e o Kestrel bloqueou (popups.rs), ate 10 */
+  popups?: string[];
+  /** "Recarregar a cada" (menu da aba): segundos; vale ate fechar a aba (nao vai para a sessao) */
+  recarregarCada?: number;
 };
 type MudancaAba = Partial<Aba> & { id: string };
 type Extensao = X.Extensao;
@@ -117,6 +123,8 @@ type Menu = {
   paraLer?: boolean;
   /** Recado curto (some sozinho): "Na lista de leitura" */
   recado?: string;
+  /** Aviso curto que some sozinho, sem nada para clicar ("Dados do site apagados") */
+  aviso?: string;
   /** Traducao do texto selecionado (botao direito); `texto` null = esperando o tradutor */
   traducao?: { original: string; texto: string | null; idioma?: string };
   /** Painel da traducao da pagina (selo da barra): original, sempre traduzir, nunca neste site */
@@ -126,6 +134,14 @@ type Menu = {
   painelAdicionar?: boolean;
   /** Selo do Claude na barra (claude.rs): o que ele usa e como parar */
   claude?: boolean;
+  /** Selo dos pop-ups bloqueados (popups.rs): abrir assim mesmo, sempre permitir no site */
+  popups?: boolean;
+  /** Botao direito (ou segurar) no Voltar ou no Avancar: as paginas da aba */
+  historico?: "voltar" | "avancar";
+  /** Menu da aba > Recarregar a cada: os tempos */
+  recarregarCada?: boolean;
+  /** Painel do site: confirmando "Apagar os dados deste site" */
+  apagarSite?: boolean;
 };
 /** Item do menu do botao direito que o WebView2 mostraria (menu_pagina.rs) */
 type ItemNativo = { id: number; nome: string; rotulo: string; atalho: string; tipo: "comando" | "marcar" | "separador" | "sub"; ativo: boolean; marcado: boolean; filhos: ItemNativo[] };
@@ -164,7 +180,8 @@ const atalhoCurto = (a: string) => a.replace(/Seta para a esquerda/i, "←").rep
 /** O que uma aba esta tocando (midia.rs / midia.js) */
 type Midia = { titulo: string; artista: string; tocando: boolean; proxima: boolean; anterior: boolean };
 /** `aba`: aba aberta (id; `janela` se for de outra janela), escolher vai para ela */
-type Sugestao = { tipo: "ir" | "busca" | "historico" | "favorito" | "aba"; url: string; titulo: string; detalhe: string; id?: string; janela?: string };
+/** `conta`: a calculadora (o resultado vai para o campo); `sugerida`: sugestao do buscador */
+type Sugestao = { tipo: "ir" | "busca" | "historico" | "favorito" | "aba" | "conta" | "sugerida"; url: string; titulo: string; detalhe: string; id?: string; janela?: string };
 /** O que o usuario digitou na barra (null = lista de sugestoes fechada) */
 type ContaSite = { id: string; origem: string; usuario: string };
 /** `salva`: senha forte usada no cadastro, ja salva (a barra so avisa) */
@@ -260,7 +277,8 @@ function SelecaoArea({ area, terminar }: { area: AreaCongelada; terminar: (f: Fr
   );
 }
 /** `abas`: abas abertas que batem com o digitado (sem a ativa), desta janela e das outras */
-type Omni = { digitado: string; hist: H.Entrada[]; fav: F.Favorito[]; abas: AbaPaleta[]; completar: { exibir: string; url: string } | null };
+/** `buscas`: sugestoes do buscador para `digitado` (chegam depois, do sugestoes.rs) */
+type Omni = { digitado: string; hist: H.Entrada[]; fav: F.Favorito[]; abas: AbaPaleta[]; completar: { exibir: string; url: string } | null; buscas?: string[] };
 
 const janela = getCurrentWindow();
 const estaBarra = getCurrentWebview();
@@ -299,6 +317,8 @@ const argsConfigurar = (c: C.Config) => ({
   idioma: IDIOMA,
   apagarCookies: c.apagarCookies,
   manterCookies: c.manterCookies,
+  bloquearPopups: c.bloquearPopups,
+  popupsPermitidos: c.popupsPermitidos,
 });
 /** Pedidos ao tradutor ao mesmo tempo */
 const vezDoTradutor = T.fila(3);
@@ -342,14 +362,20 @@ const mb = (n: number) => `${Math.round(n)} MB`;
 /** Abas abertas nas sugestoes da barra: no maximo estas, e so com 2 letras ou mais digitadas */
 const ABAS_NA_BARRA = 3;
 
+/** Sugestoes do buscador na lista da barra, no maximo */
+const BUSCAS_NA_BARRA = 4;
+
 // Primeira linha = o que o Enter faz (completar do historico, endereco, busca ou atalho de busca);
-// depois as abas abertas que batem ("Ir para a aba", como no Chrome), os favoritos e o historico
+// depois a conta (calculadora), as abas abertas que batem ("Ir para a aba", como no Chrome), os
+// favoritos, o historico e as sugestoes do buscador
 function montarSugestoes(o: Omni): Sugestao[] {
   const t = o.digitado.trim();
   const lista: Sugestao[] = [];
   if (o.completar) lista.push({ tipo: "historico", url: o.completar.url, titulo: H.urlCurta(o.completar.url), detalhe: "" });
   if (pareceEndereco(t)) lista.push({ tipo: "ir", url: resolverEndereco(t), titulo: t, detalhe: "Ir para o endereço" });
   else lista.push({ tipo: "busca", url: resolverEndereco(t), titulo: termoDaBusca(t), detalhe: rotuloDaBusca(t) });
+  const conta = calcular(t, navigator.language);
+  if (conta) lista.push({ tipo: "conta", url: "", titulo: `= ${conta.texto}`, detalhe: conta.expressao });
   for (const a of o.abas)
     lista.push({
       tipo: "aba",
@@ -361,11 +387,17 @@ function montarSugestoes(o: Omni): Sugestao[] {
     });
   // Site que ja esta aberto: fica so a linha da aba
   const abertas = new Set(o.abas.map((a) => a.url));
-  for (const f of o.fav) if (!abertas.has(f.url)) lista.push({ tipo: "favorito", url: f.url, titulo: f.titulo || H.urlCurta(f.url), detalhe: H.urlCurta(f.url) });
-  for (const e of o.hist) if (!abertas.has(e.url)) lista.push({ tipo: "historico", url: e.url, titulo: e.titulo || H.urlCurta(e.url), detalhe: H.urlCurta(e.url) });
+  // Com sugestoes do buscador, o historico e os favoritos ficam com o que sobra das 8 linhas
+  const buscas = (o.buscas ?? []).map((b): Sugestao => ({ tipo: "sugerida", url: resolverEndereco(b), titulo: b, detalhe: "" }));
+  const salvos: Sugestao[] = [];
+  for (const f of o.fav) if (!abertas.has(f.url)) salvos.push({ tipo: "favorito", url: f.url, titulo: f.titulo || H.urlCurta(f.url), detalhe: H.urlCurta(f.url) });
+  for (const e of o.hist) if (!abertas.has(e.url)) salvos.push({ tipo: "historico", url: e.url, titulo: e.titulo || H.urlCurta(e.url), detalhe: H.urlCurta(e.url) });
   const vistas = new Set<string>();
-  const chave = (s: Sugestao) => (s.tipo === "aba" ? `aba:${s.id}` : s.url);
-  return lista.filter((s) => !vistas.has(chave(s)) && !!vistas.add(chave(s))).slice(0, 8);
+  const chave = (s: Sugestao) => (s.tipo === "aba" ? `aba:${s.id}` : s.tipo === "conta" ? "conta" : s.url);
+  const unicas = (l: Sugestao[]) => l.filter((s) => !vistas.has(chave(s)) && !!vistas.add(chave(s)));
+  const comeco = unicas(lista);
+  const sugeridas = unicas(buscas).slice(0, BUSCAS_NA_BARRA);
+  return [...comeco, ...unicas(salvos).slice(0, Math.max(0, 8 - comeco.length - sugeridas.length)), ...sugeridas].slice(0, 8);
 }
 
 /** Altura da barra e largura da coluna de abas: tem de bater com --altura-barra e .lateral no styles.css */
@@ -388,6 +420,22 @@ const LARGURA_MIDIA = 320;
 /** Largura do menu do botao direito na pagina (styles.css .menu-pagina) */
 const LARGURA_PAGINA = 270;
 const LARGURA_SITE = 300;
+/** Lista do historico da aba (botao direito no Voltar e no Avancar) */
+const LARGURA_HISTORICO = 320;
+/** Paginas do historico da aba na lista do Voltar e do Avancar, no maximo */
+const HISTORICO_NO_BOTAO = 15;
+/** Segurar o Voltar ou o Avancar por esse tempo abre a lista, como no Chrome */
+const SEGURAR_MS = 500;
+/** "Recarregar a cada" (menu da aba): segundos e nome */
+const TEMPOS_RECARGA: [number, string][] = [
+  [30, "30 segundos"],
+  [60, "1 minuto"],
+  [300, "5 minutos"],
+  [900, "15 minutos"],
+  [1800, "30 minutos"],
+  [3600, "1 hora"],
+];
+const nomeDoTempo = (seg: number) => TEMPOS_RECARGA.find(([s]) => s === seg)?.[1] ?? `${seg} s`;
 const LARGURA_TRADUCAO = 320;
 /** Titulo do botao do cadeado e textos do painel do site */
 const TITULO_SEGURANCA: Record<NonNullable<Si.Seguranca>, string> = {
@@ -411,10 +459,10 @@ const TEXTOS_SEGURANCA: Record<NonNullable<Si.Seguranca>, [string, string]> = {
   arquivo: ["Arquivo deste computador", "Arquivo aberto do disco, sem passar pela internet."],
 };
 const larguraDoMenu = (m: Menu) =>
-  m.downloads ? LARGURA_DOWNLOADS : m.midia ? LARGURA_MIDIA : m.pagina ? LARGURA_PAGINA : m.site || m.traduzirPagina ? LARGURA_SITE : m.traducao ? LARGURA_TRADUCAO : 240;
+  m.downloads ? LARGURA_DOWNLOADS : m.midia ? LARGURA_MIDIA : m.pagina ? LARGURA_PAGINA : m.site || m.traduzirPagina || m.popups ? LARGURA_SITE : m.traducao ? LARGURA_TRADUCAO : m.historico ? LARGURA_HISTORICO : 240;
 
-const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela />, aba: <I.Aba /> };
-const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio />, remota: <I.Sincronia /> };
+const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela />, aba: <I.Aba />, conta: <I.Calculadora />, sugerida: <I.Lupa /> };
+const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela />, aba: <I.Globo />, acao: <I.Raio />, remota: <I.Sincronia /> };
 /** Uma rodada de sincronizacao a cada (ms); mudou um favorito: logo depois */
 const SINCRONIA_A_CADA = 2 * 60_000;
 const SINCRONIA_DEPOIS_DE_MUDAR = 5_000;
@@ -511,6 +559,14 @@ export default function App() {
   /** Aba fixada que recusou o Ctrl+W: balanca um instante */
   const [recusada, setRecusada] = useState("");
   const [omni, setOmni] = useState<Omni | null>(null);
+  /** Pedido de sugestoes ao buscador: so a resposta da ultima vez vale (`vez`) */
+  const pedidoBusca = useRef<{ timer?: number; vez: number }>({ vez: 0 });
+  /** Historico da aba aberto no Voltar ou no Avancar (navegacao.rs) */
+  const [historicoAba, setHistoricoAba] = useState<{ id: string; atual: number; entradas: { id: number; url: string; titulo: string }[] } | null>(null);
+  /** Segurando o Voltar ou o Avancar: o relogio e se a lista ja abriu (o clique nao volta) */
+  const segurando = useRef<{ timer?: number; abriu: boolean }>({ abriu: false });
+  /** "Recarregar a cada": o relogio de cada aba (o tempo fica na aba) */
+  const relogios = useRef(new Map<string, { seg: number; timer: number }>());
   const [selecionada, setSelecionada] = useState(0);
   /** Contas salvas para o site da aba ativa (sem senha: so id e usuario) */
   const [contas, setContas] = useState<ContaSite[]>([]);
@@ -653,6 +709,7 @@ export default function App() {
   const botaoMidia = useRef<HTMLButtonElement>(null);
   const botaoSite = useRef<HTMLButtonElement>(null);
   const botaoTraduzir = useRef<HTMLButtonElement>(null);
+  const botaoPopups = useRef<HTMLButtonElement>(null);
   const faixaAbas = useRef<HTMLDivElement>(null);
   // Aba ativa sempre a vista no trilho (muitas abas: ele rola ate ela)
   useEffect(() => {
@@ -713,14 +770,33 @@ export default function App() {
   // QR code do endereco (qr.rs), gerado quando o painel do site pede
   const [qr, setQr] = useState<{ url: string; svg: string } | null>(null);
   useEffect(() => void invoke("definir_tema", { tema: config.tema }), [config.tema]);
-  // Escurecer os sites: o Rust guarda para a proxima abertura e diz se ainda falta reabrir
+  // Escurecer os sites, video com som e sites perigosos: o Rust guarda para a proxima abertura
+  // e diz se ainda falta reabrir
   useEffect(() => {
     if (ANONIMA) return;
-    invoke<boolean>("escurecer_sites", { ligado: config.escurecerSites }).then(
+    invoke<boolean>("opcoes_do_navegador", { escurecer: config.escurecerSites, bloquearAutoplay: config.bloquearAutoplay, smartscreen: config.protecaoSites }).then(
       (falta) => localStorage.setItem(C.CHAVE_REABRIR, falta ? "1" : "0"),
-      (e) => console.warn("escurecer:", e),
+      (e) => console.warn("opcoes do navegador:", e),
     );
-  }, [config.escurecerSites]);
+  }, [config.escurecerSites, config.bloquearAutoplay, config.protecaoSites]);
+  // "Recarregar a cada" (menu da aba): um relogio por aba; o Rust deixa essas abas acordadas.
+  // Aba que saiu da lista (fechou ou foi para outra janela, que liga o relogio dela) so perde o
+  // relogio daqui: quem tira a aba da lista do Rust e o fechar_aba.
+  useEffect(() => {
+    const m = relogios.current;
+    const querem = new Map(abas.filter((a) => a.recarregarCada).map((a) => [a.id, a.recarregarCada!]));
+    for (const [id, r] of m) {
+      if (querem.get(id) === r.seg) continue;
+      clearInterval(r.timer);
+      m.delete(id);
+      if (!querem.has(id) && abas.some((a) => a.id === id)) invoke("recarga_automatica", { id, ligada: false }).catch(() => {});
+    }
+    for (const [id, seg] of querem) {
+      if (m.has(id)) continue;
+      m.set(id, { seg, timer: window.setInterval(() => recarregarSozinha(id), seg * 1000) });
+      invoke("recarga_automatica", { id, ligada: true }).catch(() => {});
+    }
+  }, [abas]);
   // A foto nunca fica presa: pagina lenta ou que nao termina de carregar
   useEffect(() => {
     if (!foto || foto.saindo) return;
@@ -1347,6 +1423,7 @@ export default function App() {
       case "fechar-aba": return estado.current.abas.find((a) => a.id === id)?.fixada ? recusarFechar(id) : fechar(id);
       case "fixar-aba": return fixar(id);
       case "duplicar-aba": return duplicar(id);
+      case "fechar-repetidas": return fecharRepetidas(id);
       case "midia-alternar": return alternarMidia();
       case "silenciar-aba": return silenciar(id);
       case "descartar": return descartar(id);
@@ -1700,6 +1777,8 @@ export default function App() {
         if (m.url !== undefined && m.lendo === undefined) m.lendo = false;
         // Voltou a carregar: o aviso de pagina caida sai
         if (m.travou === undefined && (m.carregando || m.url !== undefined)) m.travou = undefined;
+        // Documento novo: os pop-ups bloqueados eram da pagina anterior
+        if (m.carregando === true) m.popups = undefined;
         mudar(payload.id, m);
         // Aberta pela lista de leitura: com artigo, entra no modo leitura (se ainda e a aba da vez
         // e nao foi para outro site)
@@ -1720,6 +1799,12 @@ export default function App() {
         payload.atras
           ? abrirAtras(payload.url, "", true, payload.de && estado.current.abas.some((a) => a.id === payload.de) ? payload.de : estado.current.ativa, payload.anonima || ANONIMA)
           : abrirAba(payload.url, false, undefined, undefined, payload.anonima || ANONIMA),
+      ),
+      // Pop-up sem clique bloqueado (popups.rs): o selo aparece na barra
+      listen<{ id: string; url: string }>("popup-bloqueado", ({ payload }) =>
+        setAbas((lista) =>
+          lista.map((a) => (a.id === payload.id ? { ...a, popups: [...(a.popups ?? []).filter((u) => u !== payload.url), payload.url].slice(-10) } : a)),
+        ),
       ),
       // Claude (claude.rs): estado, e os pedidos dele a esta barra (abrir, ativar, fechar, listar abas)
       listen<Cl.EstadoClaude>("claude-estado", ({ payload }) => setClaude(payload)),
@@ -2327,8 +2412,15 @@ export default function App() {
     escolherSugestao(sugestoes[selecionada]);
   }
 
-  /** Linha da lista da barra (ou Enter sem lista): abre o endereco; numa aba aberta, vai para ela */
+  /** Linha da lista da barra (ou Enter sem lista): abre o endereco; numa aba aberta, vai para ela.
+   *  A conta poe o resultado no campo, selecionado (para copiar ou continuar a conta). */
   function escolherSugestao(s: Sugestao | undefined) {
+    if (s?.tipo === "conta") {
+      setTexto(s.titulo.replace(/^=\s*/, ""));
+      setOmni(null);
+      requestAnimationFrame(() => endereco.current?.select());
+      return;
+    }
     if (s?.tipo !== "aba" || !s.id) return irPara(s?.url ?? resolverEndereco(texto));
     setEditando(false);
     setOmni(null);
@@ -2351,13 +2443,35 @@ export default function App() {
     return filtrarAbas(texto, [...daqui, ...deFora].filter((a) => a.url)).slice(0, ABAS_NA_BARRA);
   }
 
+  /** Sugestoes do buscador (sugestoes.rs) para o que esta na barra. Chegam depois e so valem se o
+   *  texto ainda for o mesmo. Nao pede na janela ou aba anonima, nem para endereco, atalho de
+   *  busca ou conta. */
+  function pedirSugestoes(texto: string) {
+    const p = pedidoBusca.current;
+    clearTimeout(p.timer);
+    const vez = ++p.vez;
+    const t = texto.trim();
+    const anonima = ANONIMA || !!estado.current.abas.find((a) => a.id === estado.current.ativa)?.anonima;
+    if (!config.sugestoesBusca || anonima || !t || t.length > 120 || pareceEndereco(t) || atalhoDoTexto(t) || calcular(t, navigator.language)) return;
+    p.timer = window.setTimeout(() => {
+      invoke<string[]>("sugestoes_da_busca", { motor: config.busca, texto: t, idioma: navigator.language }).then(
+        (buscas) => vez === pedidoBusca.current.vez && setOmni((o) => (o && o.digitado.trim() === t ? { ...o, buscas } : o)),
+        () => {},
+      );
+    }, 120);
+  }
+
   function digitar(e: React.ChangeEvent<HTMLInputElement>) {
     const v = e.target.value;
     const apagando = (e.nativeEvent as InputEvent).inputType?.startsWith("delete");
     const hist = v.trim() ? H.sugerir(v, H.ler(), Date.now()) : [];
     // Completa no proprio campo como o Chrome; a parte completada fica selecionada
     const completar = apagando ? null : H.autocompletar(v, hist);
-    setOmni(v.trim() ? { digitado: v, hist, fav: F.sugerir(v, favoritos), abas: abasParaSugerir(v), completar } : null);
+    // As sugestoes do buscador da letra anterior ficam enquanto as novas nao chegam (sem piscar)
+    const comeco = v.trim().toLocaleLowerCase();
+    const buscas = omni?.buscas?.filter((b) => b.toLocaleLowerCase().startsWith(comeco) && b.toLocaleLowerCase() !== comeco);
+    setOmni(v.trim() ? { digitado: v, hist, fav: F.sugerir(v, favoritos), abas: abasParaSugerir(v), completar, buscas } : null);
+    pedirSugestoes(v);
     setSelecionada(0);
     setTexto(completar ? completar.exibir : v);
     if (completar) requestAnimationFrame(() => endereco.current?.setSelectionRange(v.length, completar.exibir.length));
@@ -2367,6 +2481,7 @@ export default function App() {
   const seguranca = Si.seguranca(urlAtual, certificados);
   const semBloqueioAqui = Si.liberado(config.semBloqueio, urlAtual);
   const mantidoAqui = Si.liberado(config.manterCookies, urlAtual);
+  const popupsAqui = Si.liberado(config.popupsPermitidos, urlAtual);
   const ehFavorito = favoritos.some((f) => f.url === urlAtual);
   const zoom = abaAtiva?.zoom ?? 1;
   const paginaDaWeb = H.guardavel(urlAtual);
@@ -2410,6 +2525,7 @@ export default function App() {
     const partes: string[] = [];
     if (a.fixada) partes.push("Fixada (o Ctrl+W não fecha)");
     if (a.mudo) partes.push("Som desligado");
+    if (a.recarregarCada) partes.push(`Recarrega a cada ${nomeDoTempo(a.recarregarCada)}`);
     if (!a.criada) partes.push("Memória liberada: volta na hora, pela foto");
     else if (a.dormindo) partes.push("Dormindo");
     else if (memoria?.abas[a.id]) partes.push(`Memória: ${mb(memoria.abas[a.id])}`);
@@ -2637,14 +2753,124 @@ export default function App() {
     f();
   };
 
+  /** Lista das paginas da aba no Voltar ou no Avancar (botao direito ou segurar) */
+  async function abrirHistoricoDaAba(qual: "voltar" | "avancar", botao: HTMLElement) {
+    const id = estado.current.ativa;
+    const r = botao.getBoundingClientRect();
+    setHistoricoAba(null);
+    setMenu({ x: r.left, y: r.bottom + 2, historico: qual });
+    try {
+      const h = await invoke<{ atual: number; entradas: { id: number; url: string; titulo: string }[] }>("historico_da_aba", { id });
+      setHistoricoAba({ id, ...h });
+    } catch (e) {
+      console.warn("historico da aba:", e);
+      setMenu((m) => (m?.historico ? null : m));
+    }
+  }
+
+  /** Botao direito e segurar no Voltar e no Avancar */
+  const comHistorico = (qual: "voltar" | "avancar") => ({
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0) return;
+      const botao = e.currentTarget;
+      const s = segurando.current;
+      s.abriu = false;
+      clearTimeout(s.timer);
+      s.timer = window.setTimeout(() => {
+        s.abriu = true;
+        abrirHistoricoDaAba(qual, botao);
+      }, SEGURAR_MS);
+    },
+    onPointerUp: () => clearTimeout(segurando.current.timer),
+    onPointerLeave: () => clearTimeout(segurando.current.timer),
+    onContextMenu: (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      abrirHistoricoDaAba(qual, e.currentTarget);
+    },
+    onClick: () => {
+      if (segurando.current.abriu) return void (segurando.current.abriu = false);
+      executar(qual);
+    },
+  });
+
+  function menuHistorico(qual: "voltar" | "avancar") {
+    const h = historicoAba;
+    if (!h || h.id !== ativa) return <p className="texto-site">Carregando…</p>;
+    const lado = qual === "voltar" ? h.entradas.slice(0, h.atual).reverse() : h.entradas.slice(h.atual + 1);
+    const lista = lado.filter((e) => e.url && e.url !== "about:blank").slice(0, HISTORICO_NO_BOTAO);
+    return (
+      <>
+        {lista.map((e) => (
+          <div key={e.id} title={exibir(e.url) || e.titulo}>
+            {item(
+              e.titulo || H.urlCurta(exibir(e.url)) || "Nova aba",
+              fecharMenuE(() => invoke("ir_no_historico", { id: h.id, entrada: e.id }).catch((x) => console.warn("ir no historico:", x))),
+              exibir(e.url) ? iconeFav(e.url) : <I.Janela />,
+            )}
+          </div>
+        ))}
+        {!lista.length && <p className="texto-site">Nenhuma página {qual === "voltar" ? "antes" : "depois"} desta.</p>}
+        <div className="linha-menu" />
+        {item("Mostrar o histórico completo", fecharMenuE(() => abrirAba(URL_HISTORICO)), <I.Relogio />, dica("historico"))}
+      </>
+    );
+  }
+
+  /** Uma volta do "Recarregar a cada" da aba. Pagina fechada para liberar memoria ou que caiu:
+   *  carrega de novo (escondida); escrevendo na pagina: pula a vez (navegacao.rs). */
+  async function recarregarSozinha(id: string) {
+    const a = estado.current.abas.find((x) => x.id === id);
+    if (!a?.recarregarCada) return;
+    if (!a.criada || a.travou) return recarregarAba(id);
+    const r = await invoke<string>("recarregar_se_parada", { id }).catch((e) => (console.warn("recarregar a cada:", e), "erro"));
+    if (r === "sem-pagina") recarregarAba(id);
+  }
+
+  /** Lista dos tempos do "Recarregar a cada" (dentro do menu da aba) */
+  function menuRecarregarCada(id: string) {
+    const aba = abas.find((a) => a.id === id);
+    if (!aba) return null;
+    const escolher = (seg?: number) =>
+      fecharMenuE(() => {
+        mudar(id, { recarregarCada: seg });
+        // Pagina fechada para liberar memoria: ja abre, para comecar a contar
+        if (seg && !aba.criada) recarregarAba(id);
+      });
+    return (
+      <>
+        {item(<>‹ Recarregar a cada</>, () => setMenu((m) => m && { ...m, recarregarCada: false }))}
+        <div className="linha-menu" />
+        {item("Não recarregar", escolher(undefined), !aba.recarregarCada ? <I.Marca /> : undefined)}
+        {TEMPOS_RECARGA.map(([seg, nome]) => (
+          <div key={seg}>{item(nome, escolher(seg), aba.recarregarCada === seg ? <I.Marca /> : undefined)}</div>
+        ))}
+      </>
+    );
+  }
+
+  /** Fecha as abas repetidas do espaco da aba (repetidas.ts); cada uma entra no Ctrl+Shift+T */
+  async function fecharRepetidas(id = estado.current.ativa) {
+    const { abas, ativa } = estado.current;
+    const espaco = abas.find((a) => a.id === id)?.espaco ?? espacoDaAtiva();
+    for (const r of abasRepetidas(abas, espaco, ativa)) await fechar(r);
+  }
+
   function menuDaAba(id: string) {
+    if (menu?.recarregarCada) return menuRecarregarCada(id);
     const aba = abas.find((a) => a.id === id);
     if (!aba) return null;
     const fecharOutras = abasParaFechar(id, "outras").length > 0;
     const fecharDepois = abasParaFechar(id, "depois").length > 0;
+    const repetidas = abasRepetidas(abas, aba.espaco, ativa).length;
     return (
       <>
         {item("Recarregar", fecharMenuE(() => recarregarAba(id)), <I.Recarregar />)}
+        {item(
+          "Recarregar a cada…",
+          () => setMenu((m) => m && { ...m, recarregarCada: true }),
+          <I.Relogio />,
+          aba.recarregarCada ? <span className="tempo-recarga">{nomeDoTempo(aba.recarregarCada)} ›</span> : "›",
+        )}
         {item("Duplicar", fecharMenuE(() => duplicar(id)), <I.Duplicar />)}
         {exibir(aba.url) && item("Copiar endereço", fecharMenuE(() => copiarEndereco(id)), <I.Link />)}
         {!ANONIMA && !aba.anonima && /^https?:/i.test(exibir(aba.url) ?? "") && item("Ler depois", () => lerDepois(exibir(aba.url) ?? "", aba.titulo), <I.Livro />)}
@@ -2691,6 +2917,7 @@ export default function App() {
         {item("Fechar aba", fecharMenuE(() => fechar(id)), <I.Fechar />)}
         {fecharOutras && item("Fechar outras abas", fecharMenuE(() => fecharVarias(id, "outras")))}
         {fecharDepois && item(vertical ? "Fechar as abas abaixo" : "Fechar as abas à direita", fecharMenuE(() => fecharVarias(id, "depois")))}
+        {repetidas > 0 && item(`Fechar abas repetidas (${repetidas})`, fecharMenuE(() => fecharRepetidas(id)), undefined, dica("fechar-repetidas"))}
       </>
     );
   }
@@ -3040,6 +3267,25 @@ export default function App() {
                 <input type="checkbox" role="switch" checked={mantidoAqui} onChange={() => gravarConfig({ manterCookies: Si.alternarSite(config.manterCookies, urlAtual) })} />
               </label>
             )}
+            {config.bloquearPopups && popupsAqui && chavePopups()}
+            {menu?.apagarSite ? (
+              <>
+                <div className="linha-menu" />
+                <p className="texto-site">
+                  Os cookies e os dados que <b>{Si.hostDoSite(urlAtual)}</b> guardou neste computador vão sair: você sai da conta nele e as preferências do site somem. A página recarrega.
+                </p>
+                <div className="botoes-traducao">
+                  <button type="button" className="pedido-botao" onClick={() => setMenu((m) => m && { ...m, apagarSite: false })}>
+                    Cancelar
+                  </button>
+                  <button type="button" className="pedido-botao perigo" onClick={apagarDadosDoSite}>
+                    Apagar
+                  </button>
+                </div>
+              </>
+            ) : (
+              item("Apagar os dados deste site", () => setMenu((m) => m && { ...m, apagarSite: true }), <I.Lixeira />)
+            )}
           </>
         )}
         {seguranca !== "arquivo" && seguranca !== "local" && (
@@ -3059,6 +3305,87 @@ export default function App() {
             )}
           </>
         )}
+      </>
+    );
+  }
+
+  /** Apaga cookies e dados do site da aba (limpeza.rs) e recarrega; o aviso diz quantos cookies */
+  async function apagarDadosDoSite() {
+    const id = estado.current.ativa;
+    const host = Si.hostDoSite(exibir(estado.current.abas.find((a) => a.id === id)?.url)) ?? "";
+    const r = (botaoSite.current ?? formulario.current)?.getBoundingClientRect();
+    setMenu(null);
+    let aviso: string;
+    try {
+      const n = await invoke<number>("apagar_dados_do_site", { id });
+      aviso = `Dados de ${host} apagados${n ? ` (${n} cookie${n > 1 ? "s" : ""})` : ""}`;
+      recarregarAba(id);
+    } catch (e) {
+      aviso = `Não deu para apagar: ${e}`;
+    }
+    if (r) setMenu({ x: r.left - 4, y: formulario.current?.getBoundingClientRect().bottom ?? r.bottom, aviso });
+    setTimeout(() => setMenu((m) => (m?.aviso === aviso ? null : m)), 3000);
+  }
+
+  /** Chave "Pop-ups" do site (selo dos pop-ups e painel do site, quando permitidos) */
+  function chavePopups() {
+    return (
+      <label className="chave-site">
+        <span className="icone-sugestao">
+          <I.PopupBloqueado />
+        </span>
+        <span className="textos-site">
+          <span>Sempre permitir pop-ups neste site</span>
+          <small>{popupsAqui ? "Abrem mesmo sem clique" : "Sem clique, ficam bloqueados"}</small>
+        </span>
+        <input type="checkbox" role="switch" checked={popupsAqui} onChange={() => gravarConfig({ popupsPermitidos: Si.alternarSite(config.popupsPermitidos, urlAtual) })} />
+      </label>
+    );
+  }
+
+  function abrirPopups() {
+    const r = botaoPopups.current?.getBoundingClientRect();
+    if (!r) return;
+    setMenu({ x: r.right - LARGURA_SITE, y: formulario.current?.getBoundingClientRect().bottom ?? r.bottom, popups: true });
+  }
+
+  /** Abre o pop-up bloqueado numa aba nova na frente (do mesmo espaco e modo) e tira da lista; os
+   *  outros continuam no selo da aba que pediu */
+  function abrirPopupBloqueado(id: string, url: string) {
+    const a = estado.current.abas.find((x) => x.id === id);
+    if (!a) return;
+    const resto = (a.popups ?? []).filter((u) => u !== url);
+    mudar(id, { popups: resto.length ? resto : undefined });
+    setMenu(null);
+    abrirAba(url, false, a.fixada ? undefined : a.grupo, a.espaco, !!a.anonima || ANONIMA);
+  }
+
+  /** Selo dos pop-ups bloqueados: a lista para abrir assim mesmo e o "sempre permitir" */
+  function menuPopups() {
+    const id = estado.current.ativa;
+    const lista = abaAtiva?.popups ?? [];
+    return (
+      <>
+        <div className="cabeca-site popup">
+          <span className="icone-site">
+            <I.PopupBloqueado />
+          </span>
+          <span className="textos-site">
+            <b>{lista.length > 1 ? `${lista.length} pop-ups bloqueados` : "Pop-up bloqueado"}</b>
+            <span>{Si.hostDoSite(urlAtual)}</span>
+          </span>
+        </div>
+        <p className="texto-site">
+          {lista.length > 1 ? "O site tentou abrir estas páginas" : "O site tentou abrir esta página"} sem você clicar. Clique para abrir assim mesmo.
+        </p>
+        {lista.map((u) => (
+          <div key={u} title={u}>
+            {item(<span className="url-popup">{H.urlCurta(u) || u}</span>, () => abrirPopupBloqueado(id, u), <I.Janela />)}
+          </div>
+        ))}
+        <div className="linha-menu" />
+        {chavePopups()}
+        {item("Configurações de pop-ups", fecharMenuE(() => abrirConfiguracoes("secao-popups")), <I.Engrenagem />)}
       </>
     );
   }
@@ -3783,17 +4110,19 @@ export default function App() {
         <div className="grupo">
           <button
             className="botao"
-            title="Voltar (Alt+Esquerda)"
+            title="Voltar (Alt+Esquerda). Botão direito ou segurar: as páginas anteriores"
             disabled={!abaAtiva?.podeVoltar}
-            onClick={() => executar("voltar")}
+            aria-expanded={menu?.historico === "voltar"}
+            {...comHistorico("voltar")}
           >
             <I.Voltar />
           </button>
           <button
             className="botao"
-            title="Avancar (Alt+Direita)"
+            title="Avançar (Alt+Direita). Botão direito ou segurar: as páginas seguintes"
             disabled={!abaAtiva?.podeAvancar}
-            onClick={() => executar("avancar")}
+            aria-expanded={menu?.historico === "avancar"}
+            {...comHistorico("avancar")}
           >
             <I.Avancar />
           </button>
@@ -3954,6 +4283,20 @@ export default function App() {
               }}
             >
               <I.Traduzir />
+            </button>
+          )}
+          {!editando && !!abaAtiva?.popups?.length && (
+            <button
+              type="button"
+              ref={botaoPopups}
+              className="selo popup"
+              title={abaAtiva.popups.length > 1 ? `${abaAtiva.popups.length} pop-ups bloqueados nesta página` : "Pop-up bloqueado nesta página"}
+              aria-expanded={!!menu?.popups}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={abrirPopups}
+            >
+              <I.PopupBloqueado />
+              {abaAtiva.popups.length > 1 && abaAtiva.popups.length}
             </button>
           )}
           {!!abaAtiva?.bloqueados && !semBloqueioAqui && (
@@ -4205,7 +4548,7 @@ export default function App() {
           <div
             className={
               "sugestoes menu-aba" +
-              (menu.downloads ? " menu-downloads" : menu.midia ? " menu-midia" : menu.pagina ? " menu-pagina" : menu.site || menu.traduzirPagina ? " menu-site" : menu.traducao ? " menu-traducao" : "")
+              (menu.downloads ? " menu-downloads" : menu.midia ? " menu-midia" : menu.pagina ? " menu-pagina" : menu.site || menu.traduzirPagina || menu.popups ? " menu-site" : menu.traducao ? " menu-traducao" : menu.historico ? " menu-historico" : "")
             }
             ref={painel}
             style={{
@@ -4224,6 +4567,12 @@ export default function App() {
                   ? menuDosEspacos()
                   : menu.claude
                     ? menuClaude()
+                  : menu.popups
+                    ? menuPopups()
+                  : menu.historico
+                    ? menuHistorico(menu.historico)
+                  : menu.aviso
+                    ? <p className="recado-menu"><I.Marca /> {menu.aviso}</p>
                   : menu.principal
                     ? menuPrincipal()
                     : menu.downloads
@@ -4490,8 +4839,8 @@ export default function App() {
           <div>
             {sugestoes.map((s, i) => (
               <div
-                key={s.tipo === "aba" ? `aba:${s.id}` : s.url}
-                className={"sugestao" + (i === selecionada ? " selecionada" : "")}
+                key={s.tipo === "aba" ? `aba:${s.id}` : s.tipo === "conta" ? "conta" : s.url}
+                className={"sugestao" + (i === selecionada ? " selecionada" : "") + (s.tipo === "conta" ? " conta" : "")}
                 onMouseDown={(e) => e.preventDefault()} // nao tira o foco da barra
                 onMouseEnter={() => setSelecionada(i)}
                 onClick={() => escolherSugestao(s)}

@@ -310,6 +310,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
 
         crate::downloads::ligar(&app, &controller, &core, privada);
         crate::permissoes::ligar(&app, &core, &id);
+        crate::popups::ligar(&controller, &core, &id); // pop-up sem clique (popups.rs)
 
         // F12 e "Inspecionar" no botao direito (o Tauri desliga fora do build de teste)
         if let Ok(ajustes) = core.Settings() {
@@ -381,6 +382,10 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                         // Configuracoes gravando um atalho: a proxima tecla vai para a pagina
                         if let (true, Some(ligar)) = (crate::pagina_do_app(&fonte), pedido_de_gravar(&texto)) {
                             gravar_tecla(&i, ligar);
+                            return Ok(());
+                        }
+                        // Clique ou tecla na pagina (toque.js): o pop-up que vier em seguida pode abrir
+                        if crate::popups::tocou(&i, &texto) {
                             return Ok(());
                         }
                         // Clique do meio num link (abrir-atras.js): a aba que vier em seguida fica atras
@@ -823,7 +828,8 @@ pub fn aliviar(app: &AppHandle) {
 /// Pede a barra para fechar a pagina da aba (a barra confere se ela segue fora da tela).
 /// Com algo digitado pela pessoa (foto.js), nao fecha: o texto se perderia.
 fn descartar(app: &AppHandle, webview: &Webview) {
-    if crate::foto::pode_fechar(app, webview.label()) == Some(false) {
+    // Com algo digitado nao fecha; recarregando sozinha (menu da aba) tambem nao
+    if crate::foto::pode_fechar(app, webview.label()) == Some(false) || crate::navegacao::recarrega(webview.label()) {
         return;
     }
     let (a, id) = (app.clone(), webview.label().to_string());
@@ -874,6 +880,9 @@ fn nivel_memoria(webview: &Webview, nivel: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVE
 }
 
 fn dormir(app: &AppHandle, webview: &Webview) {
+    if crate::navegacao::recarrega(webview.label()) {
+        return; // "Recarregar a cada": suspensa nao recarregaria
+    }
     let (a, id) = (app.clone(), webview.label().to_string());
     com_core(webview, move |c| unsafe {
         if tocando_audio(&c) || crate::midia::tocando(&id) {

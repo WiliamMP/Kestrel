@@ -755,6 +755,19 @@ button.selo:hover {
   background: var(--hover);
   color: var(--texto-2);
 }
+/* Pop-up bloqueado (popups.rs): laranja, como o aviso de "Nao seguro" */
+.selo.popup {
+  padding: 0 6px;
+  background: rgba(255, 149, 0, 0.16);
+  color: #c93400;
+}
+:root.escuro .selo.popup {
+  color: #ffb340;
+}
+.selo.popup svg {
+  width: 14px;
+  height: 14px;
+}
 .escudo,
 .selo.chave {
   background: var(--acento-fraco);
@@ -2086,6 +2099,44 @@ button.selo.loja:hover {
 .linha-salvo.lida .titulo-sugestao {
   color: var(--texto-2);
 }
+/* Pop-ups bloqueados: o endereco inteiro numa linha so */
+.cabeca-site.popup .icone-site {
+  background: rgba(255, 149, 0, 0.16);
+  color: #c93400;
+}
+:root.escuro .cabeca-site.popup .icone-site {
+  color: #ffb340;
+}
+.url-popup {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Botao de apagar (painel do site) */
+.pedido-botao.perigo {
+  background: #ff3b30;
+  color: #fff;
+}
+.pedido-botao.perigo:hover {
+  filter: brightness(1.08);
+}
+.botoes-traducao .pedido-botao + .pedido-botao {
+  margin-left: 6px;
+}
+/* Historico da aba no Voltar e no Avancar */
+.menu-historico {
+  width: 320px;
+}
+/* Menu da aba: o tempo do "Recarregar a cada" escolhido */
+.tempo-recarga {
+  color: var(--acento);
+}
+/* Calculadora nas sugestoes da barra: o resultado em destaque */
+.sugestao.conta .titulo-sugestao {
+  font-weight: 600;
+}
+
 .recado-menu {
   display: flex;
   align-items: center;
