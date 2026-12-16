@@ -80,6 +80,10 @@ export function resolverEndereco(texto: string): string {
   return busca.url + encodeURIComponent(t);
 }
 
+/** Pesquisa no mecanismo escolhido (texto selecionado na pagina: botao direito) */
+export const urlDaPesquisa = (termo: string) => busca.url + encodeURIComponent(termo.trim());
+export const nomeDaPesquisa = () => busca.nome;
+
 /** Parece endereco (vai direto) ou e busca (no mecanismo ou num atalho)? Para o rotulo da sugestao. */
 export function pareceEndereco(texto: string): boolean {
   return !atalhoDoTexto(texto) && !resolverEndereco(texto).startsWith(busca.url);

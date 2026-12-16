@@ -1651,3 +1651,24 @@ button.selo.loja:hover {
   pointer-events: none;
   white-space: nowrap;
 }
+
+/* ---------- botao direito na pagina: o menu do WebView2 desenhado pela barra ---------- */
+.menu-pagina {
+  width: 270px;
+}
+.menu-pagina .sugestao.desativado {
+  opacity: 0.4;
+  cursor: default;
+}
+.menu-pagina .sugestao.desativado:hover {
+  background: none;
+}
+.menu-pagina .filho-menu {
+  padding-left: 22px;
+}
+.titulo-submenu {
+  padding: 6px 10px 2px;
+  color: var(--texto-2);
+  font-size: 12px;
+  font-weight: 600;
+}

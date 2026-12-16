@@ -22,6 +22,7 @@ mod captura;
 mod pip;
 mod som;
 mod memoria;
+mod menu_pagina;
 mod midia;
 mod nativo;
 mod senhas;
@@ -965,6 +966,7 @@ fn main() {
             midia::midia,
             captura::congelar_aba,
             captura::capturar_area,
+            menu_pagina::escolher_no_menu,
             captura::capturar_pagina,
             limpeza::limpar_dados,
             importar::perfis_de_outros_navegadores,

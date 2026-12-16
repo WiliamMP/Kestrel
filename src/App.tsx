@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { EventCallback } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { busca as motor, pareceEndereco, resolverEndereco, rotuloDaBusca, termoDaBusca, usarAtalhos, usarBusca } from "./endereco.ts";
+import { busca as motor, nomeDaPesquisa, pareceEndereco, resolverEndereco, rotuloDaBusca, termoDaBusca, urlDaPesquisa, usarAtalhos, usarBusca } from "./endereco.ts";
 import * as C from "./config.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
@@ -89,7 +89,41 @@ type Sessao = {
 };
 /** Menu do botao direito: de uma aba ou de um grupo (rotulo); ou o de trocar de espaco */
 /** `pasta`: pasta da barra de favoritos; `favs`: favoritos que nao couberam na barra */
-type Menu = { x: number; y: number; aba?: string; grupo?: string; espacos?: boolean; principal?: boolean; downloads?: boolean; pasta?: string; favs?: boolean; midia?: boolean };
+type Menu = { x: number; y: number; aba?: string; grupo?: string; espacos?: boolean; principal?: boolean; downloads?: boolean; pasta?: string; favs?: boolean; midia?: boolean; pagina?: MenuPagina };
+/** Item do menu do botao direito que o WebView2 mostraria (menu_pagina.rs) */
+type ItemNativo = { id: number; nome: string; rotulo: string; atalho: string; tipo: "comando" | "marcar" | "separador" | "sub"; ativo: boolean; marcado: boolean; filhos: ItemNativo[] };
+/** Botao direito na pagina: a barra desenha o menu (x, y: px logicos da janela) */
+type MenuPagina = {
+  id: string;
+  vez: number;
+  x: number;
+  y: number;
+  itens: ItemNativo[];
+  alvo: { tipo: string; editavel: boolean; link: string | null; fonte: string | null; selecao: string | null };
+};
+/** Icones dos itens do WebView2, pelo nome */
+const ICONE_NATIVO: Record<string, () => React.JSX.Element> = {
+  back: I.Voltar,
+  forward: I.Avancar,
+  reload: I.Recarregar,
+  saveAs: I.Baixar,
+  saveImageAs: I.Baixar,
+  saveLinkAs: I.Baixar,
+  saveMediaAs: I.Baixar,
+  print: I.Impressora,
+  inspectElement: I.Codigo,
+  copy: I.Duplicar,
+  copyImage: I.Duplicar,
+  copyLinkLocation: I.Link,
+  copyImageLocation: I.Link,
+  copyLinkToHighlight: I.Link,
+};
+/** Itens do WebView2 que o Kestrel troca pelos dele ("Abrir link em nova aba") */
+const NATIVOS_TROCADOS = new Set(["openLinkInNewWindow"]);
+/** "Importar senhas" do Edge: as senhas ficam no cofre do Kestrel */
+const ehDoEdge = (it: ItemNativo) => it.nome === "other" && /senha|password/i.test(it.rotulo);
+/** "Alt+Seta para a esquerda" -> "Alt+←" */
+const atalhoCurto = (a: string) => a.replace(/Seta para a esquerda/i, "←").replace(/Seta para a direita/i, "→").replace(/Seta para cima/i, "↑").replace(/Seta para baixo/i, "↓");
 /** O que uma aba esta tocando (midia.rs / midia.js) */
 type Midia = { titulo: string; artista: string; tocando: boolean; proxima: boolean; anterior: boolean };
 /** `aba`: aba aberta (id; `janela` se for de outra janela), escolher vai para ela */
@@ -292,6 +326,8 @@ const SOMBRA_PAINEL = 26;
 const LARGURA_PREVIA = 260;
 /** Largura do painel do controle de midia (styles.css .menu-midia) */
 const LARGURA_MIDIA = 320;
+/** Largura do menu do botao direito na pagina (styles.css .menu-pagina) */
+const LARGURA_PAGINA = 270;
 
 const ICONE_SUGESTAO = { ir: <I.Globo />, busca: <I.Lupa />, historico: <I.Relogio />, favorito: <I.Estrela />, aba: <I.Aba /> };
 const ICONE_PALETA: Record<TipoItem, React.ReactNode> = { ...ICONE_SUGESTAO, aba: <I.Globo />, acao: <I.Raio />, remota: <I.Sincronia /> };
@@ -1391,6 +1427,7 @@ export default function App() {
           : abrirAba(payload.url, false, undefined, undefined, payload.anonima || ANONIMA),
       ),
       listen<B.Download>("download", ({ payload }) => setDownloads((l) => B.atualizar(l, payload))),
+      listen<MenuPagina>("menu-pagina", ({ payload }) => setMenu({ x: payload.x, y: payload.y, pagina: payload })),
       listen<{ id: string; midia: Midia | null }>("midia", ({ payload }) => {
         if (payload.midia) ultimaMidia.current = payload.id;
         setMidias((m) => {
@@ -1822,8 +1859,10 @@ export default function App() {
   const [topoMenu, setTopoMenu] = useState<number | null>(null);
   useLayoutEffect(() => {
     const el = painel.current;
-    if (!menu || !el || !(menu.aba || menu.grupo)) return setTopoMenu(null);
+    if (!menu || !el || !(menu.aba || menu.grupo || menu.pagina)) return setTopoMenu(null);
     const cabe = Math.max(MARGEM_MENU, innerHeight - MARGEM_MENU - el.scrollHeight);
+    // Botao direito na pagina, como no Windows: sem lugar embaixo, abre para cima do cursor
+    if (menu.pagina) return setTopoMenu(menu.y + 2 > cabe ? Math.max(MARGEM_MENU, menu.y - el.scrollHeight - 2) : null);
     setTopoMenu(menu.y + 2 > cabe ? cabe : null);
   }, [menu]);
 
@@ -2256,6 +2295,88 @@ export default function App() {
   }
 
   /** Lista de downloads abaixo do botao de download (ou do de tres pontos, sem downloads) */
+  // Menu do botao direito na pagina: o WebView2 espera a resposta. Fechou sem escolher (Esc,
+  // clique fora, outro menu): avisa; o foco volta para a pagina se ficou solto na barra.
+  const respondidos = useRef(new WeakSet<MenuPagina>());
+  const paginaAberta = useRef<MenuPagina | null>(null);
+  useEffect(() => {
+    const antes = paginaAberta.current;
+    paginaAberta.current = menu?.pagina ?? null;
+    if (!antes || antes === menu?.pagina || respondidos.current.has(antes)) return;
+    const focar = document.hasFocus() && (!document.activeElement || document.activeElement === document.body);
+    invoke("escolher_no_menu", { id: antes.id, vez: antes.vez, comando: null, focar }).catch((e) => console.warn("menu da pagina:", e));
+  }, [menu]);
+  function escolherNoMenu(p: MenuPagina, comando: number | null, focar = true) {
+    respondidos.current.add(p);
+    setMenu(null);
+    invoke("escolher_no_menu", { id: p.id, vez: p.vez, comando, focar }).catch((e) => console.warn("menu da pagina:", e));
+  }
+
+  function menuDaPagina(p: MenuPagina) {
+    const { alvo } = p;
+    const linhas: { chave: string; no: React.ReactNode }[] = [];
+    const separar = (chave: string) => linhas.length && linhas.at(-1)!.chave.startsWith("sep") === false && linhas.push({ chave: "sep-" + chave, no: <div className="linha-menu" /> });
+    const doKestrel = (chave: string, rotulo: React.ReactNode, f: () => void, icone: React.ReactNode, focar = true) =>
+      linhas.push({ chave, no: item(rotulo, () => (escolherNoMenu(p, null, focar), f()), icone) });
+    const link = alvo.link && /^(https?|file):/i.test(alvo.link) ? alvo.link : null;
+    if (link) {
+      doKestrel("link-aba", "Abrir link em nova aba", () => abrirAtras(link, "", true, p.id), <I.Aba />);
+      if (!ANONIMA) doKestrel("link-anonima", "Abrir link em aba anônima", () => abrirAtras(link, "", true, p.id, true), <I.Mascara />);
+      separar("link");
+    }
+    if (alvo.tipo === "imagem" && alvo.fonte && /^(https?|data|blob):/i.test(alvo.fonte) && !alvo.fonte.startsWith("data:")) {
+      const fonte = alvo.fonte;
+      doKestrel("imagem-aba", "Abrir imagem em nova aba", () => abrirAtras(fonte, "", true, p.id), <I.Aba />);
+    }
+    const selecao = alvo.selecao?.replace(/\s+/g, " ").trim();
+    const pesquisar = () => {
+      if (!selecao) return;
+      const curto = selecao.length > 24 ? selecao.slice(0, 23) + "…" : selecao;
+      doKestrel("pesquisar", `Pesquisar “${curto}” no ${nomeDaPesquisa()}`, () => abrirAba(urlDaPesquisa(selecao)), <I.Lupa />, false);
+    };
+    let pesquisou = false;
+    const nativo = (it: ItemNativo, chave: string, filho = false) => {
+      if (NATIVOS_TROCADOS.has(it.nome) || ehDoEdge(it)) return;
+      if (it.tipo === "separador") return separar(chave);
+      // "Mais ferramentas": os itens dele entram no menu mesmo
+      if (it.tipo === "sub" && it.nome === "moreTools") return it.filhos.forEach((f, i) => nativo(f, `${chave}-${i}`, filho));
+      if (it.tipo === "sub") {
+        separar(chave + "-antes");
+        linhas.push({ chave, no: <div className="titulo-submenu">{it.rotulo}</div> });
+        it.filhos.forEach((f, i) => nativo(f, `${chave}-${i}`, true));
+        return separar(chave + "-depois");
+      }
+      const Icone = ICONE_NATIVO[it.nome];
+      linhas.push({
+        chave,
+        no: (
+          <div
+            className={"sugestao" + (it.ativo ? "" : " desativado") + (filho ? " filho-menu" : "")}
+            aria-disabled={!it.ativo}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={it.ativo ? () => escolherNoMenu(p, it.id) : undefined}
+          >
+            <span className="icone-sugestao">{Icone && <Icone />}</span>
+            <span className="titulo-sugestao">{it.rotulo}</span>
+            {(it.marcado || it.atalho) && <span className="fim-menu">{it.marcado ? <I.Marca /> : atalhoCurto(it.atalho)}</span>}
+          </div>
+        ),
+      });
+      // Como no Chrome: pesquisar o texto logo depois do Copiar
+      if (it.nome === "copy" && !pesquisou) {
+        pesquisar();
+        pesquisou = true;
+      }
+    };
+    p.itens.forEach((it, i) => nativo(it, String(i)));
+    if (!pesquisou && selecao) {
+      separar("fim");
+      pesquisar();
+    }
+    while (linhas.length && linhas.at(-1)!.chave.startsWith("sep")) linhas.pop();
+    return linhas.map((l) => <Fragment key={l.chave}>{l.no}</Fragment>);
+  }
+
   /** Atalho e paleta: tocar ou pausar a midia que esta tocando (a da aba ativa antes); nada
    *  tocando, a ultima que mudou */
   function alternarMidia() {
@@ -3092,10 +3213,10 @@ export default function App() {
             }}
           />
           <div
-            className={"sugestoes menu-aba" + (menu.downloads ? " menu-downloads" : menu.midia ? " menu-midia" : "")}
+            className={"sugestoes menu-aba" + (menu.downloads ? " menu-downloads" : menu.midia ? " menu-midia" : menu.pagina ? " menu-pagina" : "")}
             ref={painel}
             style={{
-              left: Math.max(4, Math.min(menu.x, largura - (menu.downloads ? LARGURA_DOWNLOADS : menu.midia ? LARGURA_MIDIA : 240) - 4)),
+              left: Math.max(4, Math.min(menu.x, largura - (menu.downloads ? LARGURA_DOWNLOADS : menu.midia ? LARGURA_MIDIA : menu.pagina ? LARGURA_PAGINA : 240) - 4)),
               top: topoMenu ?? menu.y + 2,
               // Janela baixa: o menu vai ate o pe dela e rola por dentro
               maxHeight: `calc(100vh - ${(topoMenu ?? menu.y + 2) + MARGEM_MENU}px)`,
@@ -3114,6 +3235,8 @@ export default function App() {
                       ? menuDownloads()
                       : menu.midia
                         ? menuMidia()
+                        : menu.pagina
+                          ? menuDaPagina(menu.pagina)
                       : menu.pasta
                         ? menuDaPasta(menu.pasta)
                         : menu.favs

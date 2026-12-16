@@ -54,6 +54,7 @@ fn main() {
             "congelar_aba",
             "definir_teclas",
             "midia",
+            "escolher_no_menu",
             "perfis_de_outros_navegadores",
             "importar_de_navegador",
             "responder_permissao",

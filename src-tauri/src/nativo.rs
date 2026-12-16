@@ -292,6 +292,7 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
         let Ok(core) = controller.CoreWebView2() else { return };
         let mut token = 0i64;
         crate::aplicar_tema(&core); // espaco e anonima tem perfil proprio
+        crate::menu_pagina::ligar(&app, &id, &core); // botao direito: o menu e desenhado pela barra
 
         // Frame principal da aba: liga os processos do WebView2 a aba (painel de memoria)
         if let Ok(core20) = core.cast::<ICoreWebView2_20>() {
