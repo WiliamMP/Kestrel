@@ -83,6 +83,34 @@ export function limpouHistorico(desde: number, agora = Date.now()) {
   gravarHistorico(m, agora);
 }
 
+// Listas que so entram e saem (lista de leitura por endereco, grupos salvos por id): chave -> quando
+// saiu. Quem grava a lista marca aqui o que saiu (marcarSaidas).
+export const LER_DEPOIS = "sincronia-ler-depois";
+export const GRUPOS_SALVOS = "sincronia-grupos-salvos";
+
+export function lerSaidas(chave: string): Record<string, number> {
+  try {
+    const v = JSON.parse(localStorage.getItem(chave) ?? "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, t]) => typeof t === "number")) as Record<string, number> : {};
+  } catch {
+    return {};
+  }
+}
+
+export function gravarSaidas(chave: string, apagados: Record<string, number>, agora = Date.now()) {
+  localStorage.setItem(chave, JSON.stringify(recentes(apagados, agora - APAGADO_VALE)));
+}
+
+/** A lista foi de `antes` para `depois` (as chaves): o que saiu ganha `agora`; o que esta nela
+ *  deixa de ser saida. Funcao pura. */
+export function marcarSaidas(apagados: Record<string, number>, antes: string[], depois: string[], agora: number): Record<string, number> {
+  const ficam = new Set(depois);
+  const r = recentes(apagados, agora - APAGADO_VALE);
+  for (const k of antes) if (!ficam.has(k)) r[k] = agora;
+  for (const k of depois) delete r[k];
+  return r;
+}
+
 export const chaveVisita = (url: string, quando: number) => `${url} ${quando}`;
 
 export function apagouVisita(url: string, quando: number, agora = Date.now()) {

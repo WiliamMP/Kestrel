@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { abasParaSincronia, apagadaPor, juntarFavoritos, juntarHistorico, maisNovo, type FavoritosSync, type ItemFavorito } from "./sincronia.ts";
-import { marcarFavoritos, podarHistorico, APAGADO_VALE } from "./marcas.ts";
+import { abasParaSincronia, apagadaPor, juntarFavoritos, juntarHistorico, juntarParaLer, juntarSalvos, maisNovo, type FavoritosSync, type ItemFavorito } from "./sincronia.ts";
+import { marcarFavoritos, marcarSaidas, podarHistorico, APAGADO_VALE } from "./marcas.ts";
+import { carimbar, marcarLida, adicionar, type ParaLer } from "./ler-depois.ts";
+import type { GrupoGuardado } from "./grupos.ts";
 
 const AGORA = new Date(2026, 11, 15, 10, 0).getTime();
 const fav = (url: string, mudou: number, pasta = "", titulo = url): ItemFavorito => ({ url, titulo, pasta, mudou });
@@ -103,4 +105,65 @@ test("abas que vao para o outro computador", () => {
     ]),
     [{ url: "https://a.com/", titulo: "A" }],
   );
+});
+
+const T = (n: number) => AGORA - 1000 + n;
+const ler = (url: string, mudou: number, lida = false): ParaLer => ({ url, titulo: url, quando: T(1), lida, mudou: T(mudou) });
+
+test("lista de leitura: vale a mudanca mais nova de cada pagina, e a saida tambem", () => {
+  const aqui = { itens: [ler("https://a.com/", 10), ler("https://b.com/", 10), ler("https://c.com/", 10)], apagados: { "https://d.com/": T(20) } };
+  const la = {
+    itens: [ler("https://a.com/", 30, true), ler("https://b.com/", 5, true), ler("https://d.com/", 10), ler("https://e.com/", 10)],
+    apagados: { "https://c.com/": T(40) },
+  };
+  const j = juntarParaLer(aqui, la, AGORA);
+  const resumo = j.itens.map((p) => `${p.url.slice(8, 9)}${p.lida ? " lida" : ""}`);
+  // a: la leu depois; b: aqui e mais novo (nao lida); c: saiu la depois; d: saiu aqui depois de entrar la; e: so la
+  assert.deepEqual(resumo.sort(), ["a lida", "b", "e"]);
+  assert.deepEqual(Object.keys(j.apagados).sort(), ["https://c.com/", "https://d.com/"]);
+  // Os dois lados chegam ao mesmo
+  const k = juntarParaLer(la, aqui, AGORA);
+  assert.deepEqual(new Set(k.itens.map((p) => JSON.stringify(p))), new Set(j.itens.map((p) => JSON.stringify(p))));
+});
+
+test("lista de leitura: voltar a guardar depois de tirar vale; saida velha some", () => {
+  const aqui = { itens: [ler("https://a.com/", 50)], apagados: {} };
+  const la = { itens: [], apagados: { "https://a.com/": T(40), "https://velha.com/": AGORA - APAGADO_VALE - 1 } };
+  const j = juntarParaLer(aqui, la, AGORA);
+  assert.deepEqual(j.itens.map((p) => p.url), ["https://a.com/"]);
+  assert.deepEqual(j.apagados, {}, "a de a.com perdeu para a volta; a velha passou do prazo");
+});
+
+test("listas: no empate fica o daqui", () => {
+  const um = { itens: [{ ...ler("https://a.com/", 10), titulo: "A" }], apagados: {} };
+  const outro = { itens: [{ ...ler("https://a.com/", 10), titulo: "B" }], apagados: {} };
+  assert.equal(juntarParaLer(um, outro, AGORA).itens[0].titulo, "A");
+  assert.equal(juntarParaLer(outro, um, AGORA).itens[0].titulo, "B");
+  // Grupo com aba de arquivo: a copia do outro (sem a aba) nao tira a aba daqui
+  const g = (abas: string[]): GrupoGuardado => ({ id: "s", nome: "", cor: "azul", espaco: "padrao", abas: abas.map((url) => ({ url, titulo: "" })), quando: T(5) });
+  const j = juntarSalvos({ itens: [g(["https://a.com/", "file:///C:/x.pdf"])], apagados: {} }, { itens: [g(["https://a.com/"])], apagados: {} }, AGORA);
+  assert.equal(j.itens[0].abas.length, 2);
+});
+
+test("carimbar: o que entrou ou mudou ganha a hora; o resto fica como estava", () => {
+  const antiga = [ler("https://a.com/", 5), { url: "https://b.com/", titulo: "B", quando: T(2), lida: false }];
+  let nova = marcarLida(antiga, "https://a.com/");
+  nova = adicionar(nova, "https://c.com/", "C", 7);
+  const c = carimbar(antiga, nova, 99);
+  const por = Object.fromEntries(c.map((p) => [p.url, p.mudou]));
+  assert.deepEqual(por, { "https://a.com/": 99, "https://b.com/": undefined, "https://c.com/": 99 });
+});
+
+test("marcarSaidas: o que saiu ganha a hora, o que voltou deixa de ser saida", () => {
+  const r = marcarSaidas({ x: 1, y: AGORA - 10 }, ["a", "b", "y"], ["b", "y"], AGORA);
+  assert.deepEqual(r, { a: AGORA }, "x passou do prazo; y voltou");
+});
+
+test("grupos salvos: entram dos dois lados e saem quando reabertos num deles", () => {
+  const g = (id: string, quando: number): GrupoGuardado => ({ id, nome: id, cor: "azul", espaco: "padrao", abas: [{ url: "https://a.com/", titulo: "A" }], quando: T(quando) });
+  const aqui = { itens: [g("s1", 10), g("s2", 20)], apagados: {} };
+  const la = { itens: [g("s1", 10), g("s3", 30)], apagados: { s2: T(25) } };
+  const j = juntarSalvos(aqui, la, AGORA);
+  assert.deepEqual(j.itens.map((x) => x.id), ["s3", "s1"], "o mais novo primeiro; s2 foi reaberto la");
+  assert.deepEqual(j.apagados, { s2: T(25) });
 });

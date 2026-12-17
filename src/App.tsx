@@ -12,6 +12,7 @@ import * as Le from "./leitura.ts";
 import * as Ld from "./ler-depois.ts";
 import * as Ar from "./arquivadas.ts";
 import * as Bt from "./botoes.ts";
+import * as Mc from "./marcas.ts";
 import * as Pl from "./painel-lateral.ts";
 import * as Ap from "./aplicativos.ts";
 import * as Cl from "./claude.ts";
@@ -1663,8 +1664,12 @@ export default function App() {
     for (const a of estado.current.abas.filter((x) => x.grupo === id)) await fechar(a.id);
   }
 
+  /** Grava os grupos salvos e marca os que sairam (a sincronizacao leva a saida aos outros) */
   const gravarSalvos = (lista: G.GrupoGuardado[]) => {
+    const antiga = G.lerSalvos(localStorage.getItem(G.CHAVE_SALVOS));
     localStorage.setItem(G.CHAVE_SALVOS, JSON.stringify(lista));
+    const saidas = Mc.marcarSaidas(Mc.lerSaidas(Mc.GRUPOS_SALVOS), antiga.map((g) => g.id), lista.map((g) => g.id), Date.now());
+    Mc.gravarSaidas(Mc.GRUPOS_SALVOS, saidas);
     setSalvos(lista);
   };
 
@@ -1687,8 +1692,12 @@ export default function App() {
 
   /** Muda a lista de leitura a partir do gravado (outra janela pode ter mudado) */
   const gravarParaLer = (mudar: (l: Ld.ParaLer[]) => Ld.ParaLer[]) => {
-    const l = mudar(Ld.ler(localStorage.getItem(Ld.CHAVE)));
+    const agora = Date.now();
+    const antiga = Ld.ler(localStorage.getItem(Ld.CHAVE));
+    const l = Ld.carimbar(antiga, mudar(antiga), agora); // o que mudou ganha a hora (sincronizacao)
     localStorage.setItem(Ld.CHAVE, JSON.stringify(l));
+    const saidas = Mc.marcarSaidas(Mc.lerSaidas(Mc.LER_DEPOIS), antiga.map((p) => p.url), l.map((p) => p.url), agora);
+    Mc.gravarSaidas(Mc.LER_DEPOIS, saidas, agora);
     setParaLer(l);
   };
 
@@ -2147,6 +2156,10 @@ export default function App() {
         const r = await S.rodar(S.abasParaSincronia(abasAbertas()));
         ligada = r.ligada;
         if (r.favoritos) setFavoritos(F.ler());
+        if (r.listas) {
+          setParaLer(Ld.ler(localStorage.getItem(Ld.CHAVE)));
+          setSalvos(G.lerSalvos(localStorage.getItem(G.CHAVE_SALVOS)));
+        }
         setAbasRemotas(r.abas);
       } catch (e) {
         console.warn("sincronização:", e);
@@ -2200,6 +2213,8 @@ export default function App() {
   }, [principal]);
 
   useEffect(() => sincronizarEmBreve.current(), [favoritos]);
+  // Lista de leitura e grupos salvos vao com os favoritos (tambem os mudados noutra janela)
+  useEffect(() => sincronizarEmBreve.current(), [paraLer, salvos]);
 
   useEffect(() => {
     const nome = ANONIMA ? "Kestrel (anônima)" : "Kestrel";

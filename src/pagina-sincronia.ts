@@ -16,7 +16,7 @@ const botaoLigar = $<HTMLButtonElement>("botao-ligar");
 const aviso = $<HTMLParagraphElement>("aviso");
 
 const TIPOS: [keyof Tipos, string, string][] = [
-  ["favoritos", "Favoritos", "Com as pastas e a ordem"],
+  ["favoritos", "Favoritos", "Com as pastas e a ordem; junto vão a lista de leitura e os grupos salvos"],
   ["historico", "Histórico", "Endereços visitados e a linha do tempo dos últimos 90 dias"],
   ["senhas", "Senhas", "Ligar pede o Windows Hello"],
   ["abas", "Abas abertas", "As abas de um computador aparecem na nova aba e na paleta (Ctrl+K) do outro"],

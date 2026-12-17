@@ -7,13 +7,25 @@ import * as F from "./favoritos.ts";
 import * as H from "./historico.ts";
 import * as LT from "./linha-do-tempo.ts";
 import * as M from "./marcas.ts";
+import * as Ld from "./ler-depois.ts";
+import * as G from "./grupos.ts";
 
 export type ItemFavorito = F.Favorito & { mudou: number };
 export type FavoritosSync = { itens: ItemFavorito[]; apagados: Record<string, number>; ordem: number };
 export type HistoricoSync = { entradas: H.Entrada[]; apagados: Record<string, number>; limpezas: [number, number][] };
 export type VisitasSync = { lista: LT.VisitaCurta[]; apagadas: Record<string, number> };
 export type AbaSync = { url: string; titulo: string };
-export type Pacote = { favoritos?: FavoritosSync; historico?: HistoricoSync; visitas?: VisitasSync; abas?: AbaSync[] };
+/** Lista que so entra e sai, por chave: os itens e quando cada chave saiu */
+export type ListaSync<T> = { itens: T[]; apagados: Record<string, number> };
+export type Pacote = {
+  favoritos?: FavoritosSync;
+  historico?: HistoricoSync;
+  visitas?: VisitasSync;
+  abas?: AbaSync[];
+  /** Lista de leitura e grupos salvos: vao com os favoritos (sincronia.rs) */
+  paraLer?: ListaSync<Ld.ParaLer>;
+  salvos?: ListaSync<G.GrupoGuardado>;
+};
 export type Tipos = { favoritos: boolean; historico: boolean; senhas: boolean; abas: boolean };
 export type Outro = { id: string; nome: string; quando: number };
 export type Estado = {
@@ -123,6 +135,38 @@ export function juntarHistorico(l: HistoricoSync, r: HistoricoSync): HistoricoSy
 }
 
 /** As abas que vao para o arquivo: so paginas da web, nada anonimo */
+/**
+ * Lista dos dois computadores, item a item: em cada chave vale o mais novo entre o item (dos dois
+ * lados) e a saida dele. Empate: fica o daqui (um grupo salvo com aba de arquivo chega ao outro
+ * sem ela e nao pode voltar tirando a aba daqui).
+ */
+export function juntarLista<T>(l: ListaSync<T>, r: ListaSync<T>, chave: (t: T) => string, mudou: (t: T) => number, agora: number): ListaSync<T> {
+  const apagados = maisNovo(l.apagados, r.apagados);
+  const vivos = new Map<string, T>();
+  for (const t of [...l.itens, ...r.itens]) {
+    const k = chave(t);
+    const atual = vivos.get(k);
+    if (!atual || mudou(t) > mudou(atual)) vivos.set(k, t);
+  }
+  const itens: T[] = [];
+  for (const [k, t] of vivos) {
+    if (apagados[k] >= mudou(t)) continue;
+    delete apagados[k];
+    itens.push(t);
+  }
+  return { itens, apagados: Object.fromEntries(Object.entries(apagados).filter(([, t]) => t >= agora - M.APAGADO_VALE)) };
+}
+
+export const juntarParaLer = (l: ListaSync<Ld.ParaLer>, r: ListaSync<Ld.ParaLer>, agora: number): ListaSync<Ld.ParaLer> => {
+  const j = juntarLista(l, r, (p) => p.url, Ld.mudouEm, agora);
+  return { ...j, itens: Ld.ordenar(j.itens) };
+};
+
+export const juntarSalvos = (l: ListaSync<G.GrupoGuardado>, r: ListaSync<G.GrupoGuardado>, agora: number): ListaSync<G.GrupoGuardado> => {
+  const j = juntarLista(l, r, (g) => g.id, (g) => g.quando, agora);
+  return { ...j, itens: j.itens.sort((a, b) => b.quando - a.quando) };
+};
+
 export function abasParaSincronia(abas: { url: string; titulo: string; anonima?: boolean }[]): AbaSync[] {
   return abas
     .filter((a) => !a.anonima && H.guardavel(a.url))
@@ -136,6 +180,9 @@ function favoritosLocais(): FavoritosSync {
   const m = M.lerFavoritos();
   return { itens: F.ler().map((f) => ({ ...f, mudou: m.mudou[f.url] ?? 0 })), apagados: m.apagados, ordem: m.ordem };
 }
+
+const paraLerLocal = (): ListaSync<Ld.ParaLer> => ({ itens: Ld.ler(localStorage.getItem(Ld.CHAVE)), apagados: M.lerSaidas(M.LER_DEPOIS) });
+const salvosLocais = (): ListaSync<G.GrupoGuardado> => ({ itens: G.lerSalvos(localStorage.getItem(G.CHAVE_SALVOS)), apagados: M.lerSaidas(M.GRUPOS_SALVOS) });
 
 function historicoLocal(): HistoricoSync {
   const m = M.lerHistorico();
@@ -158,19 +205,69 @@ async function montar(abas: AbaSync[]): Promise<Pacote> {
     historico: historicoLocal(),
     visitas: { lista: await LT.proprias(), apagadas: M.lerHistorico().visitas },
     abas,
+    paraLer: paraLerLocal(),
+    salvos: salvosParaEnviar(salvosLocais()),
   };
 }
 
 /** So enderecos da web: um javascript: num favorito rodaria na pagina do app ao clicar */
 const daWeb = (url: unknown) => typeof url === "string" && /^https?:\/\//i.test(url);
 
+/** Grupos que vao para os outros: so as abas da web (as do Kestrel e arquivos sao deste computador) */
+const salvosParaEnviar = (l: ListaSync<G.GrupoGuardado>): ListaSync<G.GrupoGuardado> => ({
+  ...l,
+  itens: l.itens.flatMap((g) => {
+    const abas = g.abas.filter((a) => daWeb(a.url));
+    return abas.length ? [{ ...g, abas }] : [];
+  }),
+});
+
+/** Lista recebida: os itens passam pela mesma leitura do gravado (o que estiver estranho sai) */
+function listaRecebida<T>(v: unknown, ler: (json: string) => T[]): ListaSync<T> | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const apagados = o.apagados && typeof o.apagados === "object" && !Array.isArray(o.apagados) ? o.apagados as Record<string, unknown> : {};
+  return {
+    itens: ler(JSON.stringify(Array.isArray(o.itens) ? o.itens : [])),
+    apagados: Object.fromEntries(Object.entries(apagados).filter((x): x is [string, number] => typeof x[1] === "number" && Number.isFinite(x[1]))),
+  };
+}
+
+/** Junta a lista de leitura e os grupos salvos de outro computador. true: mudou algo aqui. */
+function aplicarListas(d: Pacote, agora: number): boolean {
+  let algo = false;
+  const paraLer = listaRecebida(d.paraLer, Ld.ler);
+  if (paraLer) {
+    paraLer.itens = paraLer.itens.filter((p) => H.guardavel(p.url));
+    const local = paraLerLocal();
+    const junto = juntarParaLer(local, paraLer, agora);
+    if (JSON.stringify(junto.itens) !== JSON.stringify(local.itens)) {
+      localStorage.setItem(Ld.CHAVE, JSON.stringify(junto.itens));
+      algo = true;
+    }
+    M.gravarSaidas(M.LER_DEPOIS, junto.apagados, agora);
+  }
+  const salvos = listaRecebida(d.salvos, G.lerSalvos);
+  if (salvos) {
+    const local = salvosLocais();
+    const junto = juntarSalvos(local, salvosParaEnviar(salvos), agora); // de fora, so paginas da web
+    if (JSON.stringify(junto.itens) !== JSON.stringify(local.itens)) {
+      localStorage.setItem(G.CHAVE_SALVOS, JSON.stringify(junto.itens));
+      algo = true;
+    }
+    M.gravarSaidas(M.GRUPOS_SALVOS, junto.apagados, agora);
+  }
+  return algo;
+}
+
 /** Junta o pacote de outro computador aqui. `algo`: mudou alguma coisa deste lado. */
-async function aplicar(r: Remoto, agora: number): Promise<{ favoritos: boolean; algo: boolean }> {
+async function aplicar(r: Remoto, agora: number): Promise<{ favoritos: boolean; listas: boolean; algo: boolean }> {
   const d = r.dados;
+  const listas = aplicarListas(d, agora);
   if (d.favoritos) d.favoritos = { ...d.favoritos, itens: d.favoritos.itens.filter((f) => daWeb(f.url)) };
   if (d.abas) d.abas = d.abas.filter((a) => daWeb(a.url));
   let favoritos = false;
-  let algo = false;
+  let algo = listas;
   if (d.favoritos) {
     const local = favoritosLocais();
     const junto = juntarFavoritos(local, d.favoritos, agora);
@@ -207,10 +304,11 @@ async function aplicar(r: Remoto, agora: number): Promise<{ favoritos: boolean; 
   }
   if (d.abas) outros.set(r.id, { id: r.id, nome: r.nome, quando: r.quando, abas: d.abas });
   else outros.delete(r.id);
-  return { favoritos, algo };
+  return { favoritos, listas, algo };
 }
 
-export type Resultado = { ligada: boolean; favoritos: boolean; abas: AbasDeOutro[] };
+/** `listas`: a lista de leitura ou os grupos salvos mudaram aqui (a barra rele) */
+export type Resultado = { ligada: boolean; favoritos: boolean; listas: boolean; abas: AbasDeOutro[] };
 
 let enviado = "";
 let rodando: Promise<Resultado> | null = null;
@@ -225,6 +323,7 @@ async function rodada(abas: AbaSync[]): Promise<Resultado> {
   if (!outros.size) for (const o of lerAbasDeOutros()) outros.set(o.id, o);
   const agora = Date.now();
   let favoritos = false;
+  let listas = false;
   let algo = false;
   const enviar = async (): Promise<Resposta> => {
     const pacote = await montar(abas);
@@ -234,18 +333,19 @@ async function rodada(abas: AbaSync[]): Promise<Resultado> {
     for (const remoto of r.remotos) {
       const x = await aplicar(remoto, agora);
       favoritos ||= x.favoritos;
+      listas ||= x.listas;
       algo ||= x.algo;
     }
     return r;
   };
   let r = await enviar();
-  if (!r.ligada) return { ligada: false, favoritos: false, abas: [] };
+  if (!r.ligada) return { ligada: false, favoritos: false, listas: false, abas: [] };
   // Juntou algo dos outros: manda de novo ja junto (os outros param de ver diferenca)
   if (algo) r = await enviar();
   for (const id of [...outros.keys()]) if (!r.presentes.includes(id) || !r.tipos?.abas) outros.delete(id);
   const lista = [...outros.values()].sort((a, b) => b.quando - a.quando);
   localStorage.setItem(CHAVE_ABAS, JSON.stringify(lista));
-  return { ligada: true, favoritos, abas: lista };
+  return { ligada: true, favoritos, listas, abas: lista };
 }
 
 /** Sincronizacao desligada: as abas dos outros somem */

@@ -213,7 +213,8 @@ fn filtrar(dados: &Value, tipos: Tipos) -> Value {
     if let Some(o) = dados.as_object() {
         for (k, v) in o {
             let vale = match k.as_str() {
-                "favoritos" => tipos.favoritos,
+                // A lista de leitura e os grupos salvos vao com os favoritos
+                "favoritos" | "paraLer" | "salvos" => tipos.favoritos,
                 "historico" | "visitas" => tipos.historico,
                 "abas" => tipos.abas,
                 _ => false,
@@ -683,9 +684,9 @@ mod testes {
 
     #[test]
     fn so_os_tipos_ligados() {
-        let d = serde_json::json!({ "favoritos": 1, "historico": 2, "visitas": 3, "abas": 4, "outra": 5 });
+        let d = serde_json::json!({ "favoritos": 1, "historico": 2, "visitas": 3, "abas": 4, "outra": 5, "paraLer": 6, "salvos": 7 });
         let t = Tipos { favoritos: true, historico: false, senhas: true, abas: true };
-        assert_eq!(filtrar(&d, t), serde_json::json!({ "favoritos": 1, "abas": 4 }));
+        assert_eq!(filtrar(&d, t), serde_json::json!({ "favoritos": 1, "abas": 4, "paraLer": 6, "salvos": 7 }));
         let t = Tipos { favoritos: false, historico: true, senhas: false, abas: false };
         assert_eq!(filtrar(&d, t), serde_json::json!({ "historico": 2, "visitas": 3 }));
     }

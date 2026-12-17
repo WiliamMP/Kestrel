@@ -7,7 +7,8 @@ import { guardavel } from "./historico.ts";
 export const CHAVE = "ler-depois";
 const MAX = 300;
 
-export type ParaLer = { url: string; titulo: string; quando: number; lida: boolean };
+/** quando: entrou na lista; mudou: entrou ou mudou (lida), para a sincronizacao */
+export type ParaLer = { url: string; titulo: string; quando: number; lida: boolean; mudou?: number };
 
 /** So paginas da web (o resto, como as paginas do Kestrel, nao abre de outro lugar nem tem artigo) */
 const daWeb = guardavel;
@@ -32,6 +33,7 @@ export function ler(gravado: string | null): ParaLer[] {
         titulo: typeof o.titulo === "string" ? o.titulo.slice(0, 300) : "",
         quando: typeof o.quando === "number" && Number.isFinite(o.quando) ? o.quando : 0,
         lida: o.lida === true,
+        ...(typeof o.mudou === "number" && Number.isFinite(o.mudou) ? { mudou: o.mudou } : {}),
       }];
     })
     .slice(0, MAX);
@@ -53,3 +55,15 @@ export const tirar = (l: ParaLer[], url: string) => l.filter((p) => p.url !== ur
 export const marcarLida = (l: ParaLer[], url: string, lida = true) => ordenar(l.map((p) => (p.url === url ? { ...p, lida } : p)));
 
 export const naoLidas = (l: ParaLer[]) => l.filter((p) => !p.lida).length;
+
+/** Quando o item mudou pela ultima vez (o gravado antes da sincronizacao nao tem: vale a entrada) */
+export const mudouEm = (p: ParaLer) => p.mudou ?? p.quando;
+
+/** A lista foi de `antiga` para `nova`: o que entrou ou mudou (lida, titulo) ganha `agora` */
+export function carimbar(antiga: ParaLer[], nova: ParaLer[], agora: number): ParaLer[] {
+  const antes = new Map(antiga.map((p) => [p.url, p]));
+  return nova.map((p) => {
+    const a = antes.get(p.url);
+    return a && a.lida === p.lida && a.titulo === p.titulo && a.quando === p.quando ? a : { ...p, mudou: agora };
+  });
+}
