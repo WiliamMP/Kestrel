@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { EventCallback } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -11,6 +11,7 @@ import * as L from "./limpeza.ts";
 import * as Le from "./leitura.ts";
 import * as Ld from "./ler-depois.ts";
 import * as Ar from "./arquivadas.ts";
+import * as Bt from "./botoes.ts";
 import * as Pl from "./painel-lateral.ts";
 import * as Ap from "./aplicativos.ts";
 import * as Cl from "./claude.ts";
@@ -147,6 +148,8 @@ type Menu = {
   recarregarCada?: boolean;
   /** Painel do site: confirmando "Apagar os dados deste site" */
   apagarSite?: boolean;
+  /** Botao direito num botao da barra (botoes.ts): tirar ou manter na barra */
+  botao?: Bt.IdBotao;
 };
 /** Item do menu do botao direito que o WebView2 mostraria (menu_pagina.rs) */
 type ItemNativo = { id: number; nome: string; rotulo: string; atalho: string; tipo: "comando" | "marcar" | "separador" | "sub"; ativo: boolean; marcado: boolean; filhos: ItemNativo[] };
@@ -1448,6 +1451,17 @@ export default function App() {
       case "endereco": return focarBarra();
       case "buscar": return abrirBusca();
       case "historico": return abrirAba(URL_HISTORICO);
+      // Pagina inicial (botao da barra): a aba volta para a nova aba. A pagina do Kestrel precisa do
+      // ambiente padrao: em outro espaco ou anonima, abre numa aba nova.
+      case "pagina-inicial": {
+        const a = estado.current.abas.find((x) => x.id === id);
+        if (!a || a.anonima || a.espaco !== E.PADRAO.id || !a.criada) return abrirAba(URL_NOVA_ABA, true, undefined, a?.espaco);
+        // O endereco ja e o da nova aba: o campo focado fica vazio, como no Ctrl+T
+        const comInicio = (x: Aba) => (x.id === id ? { ...x, url: URL_NOVA_ABA } : x);
+        estado.current.abas = estado.current.abas.map(comInicio);
+        setAbas((lista) => lista.map(comInicio));
+        return invoke("navegar", { id, url: URL_NOVA_ABA }).then(() => focarBarra(), (e) => console.warn("pagina inicial:", e));
+      }
       case "favoritos": return abrirFavoritos();
       case "capturar": return capturar(false, id);
       case "capturar-inteira": return capturar(true, id);
@@ -1724,7 +1738,7 @@ export default function App() {
 
   /** "Ler depois": poe na lista e avisa embaixo do botao de menu */
   function lerDepois(url: string, titulo: string) {
-    if (ANONIMA || !/^https?:/i.test(url)) return;
+    if (ANONIMA || !H.guardavel(url)) return;
     gravarParaLer((l) => Ld.adicionar(l, url, titulo, Date.now()));
     const r = botaoMenu.current?.getBoundingClientRect();
     const recado = "Na lista de leitura";
@@ -2952,7 +2966,7 @@ export default function App() {
         )}
         {item("Duplicar", fecharMenuE(() => duplicar(id)), <I.Duplicar />)}
         {exibir(aba.url) && item("Copiar endereço", fecharMenuE(() => copiarEndereco(id)), <I.Link />)}
-        {!ANONIMA && !aba.anonima && /^https?:/i.test(exibir(aba.url) ?? "") && item("Ler depois", () => lerDepois(exibir(aba.url) ?? "", aba.titulo), <I.Livro />)}
+        {!ANONIMA && !aba.anonima && H.guardavel(exibir(aba.url) ?? "") && item("Ler depois", () => lerDepois(exibir(aba.url) ?? "", aba.titulo), <I.Livro />)}
         {claude?.ligado &&
           Cl.podeCompartilhar(aba.url, !!aba.anonima || ANONIMA, souDoClaude) &&
           item(
@@ -3217,7 +3231,7 @@ export default function App() {
     if (link) {
       doKestrel("link-aba", "Abrir link em nova aba", () => abrirAtras(link, "", true, p.id), <I.Aba />);
       if (!ANONIMA) doKestrel("link-anonima", "Abrir link em aba anônima", () => abrirAtras(link, "", true, p.id, true), <I.Mascara />);
-      if (!ANONIMA && /^https?:/i.test(link)) doKestrel("link-ler", "Ler o link depois", () => lerDepois(link, ""), <I.Livro />, false);
+      if (!ANONIMA && H.guardavel(link)) doKestrel("link-ler", "Ler o link depois", () => lerDepois(link, ""), <I.Livro />, false);
       separar("link");
     }
     if (alvo.tipo === "imagem" && alvo.fonte && /^(https?|data|blob):/i.test(alvo.fonte) && !alvo.fonte.startsWith("data:")) {
@@ -3505,7 +3519,7 @@ export default function App() {
   /** Lista de leitura: guardar a pagina atual, abrir (no modo leitura) e tirar */
   function menuParaLer(voltar: (() => void) | null) {
     const url = exibir(abaAtiva?.url);
-    const daWeb = /^https?:/i.test(url ?? "") && !abaAtiva?.anonima;
+    const daWeb = H.guardavel(url ?? "") && !abaAtiva?.anonima;
     return (
       <>
         {voltar && item(<>‹ Lista de leitura</>, voltar)}
@@ -3535,6 +3549,57 @@ export default function App() {
         ))}
         {!paraLer.length && <p className="vazio-menu">Nada para ler. Use “Ler depois” no menu da aba ou no botão direito de um link.</p>}
       </>
+    );
+  }
+
+  /** Botao direito num botao da barra: tirar (ou manter, o de Downloads) e personalizar */
+  function menuDoBotao(id: Bt.IdBotao) {
+    const fixo = config.botoesBarra.includes(id);
+    return (
+      <>
+        {item(fixo ? "Tirar da barra" : "Manter na barra", fecharMenuE(() => gravarConfig({ botoesBarra: Bt.comBotao(config.botoesBarra, id, !fixo) })), fixo ? <I.Fechar /> : <I.Alfinete />)}
+        {item("Personalizar a barra…", fecharMenuE(() => abrirConfiguracoes("bloco-botoes")), <I.Engrenagem />)}
+      </>
+    );
+  }
+
+  /** Botao direito num botao da barra: o menu de tirar e personalizar */
+  const menuDoBotaoEm = (id: Bt.IdBotao) => (e: React.MouseEvent<HTMLElement>) => {
+    e.preventDefault();
+    const r = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: r.left, y: r.bottom, botao: id });
+  };
+
+  /** Botao fixado na barra (botoes.ts). Lista de leitura abre embaixo dele. */
+  function botaoDaBarra(id: Bt.IdBotao) {
+    const b = Bt.botao(id);
+    if (!b || (ANONIMA && id === "lista-leitura")) return null;
+    const icones: Record<string, ReactNode> = {
+      inicio: <I.Casa />,
+      historico: <I.Relogio />,
+      favoritos: <I.Estrela />,
+      "lista-leitura": <I.Livro />,
+      capturar: <I.Captura />,
+      dividir: <I.Dividir />,
+      "janela-anonima": <I.Mascara />,
+    };
+    const ligado = (id === "dividir" && naTela.length > 0) || (id === "lista-leitura" && !!menu?.paraLer);
+    return (
+      <button
+        key={id}
+        className={"botao fraco botao-fixo" + (ligado ? " ligado" : "")}
+        title={b.nome}
+        aria-label={b.nome}
+        data-botao={id}
+        onClick={(e) => {
+          if (id !== "lista-leitura") return void executar(b.acao);
+          const r = e.currentTarget.getBoundingClientRect();
+          setMenu(menu?.paraLer ? null : { x: r.right - 240, y: r.bottom, paraLer: true });
+        }}
+        onContextMenu={menuDoBotaoEm(id)}
+      >
+        {icones[id]}
+      </button>
     );
   }
 
@@ -4255,6 +4320,7 @@ export default function App() {
               <I.Recarregar />
             </button>
           )}
+          {config.botoesBarra.includes("inicio") && botaoDaBarra("inicio")}
         </div>
 
         <div className="centro">
@@ -4524,9 +4590,11 @@ export default function App() {
               <I.Musica />
             </button>
           )}
-          {downloads.length > 0 && (
+          {config.botoesBarra.filter((b) => b !== "inicio" && b !== "downloads").map(botaoDaBarra)}
+          {(downloads.length > 0 || config.botoesBarra.includes("downloads")) && (
             <button
               ref={botaoDownloads}
+              onContextMenu={menuDoBotaoEm("downloads")}
               className={"botao fraco botao-download" + (menu?.downloads ? " ligado" : "")}
               title={baixando.length ? `Baixando ${baixando.length} arquivo(s) (Ctrl+J)` : "Downloads (Ctrl+J)"}
               aria-label="Downloads"
@@ -4687,6 +4755,8 @@ export default function App() {
                   ? menuDosEspacos()
                   : menu.claude
                     ? menuClaude()
+                  : menu.botao
+                    ? menuDoBotao(menu.botao)
                   : menu.popups
                     ? menuPopups()
                   : menu.historico

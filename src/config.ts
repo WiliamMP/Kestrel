@@ -3,6 +3,7 @@
 import { BUSCAS, erroDoAtalho, type AtalhoBusca, type Busca } from "./endereco.ts";
 import { lerTrocadas, type TeclasTrocadas } from "./teclas.ts";
 import { lerSites } from "./site.ts";
+import { lerBotoes, type IdBotao } from "./botoes.ts";
 
 export const CHAVE = "config";
 /** Configuracoes pede a janela de senhas (a barra abre) */
@@ -84,6 +85,8 @@ export type Config = {
   arquivarHoras: (typeof ARQUIVAR)[number];
   /** Segurar o botao direito e arrastar: voltar, avancar, nova aba, fechar, recarregar (gestos.rs) */
   gestosMouse: boolean;
+  /** Botoes a mais na barra (botoes.ts) */
+  botoesBarra: IdBotao[];
 };
 
 /** A barra grava "1" quando o que vale ao reabrir (escurecer os sites, video com som, sites
@@ -112,7 +115,7 @@ function lerAtalhos(v: unknown): AtalhoBusca[] {
   return ok;
 }
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true, arquivarHoras: 0, gestosMouse: false };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true, arquivarHoras: 0, gestosMouse: false, botoesBarra: [] };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -156,5 +159,6 @@ export function ler(json: string | null): Config {
     sugestoesBusca: de("sugestoesBusca", (v) => typeof v === "boolean"),
     arquivarHoras: de("arquivarHoras", (v) => (ARQUIVAR as readonly unknown[]).includes(v)),
     gestosMouse: de("gestosMouse", (v) => typeof v === "boolean"),
+    botoesBarra: lerBotoes(o.botoesBarra),
   };
 }

@@ -215,6 +215,9 @@ export const Impressora = () => (
 export const Livro = () => (
   <svg {...svg}><path d="M8 4.5C6.8 3.6 5 3 2.5 3v9.5c2.5 0 4.3.6 5.5 1.5 1.2-.9 3-1.5 5.5-1.5V3C11 3 9.2 3.6 8 4.5z" /><path d="M8 4.5V14" /></svg>
 );
+export const Casa = () => (
+  <svg {...svg}><path d="M2.5 7.2 8 2.8l5.5 4.4" /><path d="M4 6.2V13h3v-3.2h2V13h3V6.2" /></svg>
+);
 export const Arquivo = () => (
   <svg {...svg}><rect x="2" y="3" width="12" height="3.2" rx=".8" /><path d="M3 6.2V12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6.2" /><path d="M6.5 8.8h3" /></svg>
 );

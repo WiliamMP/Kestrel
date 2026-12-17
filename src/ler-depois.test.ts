@@ -28,3 +28,10 @@ test("lista de leitura: o gravado estragado nao quebra", () => {
   const l = ler(JSON.stringify([{ url: "https://a.com/", titulo: 5, quando: "ontem", lida: "sim" }, { url: "https://a.com/" }, { url: "file:///c:/x" }, null, 7]));
   assert.deepEqual(l, [{ url: "https://a.com/", titulo: "", quando: 0, lida: false }]);
 });
+
+test("lista de leitura: paginas do Kestrel e enderecos que nao sao da web ficam fora", () => {
+  assert.deepEqual(adicionar([], "http://tauri.localhost/historico.html", "Histórico", 1), []);
+  assert.deepEqual(adicionar([], "http://localhost:1430/configuracoes.html", "Configurações", 1), []);
+  assert.deepEqual(adicionar([], "file:///C:/x.html", "x", 1), []);
+  assert.equal(adicionar([], "http://localhost:8080/", "Meu site", 1).length, 1, "site do proprio computador entra");
+});

@@ -4,6 +4,7 @@
 // Como os Ajustes do Mac: secoes na lateral (uma por vez) e uma busca que procura em todas.
 import { BUSCAS, erroDoAtalho, nomeDoAtalho, prepararUrlDoAtalho, type AtalhoBusca, type Busca } from "./endereco.ts";
 import * as C from "./config.ts";
+import * as Bt from "./botoes.ts";
 import * as X from "./extensoes.ts";
 import * as P from "./padrao.ts";
 import * as Ap from "./aplicativos.ts";
@@ -210,6 +211,29 @@ function gravar(mudanca: Partial<C.Config>) {
   const c = { ...C.ler(localStorage.getItem(C.CHAVE)), ...mudanca };
   localStorage.setItem(C.CHAVE, JSON.stringify(c));
 }
+
+// Botoes da barra (botoes.ts): uma chave por botao; a barra tambem tira pelo botao direito
+const chavesBotoes = new Map<Bt.IdBotao, HTMLInputElement>();
+for (const b of Bt.BOTOES) {
+  const li = document.createElement("li");
+  li.className = "item";
+  const label = document.createElement("label");
+  label.htmlFor = "botao-" + b.id;
+  label.append(b.nome, Object.assign(document.createElement("small"), { textContent: b.detalhe }));
+  const chave = Object.assign(document.createElement("input"), { type: "checkbox", id: "botao-" + b.id });
+  chave.setAttribute("role", "switch");
+  chave.onchange = () => gravar({ botoesBarra: Bt.comBotao(C.ler(localStorage.getItem(C.CHAVE)).botoesBarra, b.id, chave.checked) });
+  li.append(label, chave);
+  $<HTMLUListElement>("botoes-barra").append(li);
+  chavesBotoes.set(b.id, chave);
+}
+function mostrarBotoes() {
+  const ligados = C.ler(localStorage.getItem(C.CHAVE)).botoesBarra;
+  for (const [id, chave] of chavesBotoes) chave.checked = ligados.includes(id);
+}
+mostrarBotoes();
+// A barra tira um botao pelo botao direito ("Tirar da barra"): a chave acompanha
+window.addEventListener("storage", (e) => e.key === C.CHAVE && mostrarBotoes());
 
 busca.onchange = () => gravar({ busca: busca.value as Busca });
 dormir.onchange = () => gravar({ dormirMin: Number(dormir.value) as C.Config["dormirMin"] });

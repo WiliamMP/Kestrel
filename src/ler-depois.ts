@@ -2,13 +2,15 @@
 // da barra, como os favoritos. Abrir pela lista marca como lida e abre no modo leitura quando a
 // pagina tem artigo (App.tsx). As nao lidas vem primeiro, a mais nova antes.
 
+import { guardavel } from "./historico.ts";
+
 export const CHAVE = "ler-depois";
 const MAX = 300;
 
 export type ParaLer = { url: string; titulo: string; quando: number; lida: boolean };
 
-/** So paginas da web (o resto nao abre de outro lugar nem tem artigo) */
-const daWeb = (url: string) => /^https?:\/\//i.test(url);
+/** So paginas da web (o resto, como as paginas do Kestrel, nao abre de outro lugar nem tem artigo) */
+const daWeb = guardavel;
 
 export function ler(gravado: string | null): ParaLer[] {
   let v: unknown;
