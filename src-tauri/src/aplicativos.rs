@@ -273,7 +273,7 @@ fn criar_atalho(lnk: &Path, exe: &Path, argumentos: &str, icone: Option<&Path>, 
             let texto: Vec<u16> = id_windows.encode_utf16().chain(std::iter::once(0)).collect();
             let mem = CoTaskMemAlloc(texto.len() * 2) as *mut u16;
             if mem.is_null() {
-                return Err(windows::core::Error::from_win32());
+                return Err(windows::core::Error::from_thread());
             }
             std::ptr::copy_nonoverlapping(texto.as_ptr(), mem, texto.len());
             let mut valor = PROPVARIANT::default();

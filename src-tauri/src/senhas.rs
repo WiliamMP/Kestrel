@@ -785,7 +785,7 @@ pub async fn verificar(app: &AppHandle, janela: &tauri::Window, para: &'static s
     let hwnd = janela.hwnd().map_err(|e| e.to_string())?.0 as isize;
     let tem_hello = tauri::async_runtime::spawn_blocking(|| {
         UserConsentVerifier::CheckAvailabilityAsync()
-            .and_then(|op| op.get())
+            .and_then(|op| op.join())
             .is_ok_and(|d| d == UserConsentVerifierAvailability::Available)
     })
     .await
@@ -805,7 +805,7 @@ pub async fn verificar(app: &AppHandle, janela: &tauri::Window, para: &'static s
             interop.RequestVerificationForWindowAsync(HWND(hwnd as _), &HSTRING::from(format!("Confirme que é você para {para}")))
         }
         .map_err(|e| e.to_string())?;
-        op.get().map_err(|e| e.to_string())
+        op.join().map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())??;
