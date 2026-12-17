@@ -3,5 +3,5 @@
   "identifier": "tarefas",
   "description": "Painel Gerenciador de tarefas (por cima do site, folha.rs): lista os processos, encerra o de uma pagina ou extensao e mostra a aba.",
   "webviews": ["tarefas"],
-  "permissions": ["allow-tarefas", "allow-encerrar-tarefa", "allow-ir-para-tarefa", "allow-fechar-folha"]
+  "permissions": ["allow-tarefas", "allow-encerrar-tarefa", "allow-ir-para-tarefa", "allow-fechar-folha", "allow-fundo-da-folha"]
 }

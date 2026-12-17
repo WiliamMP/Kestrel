@@ -201,6 +201,11 @@ fn ler_imagem(json: &str) -> Option<String> {
     (!dados.is_empty()).then(|| format!("data:image/jpeg;base64,{dados}"))
 }
 
+/// A aba esta na tela (folha.rs: o vidro do painel mostra a que esta atras dele)
+pub fn na_tela(app: &AppHandle, id: &str) -> bool {
+    app.state::<Fotos>().na_tela.lock().unwrap().contains(id)
+}
+
 pub fn apareceu(app: &AppHandle, id: &str) {
     app.state::<Fotos>().na_tela.lock().unwrap().insert(id.to_owned());
 }

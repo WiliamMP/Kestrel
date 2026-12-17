@@ -1129,6 +1129,7 @@ fn main() {
             navegacao::pode_arquivar,
             gestos::definir_gestos,
             folha::fechar_folha,
+            folha::fundo_da_folha,
             limpeza::apagar_dados_do_site
         ])
         .setup(move |app| {

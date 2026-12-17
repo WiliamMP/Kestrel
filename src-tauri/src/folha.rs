@@ -5,6 +5,10 @@
 // A webview e transparente e um pouco maior que o cartao (a sombra); a pagina desenha o cartao,
 // sobe de baixo ao abrir e fecha pelo X ou pelo Esc (folha.ts). O rotulo da webview e o da antiga
 // janela: as permissoes (capabilities/*.json) e os eventos (emit_to) continuam valendo.
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::{json, Value};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewBuilder, WebviewUrl, Window};
 
 use crate::escuro::Ambiente;
@@ -71,6 +75,58 @@ pub fn abrir(app: &AppHandle, janela: &Window, rotulo: &str) -> Result<(), Strin
     crate::nativo::empilhar(janela);
     let _ = w.set_focus();
     Ok(())
+}
+
+/// Vidro fosco (folha.ts): foto pequena do que a aba atras do painel mostra, e onde a aba fica
+/// em relacao ao painel (px logicos), para a pagina desfocar e alinhar com o site
+#[derive(Serialize)]
+pub struct Fundo {
+    imagem: String,
+    x: f64,
+    y: f64,
+    largura: f64,
+    altura: f64,
+}
+/// Largura da foto: o vidro desfoca, entao basta pequena
+const LARGURA_DA_FOTO: f64 = 320.0;
+
+#[tauri::command]
+pub async fn fundo_da_folha(app: AppHandle, webview: Webview) -> Result<Option<Fundo>, String> {
+    if !eh_folha(webview.label()) {
+        return Err("não é um painel".into());
+    }
+    let janela = webview.window();
+    let escala = janela.scale_factor().map_err(|e| e.to_string())?;
+    let retangulo = |w: &Webview| -> Option<(f64, f64, f64, f64)> {
+        let (p, t) = (w.position().ok()?, w.size().ok()?);
+        Some((p.x as f64 / escala, p.y as f64 / escala, t.width as f64 / escala, t.height as f64 / escala))
+    };
+    let Some((px, py, pl, _)) = retangulo(&webview) else { return Ok(None) };
+    // A aba na tela embaixo do meio do painel (na tela dividida, a metade de baixo dele)
+    let meio = px + pl / 2.0;
+    let achada = janela
+        .webviews()
+        .into_iter()
+        .filter(|w| w.label().starts_with("aba-") && crate::foto::na_tela(&app, w.label()))
+        .filter_map(|w| retangulo(&w).map(|r| (w, r)))
+        .find(|(_, (x, _, l, _))| meio >= *x && meio <= x + l);
+    let Some((aba, (ax, ay, al, aa))) = achada else { return Ok(None) };
+    // So o que esta na tela (a rolagem e o zoom da pagina mudam o que e isso), bem pequeno
+    let curto = Duration::from_millis(800);
+    let Ok(metricas) = crate::nativo::devtools(&aba, "Page.getLayoutMetrics", "{}".into(), curto).await else { return Ok(None) };
+    let v: Value = serde_json::from_str(&metricas).map_err(|e| e.to_string())?;
+    let vp = &v["cssVisualViewport"];
+    let (Some(x), Some(y), Some(l), Some(a)) = (vp["pageX"].as_f64(), vp["pageY"].as_f64(), vp["clientWidth"].as_f64(), vp["clientHeight"].as_f64()) else {
+        return Ok(None);
+    };
+    if l < 1.0 || a < 1.0 {
+        return Ok(None);
+    }
+    let params = json!({ "format": "jpeg", "quality": 70, "clip": { "x": x, "y": y, "width": l, "height": a, "scale": (LARGURA_DA_FOTO / l).min(1.0) } });
+    let Ok(foto) = crate::nativo::devtools(&aba, "Page.captureScreenshot", params.to_string(), curto).await else { return Ok(None) };
+    let v: Value = serde_json::from_str(&foto).map_err(|e| e.to_string())?;
+    let Some(dados) = v["data"].as_str().filter(|d| !d.is_empty()) else { return Ok(None) };
+    Ok(Some(Fundo { imagem: format!("data:image/jpeg;base64,{dados}"), x: ax - px, y: ay - py, largura: al, altura: aa }))
 }
 
 /// X ou Esc do painel (folha.ts), depois de ele descer

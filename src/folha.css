@@ -54,6 +54,34 @@ html > body.saindo {
     animation: none;
   }
 }
+/* Vidro fosco (folha.ts): o site atras, desfocado e alinhado (as variaveis vem de la), com a
+   pelicula do tema por cima. O fundo fica parado na tela (fixed): o conteudo rola por cima. Sem a foto (ou com "efeitos de transparencia"
+   desligados no Windows), fica o fundo liso. */
+html > body.vidro {
+  --pelicula: rgba(246, 246, 248, 0.74);
+  --superficie: rgba(255, 255, 255, 0.62);
+}
+html > body.vidro {
+  background-color: transparent;
+  background-image: linear-gradient(var(--pelicula), var(--pelicula)), var(--vidro);
+  background-attachment: fixed, fixed;
+  background-position: 0 0, var(--vidro-lugar);
+  background-size: auto, var(--vidro-tamanho);
+  background-repeat: no-repeat;
+}
+@media (prefers-color-scheme: dark) {
+  html > body.vidro {
+    --pelicula: rgba(36, 36, 38, 0.72);
+    --superficie: rgba(72, 72, 76, 0.5);
+  }
+}
+/* O cabecalho que gruda no alto desfoca o que rola por baixo dele (o fundo fixo nao alinha
+   dentro da area que rola; o backdrop-filter enxerga a propria pagina) */
+html > body.vidro header {
+  background: transparent;
+  backdrop-filter: blur(18px);
+}
+
 /* O X fica no canto de cima; o cabecalho das paginas deixa o lugar dele */
 .fechar-folha {
   position: fixed;

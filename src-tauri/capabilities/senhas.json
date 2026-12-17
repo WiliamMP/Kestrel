@@ -13,6 +13,6 @@
     "allow-verificar-vazamentos",
     "allow-exportar-senhas",
     "allow-mostrar-download",
-    "allow-fechar-folha"
+    "allow-fechar-folha", "allow-fundo-da-folha"
   ]
 }

@@ -14,6 +14,6 @@
     "allow-sincronia-desligar",
     "allow-sincronia-agora",
     "allow-sincronia-abrir-pasta",
-    "allow-fechar-folha"
+    "allow-fechar-folha", "allow-fundo-da-folha"
   ]
 }
