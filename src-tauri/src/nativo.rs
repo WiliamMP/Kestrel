@@ -388,6 +388,10 @@ pub fn ligar_eventos(webview: &Webview, privada: bool, anonima: bool, hospede: b
                         if crate::popups::tocou(&i, &texto) {
                             return Ok(());
                         }
+                        // Gesto do mouse (gestos.js): a acao vai para a barra, como um atalho
+                        if crate::gestos::mensagem(&a, wv.as_ref(), &i, &texto) {
+                            return Ok(());
+                        }
                         // Clique do meio num link (abrir-atras.js): a aba que vier em seguida fica atras
                         if texto == AVISO_ATRAS {
                             crate::avisou_atras(&i);

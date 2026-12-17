@@ -47,6 +47,11 @@ static SENHA: LazyLock<String> = LazyLock::new(|| {
     b.iter().map(|x| format!("{x:02x}")).collect()
 });
 
+/// Senha da sessao: so os scripts que o Kestrel poe nas abas sabem (toque.js, gestos.js)
+pub fn senha() -> &'static str {
+    &SENHA
+}
+
 /// O toque.js com a senha da sessao (initialization_script das abas)
 pub fn script() -> String {
     include_str!("toque.js").replace("__SENHA__", &SENHA)

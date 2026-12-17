@@ -82,6 +82,8 @@ export type Config = {
   sugestoesBusca: boolean;
   /** Aba sem uso por estas horas fecha e vai para as arquivadas (arquivadas.ts); 0 = nunca */
   arquivarHoras: (typeof ARQUIVAR)[number];
+  /** Segurar o botao direito e arrastar: voltar, avancar, nova aba, fechar, recarregar (gestos.rs) */
+  gestosMouse: boolean;
 };
 
 /** A barra grava "1" quando o que vale ao reabrir (escurecer os sites, video com som, sites
@@ -110,7 +112,7 @@ function lerAtalhos(v: unknown): AtalhoBusca[] {
   return ok;
 }
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true, arquivarHoras: 0 };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true, arquivarHoras: 0, gestosMouse: false };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -153,5 +155,6 @@ export function ler(json: string | null): Config {
     protecaoSites: de("protecaoSites", (v) => typeof v === "boolean"),
     sugestoesBusca: de("sugestoesBusca", (v) => typeof v === "boolean"),
     arquivarHoras: de("arquivarHoras", (v) => (ARQUIVAR as readonly unknown[]).includes(v)),
+    gestosMouse: de("gestosMouse", (v) => typeof v === "boolean"),
   };
 }

@@ -8,6 +8,7 @@ mod bloqueio;
 mod downloads;
 mod escuro;
 mod fachada;
+mod gestos;
 mod foto;
 mod pressao;
 mod extensoes;
@@ -523,6 +524,7 @@ fn criar_aba(app: &AppHandle, janela: &Window, id: &str, url: &str, espaco: &str
         .initialization_script(fachada::SCRIPT) // video do YouTube e chat do site so carregam ao clicar
         .initialization_script(include_str!("abrir-atras.js")) // clique do meio num link: aba atras
         .initialization_script(popups::script()) // clique ou tecla na pagina: o pop-up pode abrir
+        .initialization_script(gestos::script()) // gestos do mouse (botao direito e arrastar)
         // Video com som so depois de um clique (opcao da abertura, como as do Chromium)
         .initialization_script_for_all_frames(if escuro::bloquear_autoplay() { include_str!("som.js") } else { "" })
         .initialization_script(midia::SCRIPT) // controle de midia da barra
@@ -1122,6 +1124,7 @@ fn main() {
             navegacao::recarga_automatica,
             navegacao::recarregar_se_parada,
             navegacao::pode_arquivar,
+            gestos::definir_gestos,
             limpeza::apagar_dados_do_site
         ])
         .setup(move |app| {

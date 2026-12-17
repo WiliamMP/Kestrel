@@ -11,7 +11,7 @@ test("ler: vazio, quebrado ou estranho fica no padrao", () => {
 });
 
 test("ler: valores validos ficam", () => {
-  const c = { busca: "duckduckgo", bloquear: false, dormirMin: 0, restaurar: false, atualizarSozinho: false, confirmarSenha: false, fachadas: false, tema: "escuro", corDoSite: false, perguntarDownload: true, preencherFormularios: false, atalhosBusca: [{ nome: "", palavra: "w", url: "https://pt.wikipedia.org/w/index.php?search=%s" }], teclas: { paleta: [{ vk: 80, ctrl: true, alt: false, shift: true }] }, semBloqueio: ["exemplo.com.br"], limparLinks: false, avisosCookies: false, zoomPadrao: 1.25, sempreTraduzir: ["en", "es"], nuncaTraduzir: ["exemplo.com"], apagarCookies: true, manterCookies: ["mail.google.com"], escurecerSites: true, painelLateral: true, claude: true, bloquearPopups: false, popupsPermitidos: ["filmes.xyz"], bloquearAutoplay: true, protecaoSites: true, sugestoesBusca: false, arquivarHoras: 72 };
+  const c = { busca: "duckduckgo", bloquear: false, dormirMin: 0, restaurar: false, atualizarSozinho: false, confirmarSenha: false, fachadas: false, tema: "escuro", corDoSite: false, perguntarDownload: true, preencherFormularios: false, atalhosBusca: [{ nome: "", palavra: "w", url: "https://pt.wikipedia.org/w/index.php?search=%s" }], teclas: { paleta: [{ vk: 80, ctrl: true, alt: false, shift: true }] }, semBloqueio: ["exemplo.com.br"], limparLinks: false, avisosCookies: false, zoomPadrao: 1.25, sempreTraduzir: ["en", "es"], nuncaTraduzir: ["exemplo.com"], apagarCookies: true, manterCookies: ["mail.google.com"], escurecerSites: true, painelLateral: true, claude: true, bloquearPopups: false, popupsPermitidos: ["filmes.xyz"], bloquearAutoplay: true, protecaoSites: true, sugestoesBusca: false, arquivarHoras: 72, gestosMouse: true };
   assert.deepEqual(ler(JSON.stringify(c)), c);
   // Zoom fora da lista e idioma estranho caem fora
   const r = ler('{"zoomPadrao":1.3,"sempreTraduzir":["en","EN","en-US",3,"en"],"manterCookies":["a b","x.com"]}');
@@ -30,6 +30,7 @@ test("ler: pop-ups bloqueados e sugestoes do buscador comecam ligados; video com
   assert.equal(c.protecaoSites, false);
   assert.deepEqual(c.popupsPermitidos, []);
   assert.equal(c.arquivarHoras, 0, "arquivar abas paradas comeca desligado");
+  assert.equal(c.gestosMouse, false, "gestos do mouse comecam desligados");
   assert.equal(ler('{"arquivarHoras":5}').arquivarHoras, 0);
   assert.deepEqual(ARQUIVAR.filter((h) => h).map(nomeDoPrazo), ["12 horas", "1 dia", "3 dias", "1 semana", "30 dias"]);
 });

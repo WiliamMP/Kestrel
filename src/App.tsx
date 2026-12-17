@@ -780,6 +780,8 @@ export default function App() {
   // QR code do endereco (qr.rs), gerado quando o painel do site pede
   const [qr, setQr] = useState<{ url: string; svg: string } | null>(null);
   useEffect(() => void invoke("definir_tema", { tema: config.tema }), [config.tema]);
+  // Gestos do mouse: vale para todas as abas, de todas as janelas (gestos.rs)
+  useEffect(() => void invoke("definir_gestos", { ligado: config.gestosMouse }).catch(() => {}), [config.gestosMouse]);
   // Escurecer os sites, video com som e sites perigosos: o Rust guarda para a proxima abertura
   // e diz se ainda falta reabrir
   useEffect(() => {
