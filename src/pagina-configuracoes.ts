@@ -140,6 +140,10 @@ const bloquear = $<HTMLInputElement>("bloquear");
 const confirmarSenha = $<HTMLInputElement>("confirmar-senha");
 const fachadas = $<HTMLInputElement>("fachadas");
 const tema = $<HTMLSelectElement>("tema");
+const escuroDesde = $<HTMLSelectElement>("escuro-desde");
+const claroDesde = $<HTMLSelectElement>("claro-desde");
+/** As duas horas do tema "Pelo horario" so aparecem com ele escolhido */
+const itensHorario = [...document.querySelectorAll<HTMLLIElement>("li.tema-horario")];
 const corDoSite = $<HTMLInputElement>("cor-do-site");
 const atualizar = $<HTMLInputElement>("atualizar");
 const restaurar = [...document.querySelectorAll<HTMLInputElement>("input[name=restaurar]")];
@@ -166,6 +170,10 @@ const IDIOMA = T.idiomaAlvo(navigator.language);
 
 for (const [id, b] of Object.entries(BUSCAS)) busca.add(new Option(b.nome, id));
 for (const [id, nome] of Object.entries(C.TEMAS)) tema.add(new Option(nome, id));
+for (const h of C.HORARIOS) {
+  escuroDesde.add(new Option(h, h));
+  claroDesde.add(new Option(h, h));
+}
 for (const m of C.DORMIR) dormir.add(new Option(m === 0 ? "Nunca" : m < 60 ? `${m} minutos` : "1 hora", String(m)));
 for (const h of C.ARQUIVAR) arquivar.add(new Option(h === 0 ? "Nunca" : C.nomeDoPrazo(h), String(h)));
 for (const z of C.ZOOMS_PADRAO) zoomPadrao.add(new Option(`${Math.round(z * 100)}%`, String(z)));
@@ -179,6 +187,9 @@ function mostrar() {
   confirmarSenha.checked = c.confirmarSenha;
   fachadas.checked = c.fachadas;
   tema.value = c.tema;
+  escuroDesde.value = c.escuroDesde;
+  claroDesde.value = c.claroDesde;
+  for (const li of itensHorario) li.hidden = c.tema !== "horario";
   corDoSite.checked = c.corDoSite;
   atualizar.checked = c.atualizarSozinho;
   for (const r of restaurar) r.checked = r.value === (c.restaurar ? "1" : "0");
@@ -243,7 +254,9 @@ arquivar.onchange = () => gravar({ arquivarHoras: Number(arquivar.value) as C.Co
 bloquear.onchange = () => gravar({ bloquear: bloquear.checked });
 confirmarSenha.onchange = () => gravar({ confirmarSenha: confirmarSenha.checked });
 fachadas.onchange = () => gravar({ fachadas: fachadas.checked });
-tema.onchange = () => gravar({ tema: tema.value as C.Tema });
+tema.onchange = () => gravarEMostrar({ tema: tema.value as C.Tema });
+escuroDesde.onchange = () => gravar({ escuroDesde: escuroDesde.value });
+claroDesde.onchange = () => gravar({ claroDesde: claroDesde.value });
 corDoSite.onchange = () => gravar({ corDoSite: corDoSite.checked });
 atualizar.onchange = () => gravar({ atualizarSozinho: atualizar.checked });
 for (const r of restaurar) r.onchange = () => gravar({ restaurar: r.value === "1" });

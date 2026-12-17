@@ -92,12 +92,20 @@
         <svg class="icone-secao" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" /><path d="M8 2.4v11.2A5.6 5.6 0 0 0 8 2.4z" fill="currentColor" /></svg>
         <h1>Aparência</h1>
 
-        <div class="bloco" data-busca="modo escuro claro noturno dark escurecer forcar barra de rolagem scroll scrollbar rolar">
+        <div class="bloco" data-busca="modo escuro claro noturno dark escurecer forcar barra de rolagem scroll scrollbar rolar horario noite dia automatico">
           <h2>Cores</h2>
           <ul class="grupo">
             <li class="item">
               <label for="tema">Tema<small>Vale para a barra, as páginas do Kestrel e os sites que têm versão clara e escura</small></label>
               <select id="tema"></select>
+            </li>
+            <li class="item tema-horario" hidden>
+              <label for="escuro-desde">Escuro a partir de<small>Troca sozinho, sem reabrir o Kestrel</small></label>
+              <select id="escuro-desde"></select>
+            </li>
+            <li class="item tema-horario" hidden>
+              <label for="claro-desde">Claro a partir de</label>
+              <select id="claro-desde"></select>
             </li>
             <li class="item">
               <label for="cor-do-site">Barra com a cor do site<small>A barra pega a cor do topo da página aberta. Desligado, fica sempre na cor do tema.</small></label>

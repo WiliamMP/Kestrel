@@ -783,7 +783,21 @@ export default function App() {
   }, []);
   // QR code do endereco (qr.rs), gerado quando o painel do site pede
   const [qr, setQr] = useState<{ url: string; svg: string } | null>(null);
-  useEffect(() => void invoke("definir_tema", { tema: config.tema }), [config.tema]);
+  // "Pelo horario": confere a hora a cada 30 s e quando a janela ganha o foco (o PC pode ter
+  // dormido); o Rust so troca quando muda
+  const [temaAgora, setTemaAgora] = useState(() => C.temaDaHora(config, new Date()));
+  useEffect(() => {
+    const ver = () => setTemaAgora(C.temaDaHora(config, new Date()));
+    ver();
+    if (config.tema !== "horario") return;
+    const relogio = setInterval(ver, 30_000);
+    window.addEventListener("focus", ver);
+    return () => {
+      clearInterval(relogio);
+      window.removeEventListener("focus", ver);
+    };
+  }, [config.tema, config.escuroDesde, config.claroDesde]);
+  useEffect(() => void invoke("definir_tema", { tema: temaAgora }), [temaAgora]);
   // Gestos do mouse: vale para todas as abas, de todas as janelas (gestos.rs)
   useEffect(() => void invoke("definir_gestos", { ligado: config.gestosMouse }).catch(() => {}), [config.gestosMouse]);
   // Escurecer os sites, rolagem fina, video com som e sites perigosos: o Rust guarda para a

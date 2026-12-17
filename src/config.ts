@@ -20,8 +20,20 @@ export function nomeDoPrazo(horas: number): string {
   return `${horas} horas`;
 }
 /** Tema da barra, das paginas do app e o que os sites recebem (prefers-color-scheme) */
-export const TEMAS = { sistema: "Do Windows", claro: "Claro", escuro: "Escuro" } as const;
+export const TEMAS = { sistema: "Do Windows", claro: "Claro", escuro: "Escuro", horario: "Pelo horário" } as const;
 export type Tema = keyof typeof TEMAS;
+/** Horas do tema "Pelo horario", de meia em meia hora ("00:00" a "23:30") */
+export const HORARIOS = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+const minutos = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3));
+/** O tema que vale agora: "Pelo horario" vira escuro de escuroDesde ate claroDesde (passando
+ *  da meia-noite ou nao) e claro no resto; os outros passam iguais. Horas iguais: escuro. */
+export function temaDaHora(c: Pick<Config, "tema" | "escuroDesde" | "claroDesde">, agora: Date): Exclude<Tema, "horario"> {
+  if (c.tema !== "horario") return c.tema;
+  const m = agora.getHours() * 60 + agora.getMinutes();
+  const [e, l] = [minutos(c.escuroDesde), minutos(c.claroDesde)];
+  const escuro = e < l ? m >= e && m < l : m >= e || m < l;
+  return escuro ? "escuro" : "claro";
+}
 /** Zoom padrao dos sites (Configuracoes > Aparencia); os niveis sao os do Ctrl + e Ctrl - */
 export const ZOOMS_PADRAO = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const;
 
@@ -39,6 +51,9 @@ export type Config = {
   /** Video do YouTube embutido e chat de atendimento so carregam ao clicar (fachada.rs) */
   fachadas: boolean;
   tema: Tema;
+  /** Tema "Pelo horario": a partir de quando fica escuro e a partir de quando volta ao claro */
+  escuroDesde: string;
+  claroDesde: string;
   /** A barra pega a cor do topo da pagina aberta (cor.js) */
   corDoSite: boolean;
   /** Cada download abre o "Salvar como" do Windows (downloads.rs) */
@@ -117,7 +132,7 @@ function lerAtalhos(v: unknown): AtalhoBusca[] {
   return ok;
 }
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, rolagemFina: true, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true, arquivarHoras: 0, gestosMouse: false, botoesBarra: [] };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", escuroDesde: "19:00", claroDesde: "07:00", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, rolagemFina: true, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true, arquivarHoras: 0, gestosMouse: false, botoesBarra: [] };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -138,6 +153,8 @@ export function ler(json: string | null): Config {
     confirmarSenha: de("confirmarSenha", (v) => typeof v === "boolean"),
     fachadas: de("fachadas", (v) => typeof v === "boolean"),
     tema: de("tema", (v) => typeof v === "string" && Object.hasOwn(TEMAS, v)),
+    escuroDesde: de("escuroDesde", (v) => HORARIOS.includes(v as string)),
+    claroDesde: de("claroDesde", (v) => HORARIOS.includes(v as string)),
     corDoSite: de("corDoSite", (v) => typeof v === "boolean"),
     perguntarDownload: de("perguntarDownload", (v) => typeof v === "boolean"),
     preencherFormularios: de("preencherFormularios", (v) => typeof v === "boolean"),
