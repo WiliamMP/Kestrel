@@ -1121,6 +1121,7 @@ fn main() {
             navegacao::ir_no_historico,
             navegacao::recarga_automatica,
             navegacao::recarregar_se_parada,
+            navegacao::pode_arquivar,
             limpeza::apagar_dados_do_site
         ])
         .setup(move |app| {

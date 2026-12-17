@@ -133,6 +133,7 @@ window.addEventListener("hashchange", irParaEndereco);
 new MutationObserver(() => normalizar(procurar.value) && filtrar()).observe(document.querySelector("main")!, { childList: true, subtree: true });
 const busca = $<HTMLSelectElement>("busca");
 const dormir = $<HTMLSelectElement>("dormir");
+const arquivar = $<HTMLSelectElement>("arquivar");
 const lateral = $<HTMLInputElement>("lateral");
 const bloquear = $<HTMLInputElement>("bloquear");
 const confirmarSenha = $<HTMLInputElement>("confirmar-senha");
@@ -163,12 +164,14 @@ const IDIOMA = T.idiomaAlvo(navigator.language);
 for (const [id, b] of Object.entries(BUSCAS)) busca.add(new Option(b.nome, id));
 for (const [id, nome] of Object.entries(C.TEMAS)) tema.add(new Option(nome, id));
 for (const m of C.DORMIR) dormir.add(new Option(m === 0 ? "Nunca" : m < 60 ? `${m} minutos` : "1 hora", String(m)));
+for (const h of C.ARQUIVAR) arquivar.add(new Option(h === 0 ? "Nunca" : C.nomeDoPrazo(h), String(h)));
 for (const z of C.ZOOMS_PADRAO) zoomPadrao.add(new Option(`${Math.round(z * 100)}%`, String(z)));
 
 function mostrar() {
   const c = C.ler(localStorage.getItem(C.CHAVE));
   busca.value = c.busca;
   dormir.value = String(c.dormirMin);
+  arquivar.value = String(c.arquivarHoras);
   bloquear.checked = c.bloquear;
   confirmarSenha.checked = c.confirmarSenha;
   fachadas.checked = c.fachadas;
@@ -208,6 +211,7 @@ function gravar(mudanca: Partial<C.Config>) {
 
 busca.onchange = () => gravar({ busca: busca.value as Busca });
 dormir.onchange = () => gravar({ dormirMin: Number(dormir.value) as C.Config["dormirMin"] });
+arquivar.onchange = () => gravar({ arquivarHoras: Number(arquivar.value) as C.Config["arquivarHoras"] });
 bloquear.onchange = () => gravar({ bloquear: bloquear.checked });
 confirmarSenha.onchange = () => gravar({ confirmarSenha: confirmarSenha.checked });
 fachadas.onchange = () => gravar({ fachadas: fachadas.checked });

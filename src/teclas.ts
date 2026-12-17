@@ -58,6 +58,7 @@ export const ACOES_TECLADO: AcaoTeclado[] = [
   { acao: "buscar-abas", titulo: "Pesquisar abas", grupo: ABAS, padrao: [t("Ctrl+Shift+A")] },
   { acao: "duplicar-aba", titulo: "Duplicar aba", grupo: ABAS, padrao: [] },
   { acao: "fechar-repetidas", titulo: "Fechar abas repetidas", grupo: ABAS, padrao: [] },
+  { acao: "abas-arquivadas", titulo: "Abas arquivadas", grupo: ABAS, padrao: [] },
   { acao: "fixar-aba", titulo: "Fixar ou desafixar aba", grupo: ABAS, padrao: [] },
   { acao: "silenciar-aba", titulo: "Silenciar ou ativar o som da aba", grupo: ABAS, padrao: [] },
   { acao: "dividir", titulo: "Dividir a tela", grupo: ABAS, padrao: [] },

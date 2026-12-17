@@ -1248,7 +1248,8 @@ button.selo:hover {
 :root.escuro .claude-aba {
   color: #f0a07e;
 }
-.texto-menu-claude {
+.texto-menu-claude,
+.texto-menu-arquivadas {
   margin: 4px 10px 6px;
   color: var(--texto-2, var(--texto));
   font-size: 12px;

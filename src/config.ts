@@ -10,6 +10,14 @@ export const PEDIDO_SENHAS = "senhas-abrir";
 export const PEDIDO_ENDERECOS = "enderecos-abrir";
 /** Minutos ate a aba fora de vista dormir; 0 = nunca */
 export const DORMIR = [5, 15, 30, 60, 0] as const;
+/** Horas sem uso ate a aba ir para as arquivadas (arquivadas.ts); 0 = nunca */
+export const ARQUIVAR = [0, 12, 24, 72, 168, 720] as const;
+/** "12 horas", "1 dia", "1 semana"... (Configuracoes e menu das arquivadas) */
+export function nomeDoPrazo(horas: number): string {
+  if (horas === 168) return "1 semana";
+  if (horas % 24 === 0) return horas === 24 ? "1 dia" : `${horas / 24} dias`;
+  return `${horas} horas`;
+}
 /** Tema da barra, das paginas do app e o que os sites recebem (prefers-color-scheme) */
 export const TEMAS = { sistema: "Do Windows", claro: "Claro", escuro: "Escuro" } as const;
 export type Tema = keyof typeof TEMAS;
@@ -72,6 +80,8 @@ export type Config = {
   protecaoSites: boolean;
   /** O buscador completa o que se digita na barra de endereco (sugestoes.rs) */
   sugestoesBusca: boolean;
+  /** Aba sem uso por estas horas fecha e vai para as arquivadas (arquivadas.ts); 0 = nunca */
+  arquivarHoras: (typeof ARQUIVAR)[number];
 };
 
 /** A barra grava "1" quando o que vale ao reabrir (escurecer os sites, video com som, sites
@@ -100,7 +110,7 @@ function lerAtalhos(v: unknown): AtalhoBusca[] {
   return ok;
 }
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true, arquivarHoras: 0 };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -142,5 +152,6 @@ export function ler(json: string | null): Config {
     bloquearAutoplay: de("bloquearAutoplay", (v) => typeof v === "boolean"),
     protecaoSites: de("protecaoSites", (v) => typeof v === "boolean"),
     sugestoesBusca: de("sugestoesBusca", (v) => typeof v === "boolean"),
+    arquivarHoras: de("arquivarHoras", (v) => (ARQUIVAR as readonly unknown[]).includes(v)),
   };
 }

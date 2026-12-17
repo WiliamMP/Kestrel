@@ -108,10 +108,14 @@ impl Sites {
     }
 }
 
-/// Site da pagina com regra na lista (o YouTube sempre)
+/// Site da pagina com regra na lista (o YouTube sempre). As paginas do Kestrel nunca: ficam
+/// em tauri.localhost, e a lista tem regra para "localhost".
 pub fn com_regra(url: &str) -> bool {
     if do_youtube(url) {
         return true;
+    }
+    if crate::pagina_do_app(url) {
+        return false;
     }
     let Ok(u) = tauri::Url::parse(url) else { return false };
     if !matches!(u.scheme(), "http" | "https") {
@@ -243,14 +247,22 @@ pub fn navegando(core: &ICoreWebView2, registro: &Arc<Mutex<Registro>>, url: &st
 /// novo quando ele estiver registrado (registrar leva dezenas de ms e um site rapido chegaria antes)
 pub fn aba_nova(core: &ICoreWebView2, registro: &Arc<Mutex<Registro>>, url: &str, ligado: bool) {
     let (c, u) = (core.clone(), url.to_string());
-    // location.replace: a carga parada nao vira uma entrada a mais no Voltar
     let depois: Box<dyn FnOnce()> = Box::new(move || unsafe {
-        let js = format!("location.replace({})", serde_json::to_string(&u).unwrap_or_default());
-        let _ = c.ExecuteScript(&HSTRING::from(js), &ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(()))));
+        let _ = c.ExecuteScript(&HSTRING::from(carregar_de_novo(&u)), &ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(()))));
     });
     if registrar(core, registro, url, ligado, Some(depois)) {
         let _ = unsafe { core.Stop() };
     }
+}
+
+/// Carrega de novo a pagina parada para registrar: location.replace (a carga parada nao vira
+/// uma entrada a mais no Voltar). Se a pagina ja tinha chegado, recarrega: ir para o mesmo
+/// endereco com # seria so um pulo dentro dela, que deixava a pagina parada pela metade (em branco).
+fn carregar_de_novo(url: &str) -> String {
+    format!(
+        "(u => location.href.split('#')[0] === u.split('#')[0] ? location.reload() : location.replace(u))({})",
+        serde_json::to_string(url).unwrap_or_default()
+    )
 }
 
 /// Devolve se comecou um registro (e entao `depois` roda quando ele termina, deu certo ou nao)
@@ -314,6 +326,24 @@ mod testes {
         assert!(!do_youtube("https://youtube.com.example.org/"));
         assert!(!do_youtube("https://example.org/?u=youtube.com"));
         assert!(!do_youtube("about:blank"));
+    }
+
+    #[test]
+    fn paginas_do_kestrel_sem_scriptlets() {
+        let js = "const scriptletHostnames = /* 2 */ [\"localhost\",\"g.pl\"];\n";
+        *COM_REGRA.write().unwrap() = sites_do_arquivo(js).map(Arc::new);
+        assert!(com_regra("https://g.pl/"));
+        assert!(com_regra("http://localhost:8080/"), "site do proprio computador segue a lista");
+        assert!(!com_regra("http://tauri.localhost/configuracoes.html#secao-limpar"));
+        assert!(!com_regra("http://tauri.localhost/novaaba.html"));
+    }
+
+    #[test]
+    fn carregar_de_novo_sem_pulo_no_mesmo_endereco() {
+        let js = carregar_de_novo("https://g.pl/a?b=1#c");
+        assert!(js.contains("location.reload()") && js.contains("location.replace(u)"));
+        assert!(js.ends_with(r#"("https://g.pl/a?b=1#c")"#));
+        assert!(carregar_de_novo("https://g.pl/\"');x").ends_with(r#"("https://g.pl/\"');x")"#), "endereco vai como texto JSON");
     }
 
     #[test]

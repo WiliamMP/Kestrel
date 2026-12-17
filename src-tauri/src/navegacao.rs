@@ -4,6 +4,9 @@
 //! O WebView2 nao lista o historico da aba; o DevTools da aba lista (Page.getNavigationHistory)
 //! e vai direto para uma entrada (Page.navigateToHistoryEntry).
 //!
+//! Arquivar aba parada: a barra escolhe as abas (arquivadas.ts) e pergunta aqui se a pagina tem
+//! algo escrito.
+//!
 //! Recarregar a cada: o relogio fica na barra (a aba muda de janela junto com ele); aqui fica a
 //! lista das abas que recarregam, que nao dormem nem fecham para liberar memoria, e a recarga em
 //! si, que pula a vez quando a pessoa esta escrevendo na pagina.
@@ -78,6 +81,26 @@ pub async fn recarregar_se_parada(app: AppHandle, id: String) -> Result<&'static
     }
     w.reload().map_err(|e| e.to_string())?;
     Ok("recarregou")
+}
+
+/// A aba parada pode ir para as arquivadas (arquivadas.ts) sem perder nada? Nao com algo
+/// escrito na pagina, tocando ou recarregando sozinha. Sem pagina (restaurada e nao aberta,
+/// memoria liberada): pode.
+#[tauri::command]
+pub async fn pode_arquivar(app: AppHandle, id: String) -> Result<bool, String> {
+    if !id.starts_with("aba-") {
+        return Err("id de aba invalido".into());
+    }
+    if recarrega(&id) || crate::midia::tocando(&id) {
+        return Ok(false);
+    }
+    let Some(w) = app.get_webview(&id) else { return Ok(true) };
+    let params = json!({ "expression": ESCREVENDO_JS, "returnByValue": true }).to_string();
+    match nativo::devtools(&w, "Runtime.evaluate", params, Duration::from_secs(2)).await {
+        Ok(r) => Ok(!disse_sim(&r)),
+        // Dormindo ou sem resposta: vale o que a foto viu (foto.js marca quando a pessoa digita)
+        Err(_) => Ok(crate::foto::pode_fechar(&app, &id) != Some(false)),
+    }
 }
 
 #[derive(Serialize, Debug, PartialEq)]

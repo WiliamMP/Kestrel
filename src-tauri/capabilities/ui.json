@@ -71,6 +71,7 @@
     "allow-ir-no-historico",
     "allow-recarga-automatica",
     "allow-recarregar-se-parada",
+    "allow-pode-arquivar",
     "allow-apagar-dados-do-site",
     "allow-janela-anonima",
     "allow-cancelar-download",

@@ -11,7 +11,7 @@ const favs = [{ url: "https://github.com/exemplo/meu-app", titulo: "meu-app", pa
 const hist = [{ url: "https://github.com/exemplo/meu-app", titulo: "meu-app", visitas: 3, ultima: 0 }];
 
 test("vazio: abas abertas e acoes, sem linha de busca", () => {
-  const r = montarPaleta("", abas, favs, hist, 0, 50);
+  const r = montarPaleta("", abas, favs, hist, 0, 100);
   assert.deepEqual(r.map((i) => i.tipo), ["aba", "aba", ...ACOES.map(() => "acao")]);
 });
 

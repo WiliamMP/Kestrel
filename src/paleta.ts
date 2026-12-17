@@ -23,6 +23,7 @@ export const ACOES = [
   { alvo: "silenciar-aba", titulo: "Silenciar ou ativar o som da aba", detalhe: "Também no alto-falante da aba tocando som" },
   { alvo: "duplicar-aba", titulo: "Duplicar aba", detalhe: "A mesma página numa aba nova, logo depois" },
   { alvo: "fechar-repetidas", titulo: "Fechar abas repetidas", detalhe: "Fica uma aba de cada endereço no espaço" },
+  { alvo: "abas-arquivadas", titulo: "Abas arquivadas", detalhe: "As abas que fecharam sozinhas por ficarem sem uso" },
   { alvo: "midia-alternar", titulo: "Tocar ou pausar a mídia", detalhe: "A música ou o vídeo de qualquer aba (também no botão da nota, na barra)" },
   { alvo: "limpar-dados", titulo: "Limpar dados de navegação", detalhe: "" },
   { alvo: "aba-anonima", titulo: "Nova aba anônima", detalhe: "Não guarda histórico, cookies nem senhas" },

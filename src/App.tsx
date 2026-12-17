@@ -10,6 +10,7 @@ import * as P from "./padrao.ts";
 import * as L from "./limpeza.ts";
 import * as Le from "./leitura.ts";
 import * as Ld from "./ler-depois.ts";
+import * as Ar from "./arquivadas.ts";
 import * as Pl from "./painel-lateral.ts";
 import * as Ap from "./aplicativos.ts";
 import * as Cl from "./claude.ts";
@@ -85,6 +86,8 @@ type Aba = {
   popups?: string[];
   /** "Recarregar a cada" (menu da aba): segundos; vale ate fechar a aba (nao vai para a sessao) */
   recarregarCada?: number;
+  /** Quando a pessoa usou a aba pela ultima vez (ms): abriu, ativou ou saiu dela (arquivadas.ts) */
+  usada?: number;
 };
 type MudancaAba = Partial<Aba> & { id: string };
 type Extensao = X.Extensao;
@@ -92,8 +95,8 @@ type Atalho = { acao: string; id: string };
 type Divisao = D.Divisao;
 type Memoria = { totalMb: number; navegadorMb: number; abas: Record<string, number> };
 type Sessao = {
-  /** f: 1 = fixada */
-  abas: { url: string; titulo: string; favicon?: string; g?: number; e?: string; f?: 1 }[];
+  /** f: 1 = fixada; u: quando foi usada (ms) */
+  abas: { url: string; titulo: string; favicon?: string; g?: number; e?: string; f?: 1; u?: number }[];
   ativa: number;
   divisao?: D.DivisaoSalva;
   grupos?: G.GrupoSalvo[];
@@ -121,6 +124,8 @@ type Menu = {
   salvos?: boolean;
   /** Lista de leitura (menu de tres pontos) */
   paraLer?: boolean;
+  /** Abas arquivadas por ficarem sem uso (menu de tres pontos) */
+  arquivadas?: boolean;
   /** Recado curto (some sozinho): "Na lista de leitura" */
   recado?: string;
   /** Aviso curto que some sozinho, sem nada para clicar ("Dados do site apagados") */
@@ -341,6 +346,7 @@ function novaAba(url: string, extra: Partial<Aba> = {}): Aba {
     dormindo: false,
     criada: true,
     espaco: E.PADRAO.id,
+    usada: Date.now(),
     ...extra,
   };
 }
@@ -576,6 +582,8 @@ export default function App() {
   const [pedidoApp, setPedidoApp] = useState<PedidoApp | null>(null);
   // Claude no Kestrel (claude.rs): o estado vem do Rust; esta janela pode ser a do Claude
   const [claude, setClaude] = useState<Cl.EstadoClaude | null>(null);
+  const claudeAtual = useRef(claude);
+  claudeAtual.current = claude;
   const [janelaClaude, setJanelaClaude] = useState(false);
   /** O Claude acabou de mexer numa aba desta janela: o selo pisca */
   const [claudeAgindo, setClaudeAgindo] = useState(false);
@@ -665,6 +673,8 @@ export default function App() {
   const [infoPainel, setInfoPainel] = useState<Record<string, { titulo?: string; favicon?: string }>>({});
   /** Lista de leitura ("Ler depois"); a janela anonima nao usa */
   const [paraLer, setParaLer] = useState(() => (ANONIMA ? [] : Ld.ler(localStorage.getItem(Ld.CHAVE))));
+  /** Abas arquivadas por ficarem sem uso (arquivadas.ts); a janela anonima nao usa */
+  const [arquivadas, setArquivadas] = useState(() => (ANONIMA ? [] : Ar.ler(localStorage.getItem(Ar.CHAVE))));
   /** Abas abertas pela lista: entram no modo leitura quando a pagina mostra que tem artigo */
   const lerAoAbrir = useRef(new Map<string, { url: string; quando: number }>());
   // Grupo sem aba (fechou ou tirou a ultima) some; nao apaga do estado para nao brigar com a restauracao
@@ -947,6 +957,11 @@ export default function App() {
     if (id !== estado.current.ativa) {
       anterior.current = estado.current.ativa;
       sequenciaAtras.current = null; // trocou de aba: a proxima aberta atras vai logo depois da nova
+      // A que sai e a que entra foram usadas agora (arquivadas.ts)
+      const agora = Date.now();
+      const usou = (a: Aba) => (a.id === id || a.id === anterior.current ? { ...a, usada: agora } : a);
+      estado.current.abas = estado.current.abas.map(usou);
+      setAbas((lista) => lista.map(usou));
     }
     estado.current.ativa = id;
     setAtiva(id);
@@ -1173,6 +1188,7 @@ export default function App() {
           grupo: typeof s.g === "number" && s.f !== 1 ? grupos[s.g]?.id : undefined,
           fixada: s.f === 1 || undefined,
           espaco: E.doEspaco(estado.current.espacos, s.e),
+          ...(typeof s.u === "number" && Number.isFinite(s.u) ? { usada: s.u } : {}),
         }),
       ),
     );
@@ -1441,6 +1457,10 @@ export default function App() {
         return r && setMenu({ x: r.right - 240, y: r.bottom, fechadas: true });
       }
       case "painel-lateral": return !ANONIMA && gravarConfig({ painelLateral: !config.painelLateral });
+      case "abas-arquivadas": {
+        const r = botaoMenu.current?.getBoundingClientRect();
+        return !ANONIMA && r && setMenu({ x: r.right - 240, y: r.bottom, arquivadas: true });
+      }
       case "lista-leitura": {
         const r = botaoMenu.current?.getBoundingClientRect();
         return !ANONIMA && r && setMenu({ x: r.right - 240, y: r.bottom, paraLer: true });
@@ -1655,6 +1675,50 @@ export default function App() {
     localStorage.setItem(Ld.CHAVE, JSON.stringify(l));
     setParaLer(l);
   };
+
+  /** Muda as abas arquivadas a partir do gravado (outra janela pode ter mudado) */
+  const gravarArquivadas = (mudar: (l: Ar.Arquivada[]) => Ar.Arquivada[]) => {
+    const l = mudar(Ar.ler(localStorage.getItem(Ar.CHAVE)));
+    localStorage.setItem(Ar.CHAVE, JSON.stringify(l));
+    setArquivadas(l);
+  };
+
+  /** Fecha as abas sem uso ha `limiteMs` e guarda nas arquivadas. Fica a aba com algo digitado,
+   *  com som ou recarregando sozinha (o Rust confere na pagina) e a compartilhada com o Claude. */
+  async function arquivarParadas(limiteMs: number) {
+    const { abas, ativa, divisao } = estado.current;
+    const naTela = [ativa, ...(divisao ? [divisao.esquerda, divisao.direita] : []), ...(claudeAtual.current?.compartilhadas ?? [])];
+    const vao: Aba[] = [];
+    for (const id of Ar.paradas(abas, naTela, limiteMs, Date.now())) {
+      const a = estado.current.abas.find((x) => x.id === id);
+      if (!a || id === estado.current.ativa) continue;
+      if (a.criada && !(await invoke<boolean>("pode_arquivar", { id }).catch(() => false))) continue;
+      vao.push(a);
+    }
+    if (!vao.length) return;
+    const agora = Date.now();
+    gravarArquivadas((l) =>
+      Ar.arquivar(
+        l,
+        vao.map((a) => ({ url: a.url, titulo: a.titulo, favicon: a.favicon, espaco: a.espaco === E.PADRAO.id ? undefined : a.espaco, quando: agora })),
+      ),
+    );
+    for (const a of vao) if (a.id !== estado.current.ativa) await fechar(a.id, false);
+  }
+
+  // Testes no desenvolvimento: arquivar com um prazo curto, sem esperar horas
+  if (import.meta.env.DEV) (window as unknown as { kestrelArquivar?: typeof arquivarParadas }).kestrelArquivar = arquivarParadas;
+
+  /** Aba arquivada volta numa aba nova, na frente, no espaco de onde saiu, e sai da lista */
+  async function abrirArquivada(x: Ar.Arquivada) {
+    setMenu(null);
+    gravarArquivadas((l) => Ar.tirar(l, x.url));
+    const aba = novaAba(x.url, { titulo: x.titulo || H.urlCurta(x.url), favicon: x.favicon, espaco: E.doEspaco(estado.current.espacos, x.espaco) });
+    estado.current.abas = G.juntar([...estado.current.abas, aba]);
+    setAbas((lista) => G.juntar([...lista, aba]));
+    await invoke("nova_aba", { id: aba.id, url: x.url, espaco: aba.espaco, anonima: false });
+    await ativar(aba.id, true);
+  }
 
   /** "Ler depois": poe na lista e avisa embaixo do botao de menu */
   function lerDepois(url: string, titulo: string) {
@@ -1964,6 +2028,7 @@ export default function App() {
       else if (e.key === G.CHAVE_SALVOS && !ANONIMA) setSalvos(G.lerSalvos(e.newValue));
       else if (e.key === Pl.CHAVE && !ANONIMA) setSitesPainel(Pl.ler(e.newValue));
       else if (e.key === Ld.CHAVE && !ANONIMA) setParaLer(Ld.ler(e.newValue));
+      else if (e.key === Ar.CHAVE && !ANONIMA) setArquivadas(Ar.ler(e.newValue));
       // Lista de downloads limpa noutra janela (as outras recebem os mesmos downloads)
       else if (e.key === B.CHAVE && !ANONIMA) {
         const ficam = new Set(B.ler(e.newValue).map((d) => d.id));
@@ -2138,6 +2203,7 @@ export default function App() {
       g: gruposDaSessao.indices[i],
       e: a.espaco === E.PADRAO.id ? undefined : a.espaco,
       f: a.fixada ? 1 : undefined,
+      u: a.usada,
     })),
     ativa: guardadas.findIndex((a) => a.id === ativa),
     divisao: D.salvar(divisao, guardadas.map((a) => a.id)),
@@ -2149,6 +2215,17 @@ export default function App() {
     if (souDoClaude) localStorage.removeItem(CHAVE_SESSAO);
     else if (guardadas.length && !ANONIMA) localStorage.setItem(CHAVE_SESSAO, sessaoJson);
   }, [sessaoJson, souDoClaude]);
+  // Abas sem uso vao para as arquivadas (arquivadas.ts): 1 minuto depois de abrir e a cada 5
+  useEffect(() => {
+    if (ANONIMA || souDoClaude || !config.arquivarHoras) return;
+    const verificar = () => void arquivarParadas(config.arquivarHoras * 3_600_000).catch((e) => console.warn("arquivar:", e));
+    const logo = setTimeout(verificar, 60_000);
+    const relogio = setInterval(verificar, Ar.VERIFICAR_MS);
+    return () => {
+      clearTimeout(logo);
+      clearInterval(relogio);
+    };
+  }, [config.arquivarHoras, souDoClaude]);
   // A pagina de Configuracoes mostra o estado do Claude (comando para conectar, conectado)
   useEffect(() => {
     if (claude && principal && !ANONIMA) localStorage.setItem(Cl.CHAVE_ESTADO, JSON.stringify(claude));
@@ -3050,6 +3127,7 @@ export default function App() {
         {reabrir && item("Fechadas recentemente", () => setMenu((m) => m && { ...m, principal: false, fechadas: true }), <I.Relogio />, "›")}
         {salvos.length > 0 && item("Grupos salvos", () => setMenu((m) => m && { ...m, principal: false, salvos: true }), <I.Pasta />, "›")}
         {!ANONIMA && item("Lista de leitura", () => setMenu((m) => m && { ...m, principal: false, paraLer: true }), <I.Livro />, <>{Ld.naoLidas(paraLer) || ""} ›</>)}
+        {!ANONIMA && arquivadas.length > 0 && item("Abas arquivadas", () => setMenu((m) => m && { ...m, principal: false, arquivadas: true }), <I.Arquivo />, <>{arquivadas.length} ›</>)}
         {!ANONIMA && item("Nova aba anônima", fecharMenuE(() => executar("aba-anonima")), <I.Mascara />)}
         {item("Nova janela", fecharMenuE(() => executar("nova-janela")), <I.Janela />, dica("nova-janela"))}
         {item("Nova janela anônima", fecharMenuE(() => executar("janela-anonima")), <I.Mascara />, dica("janela-anonima"))}
@@ -3454,6 +3532,46 @@ export default function App() {
           </div>
         ))}
         {!paraLer.length && <p className="vazio-menu">Nada para ler. Use “Ler depois” no menu da aba ou no botão direito de um link.</p>}
+      </>
+    );
+  }
+
+  /** Abas arquivadas por ficarem sem uso: clicar reabre; o X tira da lista */
+  function menuArquivadas(voltar: (() => void) | null) {
+    const dica = (x: Ar.Arquivada) => `${x.titulo}\n${x.url}\nArquivada ${Ar.haQuanto(x.quando, Date.now())}`;
+    return (
+      <>
+        {voltar && item(<>‹ Abas arquivadas</>, voltar)}
+        {voltar && <div className="linha-menu" />}
+        <p className="texto-menu-arquivadas">
+          {config.arquivarHoras
+            ? `Abas sem uso por ${C.nomeDoPrazo(config.arquivarHoras)} fecham e ficam aqui.`
+            : "Arquivar abas sem uso está desligado nas Configurações."}
+        </p>
+        {arquivadas.map((x) => (
+          <div key={x.url} className="linha-salvo" title={dica(x)}>
+            {item(
+              x.titulo || H.urlCurta(x.url),
+              () => abrirArquivada(x),
+              x.favicon ? <img src={x.favicon} alt="" width={16} height={16} onError={(e) => (e.currentTarget.style.visibility = "hidden")} /> : iconeFav(x.url),
+              <button
+                className="tirar-salvo"
+                title="Tirar da lista"
+                aria-label={"Tirar da lista: " + (x.titulo || x.url)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  gravarArquivadas((l) => Ar.tirar(l, x.url));
+                }}
+              >
+                <I.Fechar />
+              </button>,
+            )}
+          </div>
+        ))}
+        {arquivadas.length > 0 && <div className="linha-menu" />}
+        {arquivadas.length > 0 && item("Limpar a lista", () => gravarArquivadas(() => []), <I.Lixeira />)}
+        {!arquivadas.length && <p className="vazio-menu">Nenhuma aba arquivada.</p>}
+        {item("Configurar…", fecharMenuE(() => abrirConfiguracoes("bloco-arquivar")), <I.Engrenagem />)}
       </>
     );
   }
@@ -4593,6 +4711,8 @@ export default function App() {
                                 ? menuSalvos()
                                 : menu.paraLer
                                   ? menuParaLer(menu.principal === false ? () => setMenu((m) => m && { ...m, paraLer: false, principal: true }) : null)
+                                  : menu.arquivadas
+                                    ? menuArquivadas(menu.principal === false ? () => setMenu((m) => m && { ...m, arquivadas: false, principal: true }) : null)
                                   : menu.recado
                                     ? (
                                         <>
