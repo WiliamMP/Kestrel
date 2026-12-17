@@ -35,6 +35,11 @@ html > body {
       0 8px 30px rgba(0, 0, 0, 0.6);
   }
 }
+/* Com a rolagem fina do Kestrel, a barra fica por cima e nao corta o canto (rolagem.ts) */
+html.rolagem-fina > body {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
 html > body.saindo {
   animation: folha-desce 0.16s ease-in forwards;
 }

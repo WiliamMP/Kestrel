@@ -67,6 +67,8 @@ export type Config = {
   manterCookies: string[];
   /** Escurecer os sites sem tema escuro; vale ao reabrir (escuro.rs) */
   escurecerSites: boolean;
+  /** Barra de rolagem fina, por cima da pagina (desligada: a do Windows); vale ao reabrir (escuro.rs) */
+  rolagemFina: boolean;
   /** Coluna de sites na direita da janela (painel lateral; lateral.rs) */
   painelLateral: boolean;
   /** Deixar o Claude (Claude Code, Claude Desktop) usar o Kestrel (claude.rs) */
@@ -115,7 +117,7 @@ function lerAtalhos(v: unknown): AtalhoBusca[] {
   return ok;
 }
 
-export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true, arquivarHoras: 0, gestosMouse: false, botoesBarra: [] };
+export const PADRAO: Config = { busca: "google", bloquear: true, dormirMin: 5, restaurar: true, atualizarSozinho: true, confirmarSenha: true, fachadas: true, tema: "sistema", corDoSite: true, perguntarDownload: false, preencherFormularios: true, atalhosBusca: [], teclas: {}, semBloqueio: [], limparLinks: true, avisosCookies: true, zoomPadrao: 1, sempreTraduzir: [], nuncaTraduzir: [], apagarCookies: false, manterCookies: [], escurecerSites: false, rolagemFina: true, painelLateral: false, claude: false, bloquearPopups: true, popupsPermitidos: [], bloquearAutoplay: false, protecaoSites: false, sugestoesBusca: true, arquivarHoras: 0, gestosMouse: false, botoesBarra: [] };
 
 /** Le o JSON gravado; campo ausente ou estranho fica no padrao */
 export function ler(json: string | null): Config {
@@ -150,6 +152,7 @@ export function ler(json: string | null): Config {
     apagarCookies: de("apagarCookies", (v) => typeof v === "boolean"),
     manterCookies: lerSites(o.manterCookies),
     escurecerSites: de("escurecerSites", (v) => typeof v === "boolean"),
+    rolagemFina: de("rolagemFina", (v) => typeof v === "boolean"),
     painelLateral: de("painelLateral", (v) => typeof v === "boolean"),
     claude: de("claude", (v) => typeof v === "boolean"),
     bloquearPopups: de("bloquearPopups", (v) => typeof v === "boolean"),

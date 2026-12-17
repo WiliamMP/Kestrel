@@ -786,15 +786,16 @@ export default function App() {
   useEffect(() => void invoke("definir_tema", { tema: config.tema }), [config.tema]);
   // Gestos do mouse: vale para todas as abas, de todas as janelas (gestos.rs)
   useEffect(() => void invoke("definir_gestos", { ligado: config.gestosMouse }).catch(() => {}), [config.gestosMouse]);
-  // Escurecer os sites, video com som e sites perigosos: o Rust guarda para a proxima abertura
-  // e diz se ainda falta reabrir
+  // Escurecer os sites, rolagem fina, video com som e sites perigosos: o Rust guarda para a
+  // proxima abertura e diz se ainda falta reabrir
   useEffect(() => {
     if (ANONIMA) return;
-    invoke<boolean>("opcoes_do_navegador", { escurecer: config.escurecerSites, bloquearAutoplay: config.bloquearAutoplay, smartscreen: config.protecaoSites }).then(
+    const opcoes = { escurecer: config.escurecerSites, bloquearAutoplay: config.bloquearAutoplay, smartscreen: config.protecaoSites, rolagemFina: config.rolagemFina };
+    invoke<boolean>("opcoes_do_navegador", opcoes).then(
       (falta) => localStorage.setItem(C.CHAVE_REABRIR, falta ? "1" : "0"),
       (e) => console.warn("opcoes do navegador:", e),
     );
-  }, [config.escurecerSites, config.bloquearAutoplay, config.protecaoSites]);
+  }, [config.escurecerSites, config.bloquearAutoplay, config.protecaoSites, config.rolagemFina]);
   // "Recarregar a cada" (menu da aba): um relogio por aba; o Rust deixa essas abas acordadas.
   // Aba que saiu da lista (fechou ou foi para outra janela, que liga o relogio dela) so perde o
   // relogio daqui: quem tira a aba da lista do Rust e o fechar_aba.

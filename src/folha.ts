@@ -5,6 +5,9 @@
 // As paginas Sincronizacao, Senhas, Enderecos e Gerenciador de tarefas importam este arquivo.
 import { invoke } from "@tauri-apps/api/core";
 import "./folha.css";
+import { marcarRolagem } from "./rolagem.ts";
+
+marcarRolagem();
 
 let fechando = false;
 

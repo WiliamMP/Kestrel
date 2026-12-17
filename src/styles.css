@@ -1602,6 +1602,11 @@ button.selo.loja:hover {
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
+/* Rolagem fina ligada (rolagem.ts): a barra por cima, igual a dos sites */
+:root.rolagem-fina .menu-aba,
+:root.rolagem-fina .lista-paleta {
+  scrollbar-width: auto;
+}
 
 /* Pesquisar abas: campo no topo da coluna aberta; recolhida, so a lupa (abre a paleta de abas) */
 .busca-abas {
