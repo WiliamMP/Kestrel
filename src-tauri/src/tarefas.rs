@@ -3,7 +3,6 @@
 // pagina sao ligados as abas pelo frame principal de cada aba (o mesmo jeito do painel de
 // memoria). Encerrar so vale para processo de pagina ou de extensao: a aba mostra "A pagina
 // parou de funcionar" com o botao de recarregar.
-use crate::escuro::Ambiente;
 use std::{
     collections::{HashMap, HashSet},
     sync::{LazyLock, Mutex},
@@ -11,7 +10,7 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager};
 use webview2_com::{take_pwstr, GetProcessExtendedInfosCompletedHandler, Microsoft::Web::WebView2::Win32::*};
 use windows::{
     core::{Interface, BOOL, PWSTR},
@@ -339,27 +338,10 @@ pub async fn ir_para_tarefa(app: AppHandle, aba: String) -> Result<(), String> {
     janelas::ir_para_aba(app, janela.label().to_string(), aba).await
 }
 
+/// Painel por cima do site (folha.rs), na janela de quem pediu
 #[tauri::command]
-pub async fn abrir_tarefas(app: AppHandle) -> Result<(), String> {
-    if let Some(j) = app.get_webview_window(JANELA) {
-        let _ = j.unminimize();
-        return j.set_focus().map_err(|e| e.to_string());
-    }
-    let claro = janelas::principal(&app).and_then(|j| j.theme().ok()) == Some(tauri::Theme::Light);
-    let mut janela = WebviewWindowBuilder::new(&app, JANELA, WebviewUrl::App("tarefas.html".into()));
-    if let Some(p) = crate::pasta_do_espaco(&app, crate::ESPACO_PADRAO)? {
-        janela = janela.data_directory(p); // so no teste (NAVEGADOR_PERFIL)
-    }
-    janela
-        .ambiente() // igual as abas (mesma pasta do WebView2)
-        .title("Gerenciador de tarefas")
-        .theme(crate::tema_da_janela())
-        .inner_size(640.0, 520.0)
-        .min_inner_size(460.0, 300.0)
-        .background_color(if claro { tauri::webview::Color(245, 245, 247, 255) } else { tauri::webview::Color(28, 28, 30, 255) })
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+pub async fn abrir_tarefas(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    crate::folha::abrir(&app, &webview.window(), JANELA)
 }
 
 #[cfg(test)]

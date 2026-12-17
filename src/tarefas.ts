@@ -28,12 +28,12 @@ export function descrever(t: Tarefa): { etiqueta: string; nome: string; detalhe:
     return { etiqueta: t.abas.length > 1 ? "Abas" : "Aba", nome, detalhe: outras > 0 ? `e mais ${outras} aba${outras > 1 ? "s" : ""}` : "" };
   }
   if (t.tipo === "extensao") return { etiqueta: "Extensão", nome: t.nomes.join(", "), detalhe: "" };
-  // Barra e janelas do proprio Kestrel (Senhas, Sincronizacao, esta)
+  // Barra e paineis do proprio Kestrel (Senhas, Sincronizacao, este; folha.rs)
   if (t.tipo === "app") {
     const janelas = t.nomes.filter((n) => n !== "Barra" && n.trim());
     const barra = t.nomes.includes("Barra");
     if (barra) return { etiqueta: "", nome: "Barra do Kestrel", detalhe: janelas.length ? `e ${janelas.join(", ")}` : "" };
-    return { etiqueta: "Janela", nome: janelas.join(", ") || "Kestrel", detalhe: "" };
+    return { etiqueta: "Painel", nome: janelas.join(", ") || "Kestrel", detalhe: "" };
   }
   if (t.tipo === "navegador") return { etiqueta: "", nome: "Navegador", detalhe: t.padrao ? "" : "outro espaço" };
   if (t.tipo === "segundo-plano") return { etiqueta: "", nome: FIXOS[t.tipo], detalhe: "extensões e sites" };

@@ -13,7 +13,7 @@ test("cada processo com um nome que se entende", () => {
   assert.equal(Tf.descrever({ ...base, tipo: "gpu" }).nome, "Placa de vídeo (GPU)");
   assert.equal(Tf.dica({ ...base, abas: ["a", "b"], nomes: ["Um", ""] }), "Um\nPágina sem título");
   assert.equal(Tf.descrever({ ...base, tipo: "app", abas: [], nomes: ["Barra"] }).nome, "Barra do Kestrel");
-  assert.deepEqual(Tf.descrever({ ...base, tipo: "app", abas: [], nomes: ["Gerenciador de tarefas"] }), { etiqueta: "Janela", nome: "Gerenciador de tarefas", detalhe: "" });
+  assert.deepEqual(Tf.descrever({ ...base, tipo: "app", abas: [], nomes: ["Gerenciador de tarefas"] }), { etiqueta: "Painel", nome: "Gerenciador de tarefas", detalhe: "" });
   assert.equal(Tf.descrever({ ...base, tipo: "app", abas: [], nomes: ["Barra", "Senhas"] }).detalhe, "e Senhas");
 });
 

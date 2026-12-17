@@ -1,6 +1,7 @@
 // Janela Enderecos: lista, adiciona, edita e apaga os enderecos que o Kestrel preenche nos
 // formularios (enderecos.rs). Os textos vieram de sites: so textContent, nunca innerHTML.
 import { invoke } from "@tauri-apps/api/core";
+import "./folha.ts"; // abre por cima do site, com X e Esc
 
 type Endereco = {
   id: string;

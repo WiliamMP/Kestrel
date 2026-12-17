@@ -196,6 +196,29 @@ pub fn trazer_para_frente(webview: &Webview) {
     });
 }
 
+/// Por cima das abas, nessa ordem: o painel lateral, o painel por cima do site (folha.rs), a
+/// barra e o que abre por cima dela (painel de extensao, lista de senhas). Os menus da barra
+/// abrem por cima dos paineis; fora do formato dela (nativo::recortar), o clique chega ao painel.
+pub fn empilhar(janela: &tauri::Window) {
+    let outras: Vec<_> = janela.webviews().into_iter().filter(|w| !w.label().starts_with("aba-")).collect();
+    let nivel = |w: &Webview| {
+        if crate::lateral::eh_lateral(w.label()) {
+            0
+        } else if crate::folha::eh_folha(w.label()) {
+            1
+        } else if janelas::eh_barra(w.label()) {
+            2
+        } else {
+            3
+        }
+    };
+    for n in 0..4 {
+        for w in outras.iter().filter(|w| nivel(w) == n) {
+            trazer_para_frente(w);
+        }
+    }
+}
+
 /// A webview mudou de janela (janelas.rs): o WebView2 recalcula onde esta na tela (listas de
 /// <select>, leitores de tela)
 pub fn avisar_mudanca_de_janela(webview: &Webview) {
@@ -857,15 +880,7 @@ pub fn mostrar(app: &AppHandle, webview: &Webview) {
     crate::foto::apareceu(app, webview.label());
     let _ = webview.show();
     trazer_para_frente(webview);
-    // O painel lateral, a barra e o que abre por cima dela (painel de extensao, lista de senhas)
-    // seguem no topo, nessa ordem: os menus da barra abrem por cima do painel lateral
-    let outras: Vec<_> = webview.window().webviews().into_iter().filter(|w| !w.label().starts_with("aba-")).collect();
-    let nivel = |w: &Webview| if crate::lateral::eh_lateral(w.label()) { 0 } else if janelas::eh_barra(w.label()) { 1 } else { 2 };
-    for n in 0..3 {
-        for w in outras.iter().filter(|w| nivel(w) == n) {
-            trazer_para_frente(w);
-        }
-    }
+    empilhar(&webview.window());
     nivel_memoria(webview, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
     com_core(webview, |c| unsafe {
         if let Ok(c3) = c.cast::<ICoreWebView2_3>() {

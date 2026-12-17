@@ -1,0 +1,87 @@
+/* Painel por cima do site (folha.rs): a webview e transparente e um pouco maior que o cartao,
+   para a sombra. O cartao e o proprio body, encostado embaixo, com os cantos de cima redondos;
+   sobe de baixo ao abrir e desce ao fechar (folha.ts). Por cima do pagina-historico.css e das
+   paginas ("html:root" e "html > body" ganham do "html, body" delas em qualquer ordem). */
+:root {
+  --folha-sombra: 24px; /* a mesma SOMBRA do folha.rs */
+}
+html:root {
+  height: 100%;
+  overflow: hidden;
+  /* Com o html todo transparente, o fundo do body iria para a pagina inteira (e a margem da
+     sombra ficaria pintada): uma imagem transparente no html impede */
+  background: transparent linear-gradient(transparent, transparent);
+}
+html > body {
+  box-sizing: border-box;
+  height: calc(100% - var(--folha-sombra));
+  margin: var(--folha-sombra) var(--folha-sombra) 0;
+  overflow: auto;
+  border-radius: 12px 12px 0 0;
+  scrollbar-width: thin; /* a de setas ficava cortada no canto redondo */
+  scrollbar-color: var(--texto-fraco) transparent;
+  box-shadow:
+    0 0 0 0.5px var(--borda),
+    0 6px 24px rgba(0, 0, 0, 0.22),
+    0 0 2px rgba(0, 0, 0, 0.12);
+  animation: folha-sobe 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-color-scheme: dark) {
+  /* Um pouco mais claro que a pagina escura de baixo (a Nova aba usa o mesmo #1c1c1e) */
+  html > body {
+    --fundo: #242426;
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.12),
+      0 8px 30px rgba(0, 0, 0, 0.6);
+  }
+}
+html > body.saindo {
+  animation: folha-desce 0.16s ease-in forwards;
+}
+@keyframes folha-sobe {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes folha-desce {
+  to {
+    transform: translateY(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html > body,
+  html > body.saindo {
+    animation: none;
+  }
+}
+/* O X fica no canto de cima; o cabecalho das paginas deixa o lugar dele */
+.fechar-folha {
+  position: fixed;
+  top: calc(var(--folha-sombra) + 12px);
+  right: calc(var(--folha-sombra) + 12px);
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--campo);
+  color: var(--texto-fraco);
+  cursor: default;
+}
+.fechar-folha:hover {
+  background: var(--hover);
+  color: var(--texto);
+  box-shadow: 0 0 0 0.5px var(--borda);
+}
+.fechar-folha:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+header,
+.config > h1:first-child,
+.tarefas > h1:first-child {
+  padding-right: 36px;
+}

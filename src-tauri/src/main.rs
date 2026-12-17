@@ -8,6 +8,7 @@ mod bloqueio;
 mod downloads;
 mod escuro;
 mod fachada;
+mod folha;
 mod gestos;
 mod foto;
 mod pressao;
@@ -254,7 +255,7 @@ pub(crate) fn tamanho(janela: &Window) -> LogicalSize<f64> {
 
 /// Area das abas: a janela menos a barra, a coluna de abas e o painel lateral (ou a janela toda
 /// com video em tela cheia).
-fn area_abas(janela: &Window) -> (LogicalPosition<f64>, LogicalSize<f64>) {
+pub(crate) fn area_abas(janela: &Window) -> (LogicalPosition<f64>, LogicalSize<f64>) {
     let tam = tamanho(janela);
     let l = janelas::layout(janela.label());
     let (topo, lateral, direita) = if l.tela_cheia { (0.0, 0.0, 0.0) } else { (l.topo as f64, l.lateral as f64, l.direita as f64) };
@@ -368,6 +369,8 @@ pub fn ajustar_layout(janela: &Window) {
             nativo::recortar(&w, formato);
         } else if lateral::eh_lateral(w.label()) {
             lateral::posicionar(janela.app_handle(), janela, &w);
+        } else if folha::eh_folha(w.label()) {
+            folha::posicionar(janela, &w);
         } else {
             let (pos, tam) = area_da_aba(janela, w.label());
             por_em(&w, pos, tam);
@@ -1125,6 +1128,7 @@ fn main() {
             navegacao::recarregar_se_parada,
             navegacao::pode_arquivar,
             gestos::definir_gestos,
+            folha::fechar_folha,
             limpeza::apagar_dados_do_site
         ])
         .setup(move |app| {

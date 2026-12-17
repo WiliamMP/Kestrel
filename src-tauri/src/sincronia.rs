@@ -7,7 +7,6 @@
 // manda os dela (`sincronizar`) e junta os dos outros (src/sincronia.ts); as senhas ficam aqui
 // (senhas.rs), e o Rust junta. Cada lado guarda quando cada coisa mudou e o que foi apagado: em
 // cada item vale a mudanca mais nova.
-use crate::escuro::Ambiente;
 use std::{
     collections::HashMap,
     hash::{Hash, Hasher},
@@ -28,7 +27,7 @@ use ring::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{janelas, senhas};
 
@@ -635,27 +634,10 @@ pub async fn sincronia_abrir_pasta(app: AppHandle) -> Result<(), String> {
     std::process::Command::new("explorer").arg(&c.pasta).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Painel por cima do site (folha.rs), na janela de quem pediu
 #[tauri::command]
-pub async fn abrir_sincronia(app: AppHandle) -> Result<(), String> {
-    if let Some(j) = app.get_webview_window(JANELA) {
-        let _ = j.unminimize();
-        return j.set_focus().map_err(|e| e.to_string());
-    }
-    let claro = janelas::principal(&app).and_then(|j| j.theme().ok()) == Some(tauri::Theme::Light);
-    let mut janela = WebviewWindowBuilder::new(&app, JANELA, WebviewUrl::App("sincronia.html".into()));
-    if let Some(p) = crate::pasta_do_espaco(&app, crate::ESPACO_PADRAO)? {
-        janela = janela.data_directory(p); // so no teste (NAVEGADOR_PERFIL)
-    }
-    janela
-        .ambiente() // igual as abas (mesma pasta do WebView2)
-        .title("Sincronização")
-        .theme(crate::tema_da_janela())
-        .inner_size(640.0, 680.0)
-        .min_inner_size(480.0, 420.0)
-        .background_color(if claro { tauri::webview::Color(245, 245, 247, 255) } else { tauri::webview::Color(28, 28, 30, 255) })
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+pub async fn abrir_sincronia(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    crate::folha::abrir(&app, &webview.window(), JANELA)
 }
 
 #[cfg(test)]

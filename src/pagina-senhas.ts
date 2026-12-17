@@ -2,6 +2,7 @@
 // A verificacao (fracas, repetidas, vazadas) tambem e feita no Rust: aqui so chegam as marcas.
 // Site e usuario vem de paginas quaisquer: so textContent, nunca innerHTML.
 import { invoke } from "@tauri-apps/api/core";
+import "./folha.ts"; // abre por cima do site, com X e Esc
 import { urlCurta } from "./historico.ts";
 
 type Resumo = { id: string; origem: string; usuario: string; alterada: number };

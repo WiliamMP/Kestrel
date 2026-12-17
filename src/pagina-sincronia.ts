@@ -2,6 +2,7 @@
 // que sincroniza. A senha vai direto para o Rust (sincronia.rs), nunca para o localStorage.
 // Nomes de computador e caminhos: so textContent.
 import { invoke } from "@tauri-apps/api/core";
+import "./folha.ts"; // abre por cima do site, com X e Esc
 import { listen } from "@tauri-apps/api/event";
 import type { Estado, Tipos } from "./sincronia.ts";
 

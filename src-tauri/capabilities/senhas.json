@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "senhas",
-  "description": "Janela Senhas: so ela lista, mostra, edita, importa, exporta e verifica senhas.",
+  "description": "Painel Senhas (por cima do site, folha.rs): so ela lista, mostra, edita, importa, exporta e verifica senhas.",
   "webviews": ["senhas"],
   "permissions": [
     "allow-listar-senhas",
@@ -12,6 +12,7 @@
     "allow-saude-das-senhas",
     "allow-verificar-vazamentos",
     "allow-exportar-senhas",
-    "allow-mostrar-download"
+    "allow-mostrar-download",
+    "allow-fechar-folha"
   ]
 }

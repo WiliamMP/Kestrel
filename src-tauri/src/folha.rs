@@ -1,0 +1,111 @@
+// Painel por cima do site: Sincronizacao, Senhas, Enderecos e Gerenciador de tarefas abrem numa
+// webview dentro da janela do Kestrel, no meio e encostada embaixo, em vez de numa janela a mais.
+// O site continua a vista e recebendo clique em volta. Um painel por vez: abrir outro fecha o que
+// estava aberto; pedido de outra janela do Kestrel leva o painel para ela.
+// A webview e transparente e um pouco maior que o cartao (a sombra); a pagina desenha o cartao,
+// sobe de baixo ao abrir e fecha pelo X ou pelo Esc (folha.ts). O rotulo da webview e o da antiga
+// janela: as permissoes (capabilities/*.json) e os eventos (emit_to) continuam valendo.
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewBuilder, WebviewUrl, Window};
+
+use crate::escuro::Ambiente;
+
+/// Rotulo, pagina e tamanho preferido do cartao (px logicos)
+const PAGINAS: [(&str, &str, f64, f64); 4] = [
+    (crate::sincronia::JANELA, "sincronia.html", 640.0, 700.0),
+    ("senhas", "senhas.html", 860.0, 640.0),
+    ("enderecos", "enderecos.html", 760.0, 600.0),
+    (crate::tarefas::JANELA, "tarefas.html", 680.0, 540.0),
+];
+/// Margem transparente em volta do cartao, para a sombra (a mesma --folha-sombra do folha.css)
+const SOMBRA: f64 = 24.0;
+/// Espaco livre entre a barra e o cartao, quando a janela e baixa
+const FOLGA_EM_CIMA: f64 = 12.0;
+
+pub fn eh_folha(rotulo: &str) -> bool {
+    PAGINAS.iter().any(|(r, ..)| *r == rotulo)
+}
+
+fn pagina(rotulo: &str) -> Option<(&'static str, f64, f64)> {
+    PAGINAS.iter().find(|(r, ..)| *r == rotulo).map(|(_, p, l, a)| (*p, *l, *a))
+}
+
+/// Onde fica a webview (cartao + sombra) na area das abas (`pos`, `tam`). Funcao pura.
+pub fn lugar(pos: (f64, f64), tam: (f64, f64), preferido: (f64, f64)) -> ((f64, f64), (f64, f64)) {
+    let largura = preferido.0.min(tam.0 - 2.0 * SOMBRA).max(0.0);
+    let altura = preferido.1.min(tam.1 - SOMBRA - FOLGA_EM_CIMA).max(0.0);
+    let x = pos.0 + (tam.0 - largura) / 2.0 - SOMBRA;
+    let y = pos.1 + tam.1 - altura - SOMBRA;
+    ((x, y), (largura + 2.0 * SOMBRA, altura + SOMBRA))
+}
+
+/// ajustar_layout: a janela mudou de tamanho ou a barra mudou de formato
+pub fn posicionar(janela: &Window, w: &Webview) {
+    let Some((_, l, a)) = pagina(w.label()) else { return };
+    let (pos, tam) = crate::area_abas(janela);
+    let ((x, y), (largura, altura)) = lugar((pos.x, pos.y), (tam.width, tam.height), (l, a));
+    crate::por_em(w, LogicalPosition::new(x, y), LogicalSize::new(largura, altura));
+}
+
+/// Abre o painel na janela de quem pediu (ou so foca, se ja esta aberto nela)
+pub fn abrir(app: &AppHandle, janela: &Window, rotulo: &str) -> Result<(), String> {
+    let (arquivo, ..) = pagina(rotulo).ok_or("painel desconhecido")?;
+    // Um painel por vez: o mesmo na mesma janela so ganha o foco; o resto fecha
+    let mut aberto = None;
+    for w in app.webviews().into_values().filter(|w| eh_folha(w.label())) {
+        if w.label() == rotulo && w.window().label() == janela.label() {
+            aberto = Some(w);
+        } else {
+            let _ = w.close();
+        }
+    }
+    if let Some(w) = aberto {
+        let _ = janela.set_focus();
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    let mut b = WebviewBuilder::new(rotulo, WebviewUrl::App(arquivo.into())).transparent(true).ambiente(); // igual as abas
+    if let Some(p) = crate::pasta_do_espaco(app, crate::ESPACO_PADRAO)? {
+        b = b.data_directory(p); // so no teste (NAVEGADOR_PERFIL)
+    }
+    let w = janela.add_child(b, LogicalPosition::new(-5000.0, 0.0), LogicalSize::new(400.0, 400.0)).map_err(|e| e.to_string())?;
+    posicionar(janela, &w);
+    crate::nativo::empilhar(janela);
+    let _ = w.set_focus();
+    Ok(())
+}
+
+/// X ou Esc do painel (folha.ts), depois de ele descer
+#[tauri::command]
+pub async fn fechar_folha(webview: Webview) -> Result<(), String> {
+    if !eh_folha(webview.label()) {
+        return Err("não é um painel".into());
+    }
+    let janela = webview.window();
+    webview.close().map_err(|e| e.to_string())?;
+    // O foco volta para a aba da frente
+    let _ = janela.set_focus();
+    Ok(())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn no_meio_encostado_embaixo() {
+        // Area das abas 1280x760 a partir de (0, 40): cartao 640x700, sombra de 24 em volta
+        let ((x, y), (l, a)) = lugar((0.0, 40.0), (1280.0, 760.0), (640.0, 700.0));
+        assert_eq!((x, l), (320.0 - SOMBRA, 640.0 + 2.0 * SOMBRA));
+        assert_eq!(y + a, 800.0, "encosta na borda de baixo");
+        assert_eq!(a, 700.0 + SOMBRA);
+    }
+
+    #[test]
+    fn janela_pequena_cabe() {
+        // Area 500x300 a partir de (240, 80) (abas do lado): o cartao encolhe
+        let ((x, y), (l, a)) = lugar((240.0, 80.0), (500.0, 300.0), (860.0, 640.0));
+        assert_eq!((x, l), (240.0, 500.0), "a largura toda da area, com a sombra");
+        assert_eq!(y + a, 380.0);
+        assert_eq!(y, 80.0 + FOLGA_EM_CIMA, "fica uma folga embaixo da barra");
+        assert!(eh_folha("senhas") && !eh_folha("aba-1") && !eh_folha("ui"));
+    }
+}

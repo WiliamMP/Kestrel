@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "enderecos",
-  "description": "Janela Enderecos: so ela lista, edita e apaga os enderecos salvos.",
+  "description": "Painel Enderecos (por cima do site, folha.rs): so ela lista, edita e apaga os enderecos salvos.",
   "webviews": ["enderecos"],
-  "permissions": ["allow-listar-enderecos", "allow-salvar-endereco", "allow-excluir-endereco"]
+  "permissions": ["allow-listar-enderecos", "allow-salvar-endereco", "allow-excluir-endereco", "allow-fechar-folha"]
 }

@@ -1,6 +1,7 @@
 // Janela Gerenciador de tarefas (Shift+Esc): a lista vem do Rust (tarefas.rs) a cada 1,5 s.
 // Titulos de aba e nomes de extensao vem das paginas: so textContent.
 import { invoke } from "@tauri-apps/api/core";
+import "./folha.ts"; // abre por cima do site, com X e Esc
 import * as Tf from "./tarefas.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

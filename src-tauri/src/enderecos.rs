@@ -10,11 +10,10 @@
 use std::{collections::HashMap, path::PathBuf, sync::Mutex};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager};
 use webview2_com::ExecuteScriptCompletedHandler;
 use windows::core::HSTRING;
 
-use crate::escuro::Ambiente;
 use crate::{aba, janelas, nativo, senhas};
 
 /// Roda em toda pagina das abas (menos as anonimas)
@@ -296,33 +295,11 @@ pub async fn descartar_endereco_pendente(app: AppHandle, id: String) -> Result<(
     Ok(())
 }
 
+/// Painel por cima do site (folha.rs), na janela de quem pediu
 #[tauri::command]
-pub async fn abrir_enderecos(app: AppHandle) -> Result<(), String> {
+pub async fn abrir_enderecos(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
     senhas::esconder_popup(&app);
-    if let Some(j) = app.get_webview_window(JANELA) {
-        let _ = j.unminimize();
-        return j.set_focus().map_err(|e| e.to_string());
-    }
-    // Fundo antes da pagina pintar: o mesmo --fundo do pagina-historico.css em cada tema
-    let claro = janelas::principal(&app).and_then(|j| j.theme().ok()) == Some(tauri::Theme::Light);
-    let mut janela = WebviewWindowBuilder::new(&app, JANELA, WebviewUrl::App("enderecos.html".into()));
-    if let Some(p) = crate::pasta_do_espaco(&app, crate::ESPACO_PADRAO)? {
-        janela = janela.data_directory(p); // so no teste (NAVEGADOR_PERFIL)
-    }
-    janela
-        .ambiente() // igual as abas (mesma pasta do WebView2)
-        .title("Endereços")
-        .theme(crate::tema_da_janela())
-        .inner_size(760.0, 600.0)
-        .min_inner_size(480.0, 360.0)
-        .background_color(if claro {
-            tauri::webview::Color(245, 245, 247, 255)
-        } else {
-            tauri::webview::Color(28, 28, 30, 255)
-        })
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    crate::folha::abrir(&app, &webview.window(), JANELA)
 }
 
 #[tauri::command]
