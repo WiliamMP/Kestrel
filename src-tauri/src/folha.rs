@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::json;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewBuilder, WebviewUrl, Window};
 
 use crate::escuro::Ambiente;
@@ -87,8 +87,6 @@ pub struct Fundo {
     largura: f64,
     altura: f64,
 }
-/// Largura da foto: o vidro desfoca, entao basta pequena
-const LARGURA_DA_FOTO: f64 = 320.0;
 
 #[tauri::command]
 pub async fn fundo_da_folha(app: AppHandle, webview: Webview) -> Result<Option<Fundo>, String> {
@@ -111,20 +109,12 @@ pub async fn fundo_da_folha(app: AppHandle, webview: Webview) -> Result<Option<F
         .filter_map(|w| retangulo(&w).map(|r| (w, r)))
         .find(|(_, (x, _, l, _))| meio >= *x && meio <= x + l);
     let Some((aba, (ax, ay, al, aa))) = achada else { return Ok(None) };
-    // So o que esta na tela (a rolagem e o zoom da pagina mudam o que e isso), bem pequeno
-    let curto = Duration::from_millis(800);
-    let Ok(metricas) = crate::nativo::devtools(&aba, "Page.getLayoutMetrics", "{}".into(), curto).await else { return Ok(None) };
-    let v: Value = serde_json::from_str(&metricas).map_err(|e| e.to_string())?;
-    let vp = &v["cssVisualViewport"];
-    let (Some(x), Some(y), Some(l), Some(a)) = (vp["pageX"].as_f64(), vp["pageY"].as_f64(), vp["clientWidth"].as_f64(), vp["clientHeight"].as_f64()) else {
-        return Ok(None);
-    };
-    if l < 1.0 || a < 1.0 {
-        return Ok(None);
-    }
-    let params = json!({ "format": "jpeg", "quality": 70, "clip": { "x": x, "y": y, "width": l, "height": a, "scale": (LARGURA_DA_FOTO / l).min(1.0) } });
-    let Ok(foto) = crate::nativo::devtools(&aba, "Page.captureScreenshot", params.to_string(), curto).await else { return Ok(None) };
-    let v: Value = serde_json::from_str(&foto).map_err(|e| e.to_string())?;
+    // A foto do que a aba mostra, como a do foto.rs. Sem "clip": com ele, o Chromium muda o
+    // tamanho da pagina para tirar a foto e volta (o site pisca), e duas fotos ao mesmo tempo
+    // deixavam o site preso pequeno no canto. O folha.ts reduz e desfoca.
+    let params = json!({ "format": "jpeg", "quality": 50, "optimizeForSpeed": true });
+    let Ok(foto) = crate::nativo::devtools(&aba, "Page.captureScreenshot", params.to_string(), Duration::from_millis(800)).await else { return Ok(None) };
+    let v: serde_json::Value = serde_json::from_str(&foto).map_err(|e| e.to_string())?;
     let Some(dados) = v["data"].as_str().filter(|d| !d.is_empty()) else { return Ok(None) };
     Ok(Some(Fundo { imagem: format!("data:image/jpeg;base64,{dados}"), x: ax - px, y: ay - py, largura: al, altura: aa }))
 }

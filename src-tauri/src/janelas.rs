@@ -202,6 +202,9 @@ pub fn criar(
         .theme(crate::tema_da_janela())
         // Mica do Windows 11: a barra (transparente) fica fosca com a cor do papel de parede
         .transparent(true)
+        // Fundo vazio de verdade: desde o Tauri 2.13 a janela transparente sem cor de fundo fica
+        // com o fundo branco por tras da barra (no escuro, a barra ficava cinza)
+        .background_color(tauri::window::Color(0, 0, 0, 0))
         .effects(tauri::utils::config::WindowEffectsConfig {
             effects: vec![tauri::window::Effect::Mica],
             ..Default::default()

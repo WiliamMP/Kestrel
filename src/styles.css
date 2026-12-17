@@ -24,6 +24,7 @@
   --pagina: #fff;
   --acento: #007aff;
   --acento-fraco: rgba(0, 122, 255, 0.16);
+  --contorno-icone: rgba(0, 0, 0, 0.8);
   color-scheme: only light; /* "only": o escurecer dos sites (escuro.rs) nao pinta as paginas do Kestrel */
 }
 
@@ -38,6 +39,7 @@
   --aba-ativa: rgba(255, 255, 255, 0.14);
   --sombra-aba: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
   --campo: rgba(255, 255, 255, 0.09);
+  --contorno-icone: rgba(255, 255, 255, 0.7);
   --lista: rgba(40, 40, 44, 0.94);
   --pagina: #1c1c1e;
   --acento: #0a84ff;
@@ -509,10 +511,15 @@ button:focus-visible {
 
 /* ---------- estados da aba ---------- */
 
-.aba.dormindo:not(.ativa) .icone-aba,
 .aba.dormindo:not(.ativa) .titulo-aba {
-  opacity: 0.45;
-  filter: grayscale(1);
+  opacity: 0.5;
+}
+/* Icone apagado, mas sem sumir: a aba que dormiu no outro tema guarda o icone daquele tema
+   (GitHub, ChatGPT e outros poem um icone branco no escuro), e no cinza a 45% os claros viravam
+   branco na barra clara. Um contorno fino da cor do texto marca o desenho. */
+.aba.dormindo:not(.ativa) .icone-aba {
+  opacity: 0.65;
+  filter: grayscale(1) drop-shadow(0 0 0.8px var(--contorno-icone));
 }
 /* ---------- grupos de abas ---------- */
 

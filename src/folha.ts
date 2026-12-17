@@ -1,6 +1,6 @@
 // Painel por cima do site (folha.rs): o X e o Esc fecham, depois de o cartao descer (folha.css).
 // Vidro fosco: o site atras e outra webview, que o backdrop-filter nao enxerga; o Rust manda uma
-// foto pequena do que a aba mostra e aqui ela e desfocada e posta como fundo, alinhada com o
+// foto do que a aba mostra e aqui ela e reduzida, desfocada e posta como fundo, alinhada com o
 // site, a cada pouco (com a pelicula do tema por cima, no folha.css).
 // As paginas Sincronizacao, Senhas, Enderecos e Gerenciador de tarefas importam este arquivo.
 import { invoke } from "@tauri-apps/api/core";
@@ -56,8 +56,16 @@ async function vidro() {
     // Um pouco maior que a tela: o desfoque nao clareia as bordas
     const sobra = 16;
     ctx.drawImage(img, -sobra, -sobra, tela.width + 2 * sobra, tela.height + 2 * sobra);
+    // A imagem nova entra ja decodificada: trocar por uma ainda por abrir deixava o painel um
+    // instante sem fundo (piscava)
+    // (data: e nao blob:, que o CSP das paginas nao deixa)
+    const url = tela.toDataURL("image/jpeg", 0.85);
+    const pronta = new Image();
+    pronta.src = url;
+    await pronta.decode();
+    if (fechando) return;
     const raiz = document.documentElement.style;
-    raiz.setProperty("--vidro", `url(${tela.toDataURL("image/jpeg", 0.85)})`);
+    raiz.setProperty("--vidro", `url(${url})`);
     raiz.setProperty("--vidro-lugar", `${f.x}px ${f.y}px`);
     raiz.setProperty("--vidro-tamanho", `${f.largura}px ${f.altura}px`);
     document.body.classList.add("vidro");
